@@ -9,10 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.9] — 2026-11-28
+
+### Added
+
 - Added `ReplaceOptions::font_scale_override` and `char_spacing_em_override`. They size
   in-place replacements relative to the content stream's `Tf`, so text drawn with
   `/F1 1 Tf` inside a scaled `Tm` (e.g. `10 0 0 10 x y Tm`) keeps its visual size instead
   of being multiplied by the text matrix a second time.
+
+### Fixed — digital signatures
+
 - Rebuild digital signatures on the RustCrypto `cms`, `x509-cert` and `rsa`
   crates. `sign_document` previously overwrote object `1 0` (leaving signed PDFs
   with no pages), wrote a `/ByteRange` that did not match `/Contents`, hashed the
@@ -29,6 +36,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `hash_pdf_content_with_byte_range` and `calculate_byte_range` are kept for
   compatibility but are no longer used by `sign_document`; `sign_hash` now
   uses the `rsa` crate with blinding.
+
+### Changed
+
+- `Error`: removed the `#[doc(hidden)]` placeholder variants (`_ImageDecode`,
+  `_InvalidCertificate`, `_InvalidPrivateKey`, `_Pkcs12Parse`, `_SignatureFailed`)
+  whose `Display` hit `unreachable!()`. `Error` is `#[non_exhaustive]`, so the
+  feature-gated variants stay covered without them.
+- The trailer `/ID` is generated with `getrandom` instead of a clock+PID mixer,
+  which also fixes a panic on `wasm32-unknown-unknown`.
+- `Document` methods share one finalized-document check instead of 21 copies.
+- Dropped the unused `num-bigint` and `zeroize` dependencies from the
+  `digital-signature` feature.
+
+### Fixed — dependencies and workspace crates
+
+- Security: bumped `url` to 2.5.9 (RUSTSEC-2026-0592) and `quinn-proto` /
+  `quinn-udp` (RUSTSEC-2026-0523/0524/0538) in the lockfile.
+- `harumi-ai`: translation keeps form/table layout (cells are translated and
+  placed per column, text is never enlarged beyond the source size, and
+  `InPlace` mode no longer produces giant glyphs on `Tm`-scaled text). Added
+  `SegmentAdapter` / `SegmentTranslator` and HTTP timeouts
+  (`.timeout()`) for the Anthropic/OpenAI providers. See
+  `harumi-ai/CHANGELOG.md`.
+- `harumi-mcp`: MCP protocol compliance (MCP-shaped `initialize` /
+  `tools/list` / `tools/call` results, `tools` capability, protocol version
+  negotiation, JSON-RPC error objects, silent notifications, crate version
+  reporting, `success: false` on tool errors).
+
+### Project
+
+- Added `LICENSE-MIT` and `LICENSE-APACHE`, fixed broken links and aligned the
+  localized READMEs; removed stale `.bak` files.
+- CI: consolidated 13 jobs into 4, cancel superseded PR runs, install tools as
+  prebuilt binaries, and skip docs-only changes.
 
 ## [1.23.8] — 2026-10-26
 

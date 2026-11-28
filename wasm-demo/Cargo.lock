@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "harumi"
-version = "1.23.8"
+version = "1.23.9"
 dependencies = [
  "aes",
  "getrandom",
