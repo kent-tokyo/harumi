@@ -2940,11 +2940,7 @@ impl Document {
         /// Placeholder ByteRange value; wide enough for any offset harumi can write.
         const BYTE_RANGE_PLACEHOLDER: i64 = 9_999_999_999;
 
-        if self.finalized {
-            return Err(Error::InvalidInput(
-                "sign_document() called after save()".into(),
-            ));
-        }
+        self.ensure_not_finalized("sign_document() called after save()")?;
         if self.pending_encryption.is_some() {
             return Err(Error::InvalidInput(
                 "sign_document() cannot be combined with encryption".into(),
