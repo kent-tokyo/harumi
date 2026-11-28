@@ -1,9 +1,13 @@
 name: Release tag
 
 # Creates the annotated `v<version>` tag for the harumi version in Cargo.toml
-# on the selected branch (main by default), then starts publish.yml for that
+# on the selected branch (main by default), creates the GitHub Release
+# ("harumi v<version>" with generated notes), then starts publish.yml for that
 # tag. Tags pushed with GITHUB_TOKEN do not trigger other workflows, so the
 # publish run is started explicitly with workflow_dispatch.
+#
+# If the tag already exists (e.g. pushed by hand) but has no GitHub Release,
+# only the Release is created.
 
 on:
   workflow_dispatch:
@@ -37,19 +41,34 @@ jobs:
           set -euo pipefail
           version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "harumi") | .version')"
           tag="v${version}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code origin "refs/tags/${tag}" >/dev/null; then
+            echo "Tag ${tag} already exists; only the GitHub Release will be created" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           sha="$(git rev-parse HEAD)"
           git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$sha is not on main"; exit 1; }
-          if git ls-remote --exit-code origin "refs/tags/${tag}" >/dev/null; then
-            echo "::error::tag ${tag} already exists"; exit 1
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$tag" -m "Release ${tag}" "$sha"
           git push origin "refs/tags/${tag}"
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "created=true" >> "$GITHUB_OUTPUT"
           echo "Tagged ${sha} as ${tag}" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Create GitHub Release
+        run: |
+          set -euo pipefail
+          tag="${{ steps.tag.outputs.tag }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::GitHub Release ${tag} already exists"; exit 1
+          fi
+          gh release create "$tag" --verify-tag --title "harumi ${tag}" --generate-notes --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Start publish workflow
+        if: steps.tag.outputs.created == 'true'
         run: gh workflow run publish.yml --ref "${{ steps.tag.outputs.tag }}"
         env:
           GH_TOKEN: ${{ github.token }}
