@@ -54,6 +54,24 @@ fn pseudo(text: &str) -> String {
     out.trim_end().to_owned()
 }
 
+impl DictTranslator {
+    /// Translate `text` as a concatenation of dictionary keys (longest match first).
+    fn compose(&self, text: &str) -> Option<String> {
+        let mut rest = text.trim_start();
+        let mut parts: Vec<&str> = Vec::new();
+        while !rest.is_empty() {
+            let best = self
+                .dict
+                .iter()
+                .filter(|(k, _)| !k.trim().is_empty() && rest.starts_with(k.as_str()))
+                .max_by_key(|(k, _)| k.len())?;
+            parts.push(best.1.trim());
+            rest = rest[best.0.len()..].trim_start();
+        }
+        (parts.len() > 1).then(|| parts.join(" "))
+    }
+}
+
 #[async_trait]
 impl SegmentTranslator for DictTranslator {
     async fn translate_segments(
@@ -68,6 +86,10 @@ impl SegmentTranslator for DictTranslator {
                 let key = t.trim();
                 if let Some(v) = self.dict.get(t).or_else(|| self.dict.get(key)) {
                     return v.clone();
+                }
+                // Merged paragraphs: compose from the per-line dictionary entries.
+                if let Some(v) = self.compose(key) {
+                    return v;
                 }
                 if is_punct_only(t) {
                     t.replace('：', ":").replace('　', " ")

@@ -144,6 +144,8 @@ mod tests {
             rotation_degrees: 0.0,
             source_rect: [0.0; 4],
             is_skip: false,
+            para_lines: 1,
+            line_pitch: 0.0,
         }
     }
 
