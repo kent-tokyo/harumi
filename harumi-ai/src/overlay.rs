@@ -75,6 +75,9 @@ pub(crate) struct OverlayLine {
     #[allow(dead_code)]
     pub(crate) col_right: f32,
     pub(crate) line_height: f32,
+    /// Heuristic heading flag. Kept for diagnostics; translated text is no
+    /// longer enlarged or emboldened from it (source size and style win).
+    #[allow(dead_code)]
     pub(crate) is_heading: bool,
     #[allow(dead_code)]
     pub(crate) is_bold: bool,
@@ -110,6 +113,14 @@ pub(crate) struct OverlayLine {
     /// True when this line must not be covered or translated.
     /// Set in `extract_and_translate` based on `skip_header_footer` / `auto_skip_math`.
     pub(crate) is_skip: bool,
+    /// Number of source lines merged into this unit (1 = a single line).
+    ///
+    /// Wrapped source paragraphs are translated as one unit and re-wrapped into
+    /// the same block, instead of translating each visual line separately.
+    pub(crate) para_lines: usize,
+    /// Baseline-to-baseline distance between the merged source lines (PDF points).
+    /// Only meaningful when `para_lines > 1`.
+    pub(crate) line_pitch: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -564,6 +575,8 @@ pub(crate) fn extract_overlay_pages(
                     rotation_degrees: rl.rotation_degrees,
                     source_rect: rl.source_rect,
                     is_skip: false,
+                    para_lines: 1,
+                    line_pitch: 0.0,
                 }
             })
             .collect();
@@ -607,6 +620,9 @@ pub(crate) fn extract_overlay_pages(
             }
         }
 
+        // Merge wrapped source paragraphs into one translation unit each.
+        let mut lines = merge_paragraph_lines(lines, text_right);
+
         // Second pass: compute per-role medians and populate normalized_font_size.
         let role_medians = crate::font_sizing::compute_role_medians(&lines);
         for line in &mut lines {
@@ -627,6 +643,408 @@ pub(crate) fn extract_overlay_pages(
         });
     }
     Ok(pages)
+}
+
+// ── Paragraph merging ─────────────────────────────────────────────────────────
+
+/// True when `lower` continues the wrapped paragraph that `upper` belongs to.
+///
+/// The source line must have run up to the right edge of its block (it was
+/// wrapped, not ended), the next baseline must follow at a normal line pitch
+/// with the same left edge and size, and the next line must not start a new
+/// form row (no label/separator cell to its left in the same column).
+fn continues_paragraph(upper: &OverlayLine, lower: &OverlayLine, lines: &[OverlayLine]) -> bool {
+    if upper.is_skip
+        || lower.is_skip
+        || rotation_is_vertical(upper.rotation_degrees)
+        || rotation_is_vertical(lower.rotation_degrees)
+    {
+        return false;
+    }
+    let fs = upper.font_size.max(1.0);
+    if (lower.font_size - upper.font_size).abs() > fs * 0.15 {
+        return false;
+    }
+    if (lower.x - upper.x).abs() > fs * 0.3 {
+        return false;
+    }
+    let pitch = upper.y - lower.y;
+    if pitch < fs * 0.9 || pitch > fs * 2.2 {
+        return false;
+    }
+    if upper.para_lines > 1 && (pitch - upper.line_pitch).abs() > fs * 0.25 {
+        return false;
+    }
+    // The upper line must be "full": it reached the right edge of its block.
+    // The block edge is the widest nearby line with the same left edge, capped
+    // by the usable region (a far-away wide line must not make every line look
+    // short).
+    let block_right = lines
+        .iter()
+        .filter(|o| {
+            (o.x - upper.x).abs() <= fs * 0.3
+                && (o.y - upper.y).abs() <= pitch * 6.0
+                && !rotation_is_vertical(o.rotation_degrees)
+        })
+        .map(|o| o.right)
+        .fold(upper.right, f32::max)
+        .min(upper.region_usable_right);
+    if upper.right < block_right - fs * 1.5 {
+        return false;
+    }
+    // A sentence that ends exactly at the line end starts a new statement below.
+    if upper
+        .text
+        .trim_end()
+        .ends_with(['。', '．', '.', '!', '?', '！', '？'])
+    {
+        return false;
+    }
+    // A cell to the right of `upper` (e.g. a label followed by `：`) means the
+    // line was bounded by the next column, not wrapped.
+    let has_right_cell = lines.iter().any(|o| {
+        !std::ptr::eq(o, upper) && (o.y - upper.y).abs() <= 2.0 && o.x >= upper.right - 0.5
+    });
+    if has_right_cell {
+        return false;
+    }
+    // A cell to the left of `lower` in the same column means a new row starts.
+    let starts_row = lines.iter().any(|o| {
+        !std::ptr::eq(o, lower)
+            && (o.y - lower.y).abs() <= 2.0
+            && o.right <= lower.x + 0.5
+            && (o.col_right - lower.col_right).abs() < 0.5
+    });
+    !starts_row
+}
+
+fn join_paragraph_text(upper: &str, lower: &str) -> String {
+    let needs_space = match (upper.chars().next_back(), lower.chars().next()) {
+        (Some(l), Some(r)) => {
+            !(is_cjk(l) || is_cjk(r) || l.is_whitespace() || r.is_whitespace() || l == '-')
+        }
+        _ => false,
+    };
+    let mut out = String::with_capacity(upper.len() + lower.len() + 1);
+    out.push_str(upper);
+    if needs_space {
+        out.push(' ');
+    }
+    out.push_str(lower);
+    out
+}
+
+/// Merge wrapped source paragraphs into a single [`OverlayLine`] each.
+///
+/// Translating line by line breaks sentences in the middle and forces every
+/// fragment to fit its original line, which either overflows or shrinks the
+/// text.  A merged unit is translated as a whole and re-wrapped inside the
+/// source block by [`plan_line`].
+pub(crate) fn merge_paragraph_lines(lines: Vec<OverlayLine>, _text_right: f32) -> Vec<OverlayLine> {
+    let mut consumed = vec![false; lines.len()];
+    let mut merge_into: Vec<Option<usize>> = vec![None; lines.len()];
+    // Find, for each line, the line that continues it (nearest baseline below).
+    for i in 0..lines.len() {
+        let next = (0..lines.len())
+            .filter(|&j| j != i && lines[j].y < lines[i].y)
+            .filter(|&j| continues_paragraph(&lines[i], &lines[j], &lines))
+            .max_by(|&a, &b| {
+                lines[a]
+                    .y
+                    .partial_cmp(&lines[b].y)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+        merge_into[i] = next;
+    }
+    // A line may continue only one predecessor.
+    let mut has_pred = vec![false; lines.len()];
+    for next in merge_into.iter_mut() {
+        if let Some(j) = *next {
+            if has_pred[j] {
+                *next = None;
+            } else {
+                has_pred[j] = true;
+            }
+        }
+    }
+
+    let mut lines: Vec<Option<OverlayLine>> = lines.into_iter().map(Some).collect();
+    let mut out = Vec::with_capacity(lines.len());
+    for i in 0..lines.len() {
+        if consumed[i] || has_pred[i] {
+            continue;
+        }
+        let Some(mut head) = lines[i].take() else {
+            continue;
+        };
+        consumed[i] = true;
+        let mut cur = i;
+        while let Some(j) = merge_into[cur] {
+            if consumed[j] {
+                break;
+            }
+            let Some(next) = lines[j].take() else { break };
+            consumed[j] = true;
+            if head.para_lines == 1 {
+                head.line_pitch = head.y - next.y;
+            }
+            head.para_lines += 1;
+            head.text = join_paragraph_text(&head.text, &next.text);
+            head.right = head.right.max(next.right);
+            head.region_usable_right = head.region_usable_right.min(next.region_usable_right);
+            head.fragment_texts.extend(next.fragment_texts);
+            head.style_spans.extend(next.style_spans);
+            let a = head.source_rect;
+            let b = next.source_rect;
+            let x0 = a[0].min(b[0]);
+            let y0 = a[1].min(b[1]);
+            let x1 = (a[0] + a[2]).max(b[0] + b[2]);
+            let y1 = (a[1] + a[3]).max(b[1] + b[3]);
+            head.source_rect = [x0, y0, x1 - x0, y1 - y0];
+            cur = j;
+        }
+        out.push(head);
+    }
+    // Lines that were continuations of a predecessor that never got emitted
+    // (should not happen, but never drop text).
+    for (i, line) in lines.into_iter().enumerate() {
+        if let Some(line) = line
+            && !consumed[i]
+        {
+            out.push(line);
+        }
+    }
+    out
+}
+
+// ── Placement planning ────────────────────────────────────────────────────────
+
+/// How one translated unit is laid out. Shared by rendering and quality checks
+/// so the quality report describes exactly what was drawn.
+pub(crate) struct LinePlan {
+    /// Font size used for every row.
+    pub(crate) font_size: f32,
+    /// Character spacing (`Tc`, points) used for every row.
+    pub(crate) char_spacing: f32,
+    /// Text of each row, top to bottom.
+    pub(crate) rows: Vec<String>,
+    /// Baseline-to-baseline distance between rows.
+    pub(crate) pitch: f32,
+    /// Widest row width including character spacing.
+    pub(crate) width: f32,
+    /// Source-derived target size before any shrinking.
+    pub(crate) desired: f32,
+    /// True when the text still does not fit its block.
+    pub(crate) overflow: bool,
+}
+
+impl LinePlan {
+    /// Ink box `[x, y, w, h]` (bottom-left origin) of the planned text.
+    pub(crate) fn placed_rect(&self, line: &OverlayLine) -> [f32; 4] {
+        let top = line.y + self.font_size * 0.8;
+        let last_baseline = line.y - self.pitch * (self.rows.len().max(1) - 1) as f32;
+        let bottom = last_baseline - self.font_size * 0.22;
+        [line.x, bottom, self.width, top - bottom]
+    }
+}
+
+/// Ink box `[x, y, w, h]` of the source unit, comparable to [`LinePlan::placed_rect`].
+pub(crate) fn source_ink_rect(line: &OverlayLine) -> [f32; 4] {
+    let fs = line.font_size.max(1.0);
+    let top = line.y + fs * 0.8;
+    let last_baseline = line.y - line.line_pitch * (line.para_lines.max(1) - 1) as f32;
+    let bottom = last_baseline - fs * 0.22;
+    [line.x, bottom, (line.right - line.x).max(0.0), top - bottom]
+}
+
+/// Target font size for a unit: the source size, never enlarged.
+pub(crate) fn desired_font_size(line: &OverlayLine, global_body_fs: f32) -> f32 {
+    let fs = if line.normalized_font_size > 0.0 {
+        line.normalized_font_size
+    } else {
+        global_body_fs
+    };
+    let source_fs = if line.font_size > 0.0 {
+        line.font_size
+    } else {
+        fs
+    };
+    let max_fs = line.line_height * 0.85;
+    fs.min(source_fs).min(max_fs.max(source_fs * 0.8))
+}
+
+/// Decide font size, spacing, and row breaks for one translated unit.
+pub(crate) fn plan_line(
+    line: &OverlayLine,
+    text: &str,
+    face: &Face,
+    global_body_fs: f32,
+    min_fs: f32,
+    overflow: &OverflowStrategy,
+) -> LinePlan {
+    let desired = desired_font_size(line, global_body_fs);
+    let avail_w = if rotation_is_vertical(line.rotation_degrees) {
+        line.source_rect[3].max(1.0)
+    } else {
+        available_width(line)
+    };
+
+    if line.para_lines > 1 && !rotation_is_vertical(line.rotation_degrees) {
+        let block_h = line.line_pitch * (line.para_lines - 1) as f32;
+        let mut fs = desired;
+        loop {
+            let pitch = line.line_pitch * (fs / desired);
+            let allowed = ((block_h + 0.01) / pitch).floor() as usize + 1;
+            let rows = harumi::wrap_paragraph(text, face, fs, avail_w);
+            let width = rows
+                .iter()
+                .map(|r| measure_text_width(r, face, fs))
+                .fold(0.0_f32, f32::max);
+            let fits = rows.len() <= allowed && width <= avail_w * 1.001;
+            if fits || fs <= min_fs + 1e-3 {
+                return LinePlan {
+                    font_size: fs,
+                    char_spacing: 0.0,
+                    rows,
+                    pitch,
+                    width,
+                    desired,
+                    overflow: !fits,
+                };
+            }
+            fs = (fs * 0.96).max(min_fs);
+        }
+    }
+
+    // Single line: Tc-before-shrink, then optional truncation.
+    let base_w = measure_text_width(text, face, desired);
+    let (fs, tc) = if base_w > avail_w {
+        let char_count = text.chars().count().max(1) as f32;
+        let tc = (avail_w - base_w) / char_count;
+        if tc >= -1.0 {
+            (desired, tc)
+        } else {
+            (fit_font_size(text, face, desired, avail_w, min_fs), 0.0)
+        }
+    } else {
+        (desired, 0.0)
+    };
+    let mut row = text.to_owned();
+    let mut width = measure_text_width(&row, face, fs) + tc * row.chars().count() as f32;
+    if matches!(overflow, OverflowStrategy::Truncate { .. }) && width > avail_w * 1.05 {
+        row = truncate_to_fit(text, face, fs, avail_w);
+        width = measure_text_width(&row, face, fs);
+    }
+    LinePlan {
+        font_size: fs,
+        char_spacing: tc,
+        rows: vec![row],
+        pitch: line.line_height,
+        width,
+        desired,
+        overflow: width > avail_w * 1.05,
+    }
+}
+
+/// White cover rectangle `[x, y, w, h]` over the source unit (all merged lines).
+pub(crate) fn cover_rect(
+    line: &OverlayLine,
+    global_body_fs: f32,
+    descender_ratio: f32,
+) -> [f32; 4] {
+    let x = line.x - 1.0;
+    let below = line.font_size.max(global_body_fs) * descender_ratio;
+    let span = line.line_pitch * (line.para_lines.max(1) - 1) as f32;
+    let y = line.y - span - below;
+    let w = (line.right - x + 2.0).max(10.0);
+    let h = line.line_height + below + span;
+    [x, y, w, h]
+}
+
+/// Draw a planned unit. Single-row units keep the source style boundaries;
+/// re-wrapped paragraphs use the unit's leading style for every row.
+pub(crate) fn draw_plan(
+    doc: &mut Document,
+    page_num: u32,
+    line: &OverlayLine,
+    plan: &LinePlan,
+    all_faces: &[&Face<'_>],
+    font_handles: &mut [Option<FontHandle>],
+    font_fallbacks: &[Vec<u8>],
+) -> Result<()> {
+    let fallback_style = TextStyle {
+        color: line.color,
+        opacity: line.opacity,
+        is_bold: line.is_bold,
+        is_italic: line.is_italic,
+    };
+    for (row_idx, row) in plan.rows.iter().enumerate() {
+        let style_runs = if plan.rows.len() == 1 {
+            translation_style_runs(row, &line.style_spans, fallback_style)
+        } else {
+            let style = line
+                .style_spans
+                .first()
+                .map(|s| s.style)
+                .unwrap_or(fallback_style);
+            vec![(row.clone(), style)]
+        };
+        let row_y = line.y - plan.pitch * row_idx as f32;
+        let mut run_x = line.x;
+        let mut run_y = row_y;
+        for (style_text, style) in style_runs {
+            for (run_text, fidx) in split_by_font(&style_text, all_faces) {
+                if font_handles[fidx].is_none() {
+                    font_handles[fidx] = Some(doc.embed_font(&font_fallbacks[fidx - 1])?);
+                }
+                let fh = font_handles[fidx].expect("font handle embedded above");
+                let run_face = all_faces[fidx];
+                if rotation_is_vertical(line.rotation_degrees) {
+                    doc.page(page_num)?.add_text_with_rotation(
+                        &run_text,
+                        fh,
+                        [run_x, run_y],
+                        plan.font_size,
+                        style.color,
+                        style.opacity,
+                        line.rotation_degrees,
+                    )?;
+                } else if (style.opacity - 1.0).abs() < f32::EPSILON {
+                    doc.page(page_num)?.add_text_styled_with_char_spacing(
+                        &run_text,
+                        fh,
+                        [run_x, row_y],
+                        plan.font_size,
+                        style.color,
+                        style.is_bold,
+                        style.is_italic,
+                        plan.char_spacing,
+                    )?;
+                } else {
+                    doc.page(page_num)?
+                        .add_text_styled_with_char_spacing_and_opacity(
+                            &run_text,
+                            fh,
+                            [run_x, row_y],
+                            plan.font_size,
+                            style.color,
+                            style.is_bold,
+                            style.is_italic,
+                            plan.char_spacing,
+                            style.opacity,
+                        )?;
+                }
+                let advance = measure_text_width(&run_text, run_face, plan.font_size)
+                    + plan.char_spacing * run_text.chars().count() as f32;
+                if rotation_is_vertical(line.rotation_degrees) && line.rotation_degrees < 180.0 {
+                    run_y += advance;
+                } else {
+                    run_x += advance;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 // ── Font sizing ───────────────────────────────────────────────────────────────
@@ -777,28 +1195,19 @@ async fn run_correction_loop(
                 if text.is_empty() {
                     continue;
                 }
-                let max_fs = line.line_height * 0.85;
-                let fs = if line.normalized_font_size > 0.0 {
-                    line.normalized_font_size
-                } else {
-                    global_body_fs
-                };
-                // Never enlarge text beyond the source glyph size: the translated
-                // run must occupy the same visual slot as the original.
-                let source_fs = if line.font_size > 0.0 {
-                    line.font_size
-                } else {
-                    fs
-                };
-                let desired = fs.min(source_fs).min(max_fs.max(source_fs * 0.8));
+                let plan = plan_line(
+                    line,
+                    text,
+                    face,
+                    global_body_fs,
+                    min_fs,
+                    &OverflowStrategy::default(),
+                );
                 let avail_w = available_width(line);
-                let text_w = measure_text_width(text, face, desired);
-                let actual_fs = fit_font_size(text, face, desired, avail_w, min_fs);
-                let overflow = text_w > avail_w * 1.05 || actual_fs < desired * 0.9;
-
-                let placed_w = text_w.min(avail_w * 1.5); // cap for collision purposes
-                let placed_h = line.line_height;
-                let placed_rect = [line.x, line.y, placed_w, placed_h];
+                let text_w = measure_text_width(text, face, plan.desired);
+                let actual_fs = plan.font_size;
+                let overflow = plan.overflow;
+                let placed_rect = plan.placed_rect(line);
                 let image_overlap = overlay_page
                     .image_bboxes
                     .iter()
@@ -1534,6 +1943,7 @@ pub(crate) fn compute_page_quality(
             source_rect: [f32; 4],
             placed_rect: [f32; 4],
             actual_fs: f32,
+            source_fs: f32,
             overflow: bool,
             original_text: String,
             translated_text: String,
@@ -1553,35 +1963,30 @@ pub(crate) fn compute_page_quality(
             if text.is_empty() {
                 continue;
             }
-            let max_fs_cap = line.line_height * 0.85;
-            let fs = if line.normalized_font_size > 0.0 {
-                line.normalized_font_size
-            } else {
-                global_body_fs
-            };
-            let desired = if line.is_heading {
-                (fs * 1.4).min(max_fs_cap)
-            } else {
-                fs.min(max_fs_cap)
-            };
-            let avail_w = available_width(line);
-            let actual_fs = fit_font_size(text, face, desired, avail_w, min_fs);
-            let text_w = measure_text_width(text, face, desired);
-            let overflow = text_w > avail_w * 1.05 || actual_fs < desired * 0.9;
+            let plan = plan_line(
+                line,
+                text,
+                face,
+                global_body_fs,
+                min_fs,
+                &OverflowStrategy::default(),
+            );
+            let actual_fs = plan.font_size;
+            let overflow = plan.overflow;
             if overflow {
                 overflow_count += 1;
             }
-            if actual_fs < desired * 0.99 {
+            if actual_fs < plan.desired * 0.99 {
                 shrunk_count += 1;
             }
-            let placed_w = text_w.min(avail_w * 1.5);
-            let placed_rect = [line.x, line.y, placed_w, line.line_height];
-            let source_rect = [line.x, line.y, line.right - line.x, line.line_height];
+            let placed_rect = plan.placed_rect(line);
+            let source_rect = source_ink_rect(line);
             let _ = idx; // used implicitly via enumerate position
             placements.push(LinePlacement {
                 source_rect,
                 placed_rect,
                 actual_fs,
+                source_fs: line.font_size,
                 overflow,
                 original_text: line.text.clone(),
                 translated_text: trans_text.clone(),
@@ -1608,6 +2013,8 @@ pub(crate) fn compute_page_quality(
         let font_size_outlier_ids: std::collections::HashSet<usize> = {
             let col_tol = 20.0_f32;
             // col_groups: Vec< Vec<(placement_index, col_x, actual_fs)> >
+            // Only sizes this pass *introduced* count: a title that is large in
+            // the source stays large and is not an outlier.
             let mut col_groups: Vec<(f32, Vec<(usize, f32)>)> = Vec::new();
             for (i, p) in placements.iter().enumerate() {
                 let col_x = p.source_rect[0];
@@ -1629,7 +2036,8 @@ pub(crate) fn compute_page_quality(
                 sizes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 let median = sizes[sizes.len() / 2];
                 for &(i, fs) in grp {
-                    if fs > median * 1.5 {
+                    let source_fs = placements[i].source_fs;
+                    if fs > median * 1.5 && (source_fs <= 0.0 || fs > source_fs * 1.05) {
                         outliers.insert(i);
                     }
                 }
@@ -1825,23 +2233,18 @@ fn overlay_geometry_issues_json(
         if text.is_empty() {
             continue;
         }
-        let max_fs = line.line_height * 0.85;
-        let fs = if line.normalized_font_size > 0.0 {
-            line.normalized_font_size
-        } else {
-            global_body_fs
-        };
-        let desired = if line.is_heading {
-            (fs * 1.4).min(max_fs)
-        } else {
-            fs.min(max_fs)
-        };
+        let plan = plan_line(
+            line,
+            text,
+            face,
+            global_body_fs,
+            min_fs,
+            &OverflowStrategy::default(),
+        );
         let avail_w = available_width(line);
-        let text_w = measure_text_width(text, face, desired);
-        let actual_fs = fit_font_size(text, face, desired, avail_w, min_fs);
-        let overflow = text_w > avail_w * 1.05 || actual_fs < desired * 0.9;
-        let placed_w = text_w.min(avail_w * 1.5);
-        let placed_rect = [line.x, line.y, placed_w, line.line_height];
+        let text_w = measure_text_width(text, face, plan.desired);
+        let overflow = plan.overflow;
+        let placed_rect = plan.placed_rect(line);
         let image_overlap = overlay_page
             .image_bboxes
             .iter()
@@ -1991,16 +2394,12 @@ fn apply_overlay(
             if line.is_skip || !has_translation(translated_texts, line_index) {
                 continue;
             }
-            let x = line.x - 1.0;
-            let below = line.font_size.max(global_body_fs) * descender_ratio;
-            let y = line.y - below;
-            let w = (line.right - x + 2.0).max(10.0);
-            let h = line.line_height + below;
+            let rect = cover_rect(line, global_body_fs, descender_ratio);
             // Skip white rect if the line overlaps an image region.
             let line_rect = if rotation_is_vertical(line.rotation_degrees) {
                 line.source_rect
             } else {
-                [x, y, w, h]
+                rect
             };
             if overlay_page
                 .image_bboxes
@@ -2009,8 +2408,7 @@ fn apply_overlay(
             {
                 continue;
             }
-            doc.page(page_num)?
-                .add_rect([x, y, w, h], cover_color, 1.0)?;
+            doc.page(page_num)?.add_rect(rect, cover_color, 1.0)?;
         }
 
         // Second pass: translated (and corrected) text.
@@ -2032,123 +2430,16 @@ fn apply_overlay(
                     ))
                     .into());
                 }
-                let max_fs = line.line_height * 0.85;
-                let fs = if line.normalized_font_size > 0.0 {
-                    line.normalized_font_size
-                } else {
-                    global_body_fs
-                };
-                // Never enlarge text beyond the source glyph size: the translated
-                // run must occupy the same visual slot as the original.
-                let source_fs = if line.font_size > 0.0 {
-                    line.font_size
-                } else {
-                    fs
-                };
-                let desired = fs.min(source_fs).min(max_fs.max(source_fs * 0.8));
-                // Use region_usable_right (from extract_layout_regions) for a more
-                // precise column-right boundary than the heuristic col_right.
-                let avail_w = if rotation_is_vertical(line.rotation_degrees) {
-                    line.source_rect[3].max(1.0)
-                } else {
-                    available_width(line)
-                };
-
-                // Tc-before-shrink: try character spacing compression for any overflow,
-                // then fall back to font size reduction only when Tc would be too tight.
-                // Tc = (target_w − natural_w) / char_count (text-space points).
-                // Practical limit: Tc ≥ −1.0 pt (tighter looks distorted).
-                let base_w = measure_text_width(text, face, desired);
-                let (display_fs, char_spacing) = if base_w > avail_w {
-                    let char_count = text.chars().count().max(1) as f32;
-                    let tc = (avail_w - base_w) / char_count;
-                    if tc >= -1.0 {
-                        (desired, tc) // keep original font size
-                    } else {
-                        (fit_font_size(text, face, desired, avail_w, min_fs), 0.0)
-                    }
-                } else {
-                    (desired, 0.0)
-                };
-
-                // Apply overflow strategy: truncate if still too wide.
-                let display_text: std::borrow::Cow<str> = match &options.overflow {
-                    OverflowStrategy::Truncate { .. }
-                        if measure_text_width(text, face, display_fs) > avail_w * 1.05 =>
-                    {
-                        truncate_to_fit(text, face, display_fs, avail_w).into()
-                    }
-                    _ => text.into(),
-                };
-                // Split the translation proportionally at source style boundaries,
-                // then split each style run into font-specific runs.
-                let fallback_style = TextStyle {
-                    color: line.color,
-                    opacity: line.opacity,
-                    is_bold: line.is_bold,
-                    is_italic: line.is_italic,
-                };
-                let style_runs =
-                    translation_style_runs(&display_text, &line.style_spans, fallback_style);
-                let mut run_x = line.x;
-                let mut run_y = line.y;
-                for (style_text, style) in style_runs {
-                    let bold = style.is_bold;
-                    for (run_text, fidx) in split_by_font(&style_text, all_faces) {
-                        // Embed fallback font on first use.
-                        if font_handles[fidx].is_none() {
-                            let fb = &options.font_fallbacks[fidx - 1];
-                            font_handles[fidx] = Some(doc.embed_font(fb)?);
-                        }
-                        let fh = font_handles[fidx].unwrap();
-                        let run_face = all_faces[fidx];
-                        if rotation_is_vertical(line.rotation_degrees) {
-                            doc.page(page_num)?.add_text_with_rotation(
-                                &run_text,
-                                fh,
-                                [run_x, run_y],
-                                display_fs,
-                                style.color,
-                                style.opacity,
-                                line.rotation_degrees,
-                            )?;
-                        } else if (style.opacity - 1.0).abs() < f32::EPSILON {
-                            doc.page(page_num)?.add_text_styled_with_char_spacing(
-                                &run_text,
-                                fh,
-                                [run_x, line.y],
-                                display_fs,
-                                style.color,
-                                bold,
-                                style.is_italic,
-                                char_spacing,
-                            )?;
-                        } else {
-                            doc.page(page_num)?
-                                .add_text_styled_with_char_spacing_and_opacity(
-                                    &run_text,
-                                    fh,
-                                    [run_x, line.y],
-                                    display_fs,
-                                    style.color,
-                                    bold,
-                                    style.is_italic,
-                                    char_spacing,
-                                    style.opacity,
-                                )?;
-                        }
-                        let char_count_run = run_text.chars().count() as f32;
-                        let run_advance = measure_text_width(&run_text, run_face, display_fs)
-                            + char_spacing * char_count_run;
-                        if rotation_is_vertical(line.rotation_degrees)
-                            && line.rotation_degrees < 180.0
-                        {
-                            run_y += run_advance;
-                        } else {
-                            run_x += run_advance;
-                        }
-                    }
-                }
+                let plan = plan_line(line, text, face, global_body_fs, min_fs, &options.overflow);
+                draw_plan(
+                    &mut doc,
+                    page_num,
+                    line,
+                    &plan,
+                    all_faces,
+                    &mut font_handles,
+                    &options.font_fallbacks,
+                )?;
             }
         }
     }
@@ -2255,6 +2546,8 @@ mod tests {
             rotation_degrees: 0.0,
             source_rect: [10.0, 20.0, 12.0, 10.0],
             is_skip: false,
+            para_lines: 1,
+            line_pitch: 0.0,
         }
     }
 
@@ -2320,5 +2613,82 @@ mod tests {
         .unwrap();
         let missing = uncovered_chars("🙂🙂؟", &[&face]);
         assert_eq!(missing, vec!['🙂', '؟']);
+    }
+
+    fn para_line(y: f32, right: f32, text: &str) -> OverlayLine {
+        OverlayLine {
+            x: 50.0,
+            y,
+            right,
+            col_right: right,
+            region_usable_right: 300.0,
+            text: text.to_owned(),
+            fragment_texts: vec![text.to_owned()],
+            source_rect: [50.0, y + 8.0, right - 50.0, 10.0],
+            ..narrow_line()
+        }
+    }
+
+    #[test]
+    fn paragraph_join_spacing() {
+        assert_eq!(join_paragraph_text("hello", "world"), "hello world");
+        assert_eq!(join_paragraph_text("日本", "語"), "日本語");
+        assert_eq!(join_paragraph_text("co-", "operate"), "co-operate");
+    }
+
+    #[test]
+    fn full_lines_of_one_paragraph_are_merged() {
+        let lines = vec![
+            para_line(500.0, 300.0, "本製品は試験研究用であり、"),
+            para_line(486.0, 300.0, "それ以外の用途には使用しないで"),
+            para_line(472.0, 180.0, "ください。"),
+        ];
+        let merged = merge_paragraph_lines(lines, 300.0);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].para_lines, 3);
+        assert!((merged[0].line_pitch - 14.0).abs() < 0.01);
+        assert!(merged[0].text.starts_with("本製品は"));
+        assert!(merged[0].text.ends_with("ください。"));
+    }
+
+    #[test]
+    fn sentence_end_and_short_lines_are_not_merged() {
+        // Upper line ends a sentence.
+        let lines = vec![
+            para_line(500.0, 300.0, "最初の文です。"),
+            para_line(486.0, 300.0, "次の文"),
+        ];
+        assert_eq!(merge_paragraph_lines(lines, 300.0).len(), 2);
+        // Upper line is short (not filled to the block edge).
+        let lines = vec![
+            para_line(500.0, 120.0, "見出し"),
+            para_line(486.0, 300.0, "本文が続く"),
+        ];
+        assert_eq!(merge_paragraph_lines(lines, 300.0).len(), 2);
+    }
+
+    #[test]
+    fn multi_line_plan_wraps_within_block() {
+        let face = Face::parse(
+            include_bytes!("../../tests/fixtures/NotoSansJP-Regular.ttf"),
+            0,
+        )
+        .unwrap();
+        let mut line = para_line(500.0, 300.0, "x");
+        line.para_lines = 3;
+        line.line_pitch = 14.0;
+        let text = "This product is for research use only and must not be used \
+                    for any other purpose, including diagnostic or therapeutic use.";
+        let plan = plan_line(&line, text, &face, 10.0, 4.0, &OverflowStrategy::default());
+        assert!(
+            plan.rows.len() > 1 && plan.rows.len() <= 3,
+            "{:?}",
+            plan.rows
+        );
+        assert!(plan.width <= available_width(&line) + 0.5);
+        let r = plan.placed_rect(&line);
+        let src = source_ink_rect(&line);
+        // Placed block stays within the source block vertically.
+        assert!(r[1] >= src[1] - 1.0, "placed {r:?} src {src:?}");
     }
 }

@@ -17,6 +17,15 @@
 - `InPlace` mode no longer produces giant glyphs on PDFs that scale text through `Tm`
   (`/F1 1 Tf` + `10 0 0 10 … Tm`); sizes and `Tc` are now passed relative to the source run.
 
+- Multi-line paragraphs are now translated as one unit and re-wrapped inside the original
+  paragraph block (same left edge, width and line pitch), instead of each source line being
+  translated and squeezed separately. Lines are joined only when the upper line fills the
+  block, does not end a sentence, and no other cell sits beside it, so form rows and lists
+  stay separate.
+- Quality checks (`PageQuality` issues and the correction loop) now measure the exact
+  placement that is drawn, so a clean layout is no longer reported with overflows or
+  collisions. `FontSizeOutlier` no longer fires for text kept at its own source size.
+
 ### Added
 
 - `providers::SegmentAdapter` / `SegmentTranslator` for plain-text machine-translation

@@ -110,154 +110,118 @@ pub(crate) async fn translate_pdf_inplace_inner(
 
             stats.total_lines += 1;
 
-            // Compute normalized desired size and Tc using the same Tc-before-shrink
-            // logic as the overlay path, then pass both to replace_text_opts so that
-            // in-place stream replacements also benefit from size normalization and
-            // character spacing compression.
-            let min_fs = options.overflow.min_font_size();
-            let max_fs_cap = line.line_height * 0.85;
-            let base_fs = if line.normalized_font_size > 0.0 {
-                line.normalized_font_size
-            } else {
-                global_body_fs
-            };
-            // Never enlarge beyond the source glyph size (see overlay::apply_overlay).
-            let source_fs = if line.font_size > 0.0 {
-                line.font_size
-            } else {
-                base_fs
-            };
-            let desired_fs = base_fs.min(source_fs).min(max_fs_cap.max(source_fs * 0.8));
-            let avail_w = overlay::available_width(line);
-            let text_w = overlay::measure_text_width(text, &face, desired_fs);
-
-            let (font_size_override, char_spacing_override) = if text_w > avail_w {
-                let char_count = text.chars().count().max(1) as f32;
-                let tc = (avail_w - text_w) / char_count;
-                if tc >= -1.0 {
-                    (Some(desired_fs), Some(tc))
+            // Merged multi-line paragraphs span several content-stream runs and
+            // must be re-wrapped, so they always use the overlay path.
+            if line.para_lines <= 1 {
+                // Compute normalized desired size and Tc using the same Tc-before-shrink
+                // logic as the overlay path, then pass both to replace_text_opts so that
+                // in-place stream replacements also benefit from size normalization and
+                // character spacing compression.
+                let min_fs = options.overflow.min_font_size();
+                let max_fs_cap = line.line_height * 0.85;
+                let base_fs = if line.normalized_font_size > 0.0 {
+                    line.normalized_font_size
                 } else {
-                    (
-                        Some(overlay::fit_font_size(
-                            text, &face, desired_fs, avail_w, min_fs,
-                        )),
-                        None,
-                    )
+                    global_body_fs
+                };
+                // Never enlarge beyond the source glyph size (see overlay::apply_overlay).
+                let source_fs = if line.font_size > 0.0 {
+                    line.font_size
+                } else {
+                    base_fs
+                };
+                let desired_fs = base_fs.min(source_fs).min(max_fs_cap.max(source_fs * 0.8));
+                let avail_w = overlay::available_width(line);
+                let text_w = overlay::measure_text_width(text, &face, desired_fs);
+
+                let (font_size_override, char_spacing_override) = if text_w > avail_w {
+                    let char_count = text.chars().count().max(1) as f32;
+                    let tc = (avail_w - text_w) / char_count;
+                    if tc >= -1.0 {
+                        (Some(desired_fs), Some(tc))
+                    } else {
+                        (
+                            Some(overlay::fit_font_size(
+                                text, &face, desired_fs, avail_w, min_fs,
+                            )),
+                            None,
+                        )
+                    }
+                } else {
+                    (Some(desired_fs), None)
+                };
+
+                // The extracted `line.font_size` is the *visual* size (Tf × text
+                // matrix scale).  Many generators write `/F1 1 Tf` with a scaled
+                // `Tm`, so an absolute Tf override would be multiplied by the matrix
+                // again and produce giant glyphs.  Express size and spacing relative
+                // to the source run instead.
+                let mut replace_opts = ReplaceOptions::default();
+                if source_fs > 0.0 {
+                    replace_opts.font_scale_override = font_size_override.map(|fs| fs / source_fs);
+                    replace_opts.char_spacing_em_override = char_spacing_override.map(|tc| {
+                        let fs = font_size_override.unwrap_or(source_fs).max(0.1);
+                        tc / fs
+                    });
+                } else {
+                    replace_opts.font_size_override = font_size_override;
+                    replace_opts.char_spacing_override = char_spacing_override;
                 }
-            } else {
-                (Some(desired_fs), None)
-            };
 
-            // The extracted `line.font_size` is the *visual* size (Tf × text
-            // matrix scale).  Many generators write `/F1 1 Tf` with a scaled
-            // `Tm`, so an absolute Tf override would be multiplied by the matrix
-            // again and produce giant glyphs.  Express size and spacing relative
-            // to the source run instead.
-            let mut replace_opts = ReplaceOptions::default();
-            if source_fs > 0.0 {
-                replace_opts.font_scale_override = font_size_override.map(|fs| fs / source_fs);
-                replace_opts.char_spacing_em_override = char_spacing_override.map(|tc| {
-                    let fs = font_size_override.unwrap_or(source_fs).max(0.1);
-                    tc / fs
-                });
-            } else {
-                replace_opts.font_size_override = font_size_override;
-                replace_opts.char_spacing_override = char_spacing_override;
-            }
+                let count = doc.page(page_num)?.replace_text_opts(
+                    &line.text,
+                    text,
+                    primary_font,
+                    replace_opts.clone(),
+                )?;
+                if count > 0 {
+                    stats.replaced += count;
+                    continue;
+                }
 
-            let count = doc.page(page_num)?.replace_text_opts(
-                &line.text,
-                text,
-                primary_font,
-                replace_opts.clone(),
-            )?;
-            if count > 0 {
-                stats.replaced += count;
-                continue;
-            }
-
-            // Separator-stripping retry
-            let retry = if let Some(stripped_orig) = strip_colon_prefix(&line.text) {
-                if !stripped_orig.is_empty() {
-                    let stripped_trans = strip_colon_prefix(text).unwrap_or(text);
-                    doc.page(page_num)?.replace_text_opts(
-                        stripped_orig,
-                        stripped_trans,
-                        primary_font,
-                        replace_opts,
-                    )?
+                // Separator-stripping retry
+                let retry = if let Some(stripped_orig) = strip_colon_prefix(&line.text) {
+                    if !stripped_orig.is_empty() {
+                        let stripped_trans = strip_colon_prefix(text).unwrap_or(text);
+                        doc.page(page_num)?.replace_text_opts(
+                            stripped_orig,
+                            stripped_trans,
+                            primary_font,
+                            replace_opts,
+                        )?
+                    } else {
+                        0
+                    }
                 } else {
                     0
-                }
-            } else {
-                0
-            };
+                };
 
-            if retry > 0 {
-                continue;
+                if retry > 0 {
+                    continue;
+                }
             }
 
             // Overlay fallback: reuse the desired_fs / avail_w already computed above.
             stats.fallback += 1;
-            let page_num_u = page_num;
-            let desired = desired_fs;
-
-            let below = line.font_size.max(global_body_fs) * descender_ratio;
-            let y = line.y - below;
-            let x = line.x - 1.0;
-            let w = (line.right - x + 2.0).max(10.0);
-            let h = line.line_height + below;
-            doc.page(page_num_u)?
-                .add_rect([x, y, w, h], cover_color, 1.0)?;
-
-            // Tc-before-shrink: try character spacing compression first, then shrink.
-            let base_w = overlay::measure_text_width(text, &face, desired);
-            let (scaled, char_spacing) = if base_w > avail_w {
-                let char_count = text.chars().count().max(1) as f32;
-                let tc = (avail_w - base_w) / char_count;
-                if tc >= -1.0 {
-                    (desired, tc)
-                } else {
-                    (
-                        overlay::fit_font_size(text, &face, desired, avail_w, min_fs),
-                        0.0,
-                    )
-                }
-            } else {
-                (desired, 0.0)
-            };
-            let display_text: std::borrow::Cow<str> = match &options.overflow {
-                crate::OverflowStrategy::Truncate { .. }
-                    if overlay::measure_text_width(text, &face, scaled) > avail_w * 1.05 =>
-                {
-                    overlay::truncate_to_fit(text, &face, scaled, avail_w).into()
-                }
-                _ => text.into(),
-            };
-
-            let runs = overlay::split_by_font(&display_text, &all_faces);
-            let bold = line.is_bold;
-            let mut run_x = line.x;
-            for (run_text, fidx) in runs {
-                if font_handles[fidx].is_none() {
-                    font_handles[fidx] = Some(doc.embed_font(&options.font_fallbacks[fidx - 1])?);
-                }
-                let fh = font_handles[fidx].unwrap();
-                let run_face = all_faces[fidx];
-                doc.page(page_num_u)?.add_text_styled_with_char_spacing(
-                    &run_text,
-                    fh,
-                    [run_x, line.y],
-                    scaled,
-                    [0.0f32, 0.0, 0.0],
-                    bold,
-                    false,
-                    char_spacing,
-                )?;
-                let char_count_run = run_text.chars().count() as f32;
-                run_x += overlay::measure_text_width(&run_text, run_face, scaled)
-                    + char_spacing * char_count_run;
-            }
+            let rect = overlay::cover_rect(line, global_body_fs, descender_ratio);
+            doc.page(page_num)?.add_rect(rect, cover_color, 1.0)?;
+            let plan = overlay::plan_line(
+                line,
+                text,
+                &face,
+                global_body_fs,
+                options.overflow.min_font_size(),
+                &options.overflow,
+            );
+            overlay::draw_plan(
+                &mut doc,
+                page_num,
+                line,
+                &plan,
+                &all_faces,
+                &mut font_handles,
+                &options.font_fallbacks,
+            )?;
         }
     }
 
