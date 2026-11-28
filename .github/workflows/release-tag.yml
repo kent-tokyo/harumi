@@ -1,0 +1,55 @@
+name: Release tag
+
+# Creates the annotated `v<version>` tag for the harumi version in Cargo.toml
+# on the selected branch (main by default), then starts publish.yml for that
+# tag. Tags pushed with GITHUB_TOKEN do not trigger other workflows, so the
+# publish run is started explicitly with workflow_dispatch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to tag (default: head of the selected branch)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha || github.ref }}
+          fetch-depth: 0
+
+      - name: Create and push tag
+        id: tag
+        run: |
+          set -euo pipefail
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "harumi") | .version')"
+          tag="v${version}"
+          sha="$(git rev-parse HEAD)"
+          git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$sha is not on main"; exit 1; }
+          if git ls-remote --exit-code origin "refs/tags/${tag}" >/dev/null; then
+            echo "::error::tag ${tag} already exists"; exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Release ${tag}" "$sha"
+          git push origin "refs/tags/${tag}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Tagged ${sha} as ${tag}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start publish workflow
+        run: gh workflow run publish.yml --ref "${{ steps.tag.outputs.tag }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
