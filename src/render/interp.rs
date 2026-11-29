@@ -15,7 +15,7 @@ use super::color::ColorSpace;
 use super::font::LoadedFont;
 use super::obj::{Res, Resources, num, num_array, op_num};
 use super::shading;
-use super::{FontFallbacks, RenderWarning};
+use super::{FontFallbacks, ImageDecoder, RenderWarning};
 
 /// Maximum nesting of Form XObjects, patterns and soft masks.
 const MAX_DEPTH: u32 = 24;
@@ -138,6 +138,10 @@ pub(crate) struct Renderer<'a> {
     pub(crate) font_dicts: Vec<&'a Dictionary>,
     pub(crate) fonts: &'a FontFallbacks,
     pub(crate) type3_depth: u32,
+    pub(crate) image_decoder: Option<&'a dyn ImageDecoder>,
+    pub(crate) image_cache: HashMap<ObjectId, Arc<Pixmap>>,
+    /// Set by image decoding when a grey placeholder should be drawn.
+    pub(crate) placeholder: bool,
 }
 
 fn to_ts(m: &[f32]) -> Transform {
@@ -222,6 +226,9 @@ impl<'a> Renderer<'a> {
             font_dicts: Vec::new(),
             fonts,
             type3_depth: 0,
+            image_decoder: None,
+            image_cache: HashMap::new(),
+            placeholder: false,
         }
     }
 

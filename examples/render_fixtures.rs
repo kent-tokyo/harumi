@@ -368,6 +368,115 @@ fn type3_fixture(dir: &str) {
     doc.save(format!("{dir}/type3.pdf")).expect("save");
 }
 
+/// Raw (unfiltered) images: RGB gradient, 16-bit grey, CMYK with /Decode,
+/// indexed 2-bit, an RGB image with a soft mask, a stencil mask, an
+/// upscaled 4x4 image without /Interpolate and an inline image.
+fn image_fixture(dir: &str) {
+    fn img(dict: Dictionary, data: Vec<u8>) -> Stream {
+        let mut d = dictionary! { "Type" => "XObject", "Subtype" => "Image" };
+        for (k, v) in dict.into_iter() {
+            d.set(k, v);
+        }
+        Stream::new(d, data)
+    }
+    let n = 64u32;
+    let mut rgb = Vec::new();
+    let mut grey16 = Vec::new();
+    let mut cmyk = Vec::new();
+    let mut alpha = Vec::new();
+    let mut stencil = Vec::new();
+    for y in 0..n {
+        for x in 0..n {
+            let (fx, fy) = (x * 255 / (n - 1), y * 255 / (n - 1));
+            rgb.extend_from_slice(&[fx as u8, fy as u8, 160]);
+            let g = (x * 65535 / (n - 1)) as u16;
+            grey16.extend_from_slice(&g.to_be_bytes());
+            cmyk.extend_from_slice(&[fx as u8, 0, fy as u8, 0]);
+            let (dx, dy) = (x as i32 - 32, y as i32 - 32);
+            alpha.push(255u8.saturating_sub(((dx * dx + dy * dy) * 255 / 1024).min(255) as u8));
+        }
+        let mut row = vec![0u8; (n / 8) as usize];
+        for x in 0..n {
+            if (x / 8 + y / 8) % 2 == 0 {
+                row[(x / 8) as usize] |= 0x80 >> (x % 8);
+            }
+        }
+        stencil.extend_from_slice(&row);
+    }
+    let mut indexed = Vec::new();
+    for y in 0..16u32 {
+        for x in 0..4u32 {
+            let _ = y;
+            indexed.push(
+                ((x % 4) << 6 | ((x + 1) % 4) << 4 | ((x + 2) % 4) << 2 | ((x + 3) % 4)) as u8,
+            );
+        }
+    }
+    let small = vec![
+        255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 0, 255, 255, 255, 0,
+        255, 128, 128, 128, 255, 128, 0, 0, 128, 128, 128, 0, 128, 64, 64, 64, 200, 200, 200, 30,
+        90, 150, 150, 90, 30,
+    ];
+    let content = b"0.85 g 0 0 400 300 re f
+q 80 0 0 80 10 210 cm /Rgb Do Q
+q 80 0 0 80 110 210 cm /Grey16 Do Q
+q 80 0 0 80 210 210 cm /Cmyk Do Q
+q 80 0 0 80 310 210 cm /Indexed Do Q
+q 80 0 0 80 10 110 cm /Soft Do Q
+q 0.8 0 0.1 rg 80 0 0 80 110 110 cm /Stencil Do Q
+q 80 0 0 80 210 110 cm /Small Do Q
+q 80 0 0 80 310 110 cm BI /W 2 /H 2 /CS /RGB /BPC 8 ID \xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\xff EI Q
+"
+    .to_vec();
+    let mut doc = page_doc([0.0, 0.0, 400.0, 300.0], content, |doc| {
+        let wh = |w: u32, h: u32, cs: Object, bpc: i64| {
+            dictionary! { "Width" => w as i64, "Height" => h as i64, "ColorSpace" => cs, "BitsPerComponent" => bpc }
+        };
+        let soft_mask = doc.add_object(img(wh(n, n, "DeviceGray".into(), 8), alpha));
+        let mut soft = img(wh(n, n, "DeviceRGB".into(), 8), rgb.clone());
+        soft.dict.set("SMask", soft_mask);
+        let mut cmyk_img = img(wh(n, n, "DeviceCMYK".into(), 8), cmyk);
+        cmyk_img.dict.set(
+            "Decode",
+            vec![
+                0.into(),
+                1.into(),
+                0.into(),
+                1.into(),
+                1.into(),
+                0.into(),
+                0.into(),
+                1.into(),
+            ],
+        );
+        let palette =
+            Object::string_literal(vec![20u8, 40, 120, 220, 60, 60, 250, 210, 40, 40, 160, 90]);
+        let indexed_cs = Object::Array(vec![
+            "Indexed".into(),
+            "DeviceRGB".into(),
+            3.into(),
+            palette,
+        ]);
+        let stencil_img = img(
+            dictionary! { "Width" => n as i64, "Height" => n as i64, "ImageMask" => true },
+            stencil,
+        );
+        let xobjects = dictionary! {
+            "Rgb" => doc.add_object(img(wh(n, n, "DeviceRGB".into(), 8), rgb)),
+            "Grey16" => doc.add_object(img(wh(n, n, "DeviceGray".into(), 16), grey16)),
+            "Cmyk" => doc.add_object(cmyk_img),
+            "Indexed" => doc.add_object(img(wh(16, 16, indexed_cs, 2), indexed)),
+            "Soft" => doc.add_object(soft),
+            "Stencil" => doc.add_object(stencil_img),
+            "Small" => doc.add_object(img(wh(4, 4, "DeviceRGB".into(), 8), small)),
+        };
+        dictionary! { "XObject" => xobjects }
+    });
+    let path = format!("{dir}/images.pdf");
+    doc.save(&path).expect("save fixture");
+    println!("{path}");
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let dir = args
@@ -381,6 +490,7 @@ fn main() {
         println!("{path}");
     }
     type3_fixture(&dir);
+    image_fixture(&dir);
     if let Some(font_path) = args.next() {
         let font = std::fs::read(&font_path).expect("read font");
         text_fixtures(&dir, &font);

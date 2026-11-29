@@ -65,7 +65,7 @@ fn main() {
         .expect("render");
     let elapsed = started.elapsed();
     let mut rgb = Vec::with_capacity(out.data.len() / 4 * 3);
-    for px in out.data.chunks_exact(4) {
+    for px in out.data.as_chunks::<4>().0 {
         rgb.extend_from_slice(&px[..3]);
     }
     let mut ppm = format!("P6\n{} {}\n255\n", out.width, out.height).into_bytes();

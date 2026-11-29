@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Monospace, Mincho, Gothic), passed in by the caller or found with
   `FontFallbacks::from_system()` on native targets, with synthetic bold and
   oblique (#144).
+- `render`: image XObjects and inline images — all bit depths, Indexed and
+  other colour spaces, `/Decode`, colour-key and stencil masks, soft masks,
+  `/Interpolate`, CCITT fax and built-in baseline/progressive JPEG.
+  JPEG 2000 and JBIG2 go through a pluggable `ImageDecoder`
+  (`RenderOptions::with_image_decoder`) and are drawn as grey placeholders
+  with a warning when none is set (#145).
 
 ## [1.24.0] — 2026-11-29
 

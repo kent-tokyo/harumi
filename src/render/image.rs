@@ -1,15 +1,776 @@
-//! Image XObjects and inline images.
+//! Image XObjects and inline images (§8.9): decoding filters, colour
+//! conversion, masks and drawing.
 
-use lopdf::{ObjectId, Stream};
+use std::sync::Arc;
 
-use super::interp::{Frame, Renderer};
+use lopdf::{Dictionary, Object, ObjectId, Stream};
+use tiny_skia::{
+    Color, FilterQuality, IntSize, Mask, MaskType, Paint, Pixmap, PixmapPaint, Rect, Transform,
+};
+
+use super::color::ColorSpace;
+use super::interp::{Frame, PaintSrc, Renderer};
+use super::obj::{MAX_STREAM_BYTES, Res, Resources, num_array};
+use super::{DecodedImage, ImageFilter, ImageRequest};
+
+/// Largest image (in samples) the renderer decodes.
+const MAX_IMAGE_PIXELS: u64 = 1 << 28;
+
+/// Raw image samples: `height` rows of `ncomp * bpc`-bit samples, each row
+/// padded to a byte.
+pub(crate) struct Samples {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) ncomp: usize,
+    pub(crate) bpc: u32,
+    pub(crate) data: Vec<u8>,
+    /// Colour space implied by the codec (JPEG component count), used when
+    /// the dictionary has none.
+    pub(crate) codec_space: Option<ColorSpace>,
+}
+
+impl Samples {
+    fn stride(&self) -> usize {
+        (self.width as usize * self.ncomp * self.bpc as usize).div_ceil(8)
+    }
+
+    /// Sample `c` of pixel `(x, y)` as a raw integer.
+    fn get(&self, x: usize, y: usize, c: usize) -> u32 {
+        let bpc = self.bpc as usize;
+        let row = y * self.stride();
+        let idx = x * self.ncomp + c;
+        match bpc {
+            8 => *self.data.get(row + idx).unwrap_or(&0) as u32,
+            16 => {
+                let i = row + idx * 2;
+                match self.data.get(i..i + 2) {
+                    Some(b) => u16::from_be_bytes([b[0], b[1]]) as u32,
+                    None => 0,
+                }
+            }
+            _ => {
+                let bit = idx * bpc;
+                let byte = *self.data.get(row + bit / 8).unwrap_or(&0) as u32;
+                let shift = 8 - bpc - (bit % 8);
+                (byte >> shift) & ((1 << bpc) - 1)
+            }
+        }
+    }
+
+    fn max(&self) -> f32 {
+        ((1u64 << self.bpc) - 1) as f32
+    }
+}
+
+/// Image dictionary keys, with inline-image abbreviations expanded.
+fn expand_key(key: &[u8]) -> &[u8] {
+    match key {
+        b"W" => b"Width",
+        b"H" => b"Height",
+        b"BPC" => b"BitsPerComponent",
+        b"CS" => b"ColorSpace",
+        b"D" => b"Decode",
+        b"DP" => b"DecodeParms",
+        b"F" => b"Filter",
+        b"IM" => b"ImageMask",
+        b"I" => b"Interpolate",
+        b"L" => b"Length",
+        other => other,
+    }
+}
+
+fn expand_value(obj: &Object) -> Object {
+    match obj {
+        Object::Name(n) => Object::Name(
+            match n.as_slice() {
+                b"G" => b"DeviceGray".as_slice(),
+                b"RGB" => b"DeviceRGB",
+                b"CMYK" => b"DeviceCMYK",
+                b"I" => b"Indexed",
+                b"AHx" => b"ASCIIHexDecode",
+                b"A85" => b"ASCII85Decode",
+                b"LZW" => b"LZWDecode",
+                b"Fl" => b"FlateDecode",
+                b"RL" => b"RunLengthDecode",
+                b"CCF" => b"CCITTFaxDecode",
+                b"DCT" => b"DCTDecode",
+                other => other,
+            }
+            .to_vec(),
+        ),
+        Object::Array(a) => Object::Array(a.iter().map(expand_value).collect()),
+        other => other.clone(),
+    }
+}
+
+fn expand_inline(dict: &Dictionary) -> Dictionary {
+    let mut out = Dictionary::new();
+    for (k, v) in dict.iter() {
+        let key = expand_key(k);
+        // Keep the ColorSpace operand of an Indexed array untouched except
+        // for its family name.
+        out.set(key.to_vec(), expand_value(v));
+    }
+    out
+}
+
+fn filters_of(res: &Res, dict: &Dictionary) -> Vec<(Vec<u8>, Option<Dictionary>)> {
+    let names: Vec<Vec<u8>> = match dict.get(b"Filter").ok().and_then(|o| res.resolve(o)) {
+        Some(Object::Name(n)) => vec![n.clone()],
+        Some(Object::Array(a)) => a
+            .iter()
+            .filter_map(|o| res.name(o).map(<[u8]>::to_vec))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let params: Vec<Option<Dictionary>> =
+        match dict.get(b"DecodeParms").ok().and_then(|o| res.resolve(o)) {
+            Some(Object::Dictionary(d)) => vec![Some(d.clone())],
+            Some(Object::Array(a)) => a.iter().map(|o| res.dict(o).cloned()).collect(),
+            _ => Vec::new(),
+        };
+    names
+        .into_iter()
+        .enumerate()
+        .map(|(i, n)| (n, params.get(i).cloned().flatten()))
+        .collect()
+}
+
+fn is_image_filter(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"DCTDecode" | b"JPXDecode" | b"JBIG2Decode" | b"CCITTFaxDecode"
+    )
+}
+
+fn decode_jpeg(data_in: &[u8]) -> Option<DecodedImage> {
+    let mut dec = jpeg_decoder::Decoder::new(data_in);
+    dec.set_max_decoding_buffer_size(MAX_STREAM_BYTES);
+    let pixels = dec.decode().ok()?;
+    let info = dec.info()?;
+    let (components, mut data) = match info.pixel_format {
+        jpeg_decoder::PixelFormat::L8 => (1, pixels),
+        jpeg_decoder::PixelFormat::L16 => (1, pixels.chunks(2).map(|p| p[0]).collect()),
+        jpeg_decoder::PixelFormat::RGB24 => (3, pixels),
+        jpeg_decoder::PixelFormat::CMYK32 => (4, pixels),
+    };
+    if components == 4 {
+        // jpeg-decoder inverts CMYK (assuming Adobe-style storage); PDF
+        // wants the stored values, with any inversion left to /Decode.
+        for v in &mut data {
+            *v = 255 - *v;
+        }
+    }
+    Some(DecodedImage::new(
+        info.width as u32,
+        info.height as u32,
+        components,
+        data,
+    ))
+}
+
+fn decode_ccitt(
+    data: &[u8],
+    params: Option<&Dictionary>,
+    width: u32,
+    height: u32,
+) -> Option<Vec<u8>> {
+    let p = |key: &[u8]| params.and_then(|d| d.get(key).ok());
+    let k = p(b"K").and_then(|o| o.as_i64().ok()).unwrap_or(0);
+    let columns = p(b"Columns")
+        .and_then(|o| o.as_i64().ok())
+        .map(|c| c as u32)
+        .unwrap_or(width.max(1));
+    let black_is_1 = matches!(p(b"BlackIs1"), Some(Object::Boolean(true)));
+    let stride = (columns as usize).div_ceil(8);
+    let mut out = Vec::with_capacity(stride * height as usize);
+    let mut push_line = |transitions: &[u32]| {
+        let mut row = vec![0u8; stride];
+        for (x, color) in fax::decoder::pels(transitions, columns).enumerate() {
+            // PDF samples: 0 = black unless BlackIs1.
+            let black = color == fax::Color::Black;
+            let bit = if black == black_is_1 { 1 } else { 0 };
+            if bit == 1 {
+                row[x / 8] |= 0x80 >> (x % 8);
+            }
+        }
+        out.extend_from_slice(&row);
+    };
+    let ok = if k < 0 {
+        fax::decoder::decode_g4(data.iter().copied(), columns, Some(height), &mut push_line)
+    } else {
+        fax::decoder::decode_g3(data.iter().copied(), &mut push_line)
+    };
+    if ok.is_none() && out.is_empty() {
+        return None;
+    }
+    // Pad missing rows with white.
+    let white = if black_is_1 { 0 } else { 0xFF };
+    out.resize(stride * height as usize, white);
+    Some(out)
+}
 
 impl<'a> Renderer<'a> {
-    pub(crate) fn draw_image_xobject(&mut self, _s: &Stream, _id: Option<ObjectId>, _f: Frame<'a>) {
-        self.warn(Some("Do"), "image rendering is not supported yet");
+    /// Decode an image stream to samples (after all filters).
+    pub(crate) fn decode_samples(
+        &mut self,
+        dict: &Dictionary,
+        content: &[u8],
+        op: &str,
+    ) -> Option<Samples> {
+        let res = self.res;
+        let width = dict.get(b"Width").ok().and_then(|o| res.int(o))?;
+        let height = dict.get(b"Height").ok().and_then(|o| res.int(o))?;
+        if width <= 0 || height <= 0 || (width as u64) * (height as u64) > MAX_IMAGE_PIXELS {
+            self.warn(Some(op), "image size invalid or too large");
+            return None;
+        }
+        let (width, height) = (width as u32, height as u32);
+        let image_mask = matches!(
+            dict.get(b"ImageMask").ok().and_then(|o| res.resolve(o)),
+            Some(Object::Boolean(true))
+        );
+        let mut bpc = dict
+            .get(b"BitsPerComponent")
+            .ok()
+            .and_then(|o| res.int(o))
+            .unwrap_or(if image_mask { 1 } else { 8 }) as u32;
+        if !matches!(bpc, 1 | 2 | 4 | 8 | 16) {
+            bpc = 8;
+        }
+
+        let filters = filters_of(&res, dict);
+        let split = filters
+            .iter()
+            .position(|(n, _)| is_image_filter(n))
+            .unwrap_or(filters.len());
+        // Generic filters before the image codec go through lopdf.
+        let mut data = if split == 0 {
+            content.to_vec()
+        } else {
+            let mut d = Dictionary::new();
+            d.set(
+                "Filter",
+                Object::Array(
+                    filters[..split]
+                        .iter()
+                        .map(|(n, _)| Object::Name(n.clone()))
+                        .collect(),
+                ),
+            );
+            d.set(
+                "DecodeParms",
+                Object::Array(
+                    filters[..split]
+                        .iter()
+                        .map(|(_, p)| p.clone().map(Object::Dictionary).unwrap_or(Object::Null))
+                        .collect(),
+                ),
+            );
+            let s = Stream::new(d, content.to_vec());
+            match s.decompressed_content_with_limit(MAX_STREAM_BYTES) {
+                Ok(v) => v,
+                Err(_) => {
+                    self.warn(Some(op), "image data could not be decompressed");
+                    return None;
+                }
+            }
+        };
+
+        let mut ncomp = None;
+        if let Some((name, params)) = filters.get(split) {
+            let filter = match name.as_slice() {
+                b"DCTDecode" => Some(ImageFilter::Dct),
+                b"JPXDecode" => Some(ImageFilter::Jpx),
+                b"JBIG2Decode" => Some(ImageFilter::Jbig2),
+                _ => None,
+            };
+            if let Some(filter) = filter {
+                let globals = params
+                    .as_ref()
+                    .and_then(|p| p.get(b"JBIG2Globals").ok())
+                    .and_then(|o| res.stream(o))
+                    .and_then(|s| res.stream_data(s));
+                let request = ImageRequest {
+                    filter,
+                    data: &data,
+                    jbig2_globals: globals.as_deref(),
+                    width,
+                    height,
+                };
+                let decoded = self
+                    .image_decoder
+                    .and_then(|d| d.decode(&request))
+                    .or_else(|| {
+                        (filter == ImageFilter::Dct)
+                            .then(|| decode_jpeg(&data))
+                            .flatten()
+                    });
+                let Some(img) = decoded else {
+                    let what = match filter {
+                        ImageFilter::Dct => "JPEG (DCTDecode) image could not be decoded",
+                        ImageFilter::Jpx => {
+                            "JPEG 2000 (JPXDecode) images need an ImageDecoder; drawn as grey"
+                        }
+                        ImageFilter::Jbig2 => "JBIG2 images need an ImageDecoder; drawn as grey",
+                    };
+                    self.warn(Some(op), what);
+                    if filter != ImageFilter::Dct {
+                        self.placeholder = true;
+                    }
+                    return None;
+                };
+                let codec_space = Some(ColorSpace::device_for(img.components as usize));
+                let (w, h) = (img.width, img.height);
+                let samples = Samples {
+                    width: w,
+                    height: h,
+                    ncomp: img.components as usize,
+                    bpc: 8,
+                    data: img.data,
+                    codec_space: codec_space.clone(),
+                };
+                if image_mask {
+                    // Threshold 8-bit masks to bits.
+                    return Some(Samples {
+                        ncomp: 1,
+                        ..samples
+                    });
+                }
+                return Some(samples);
+            } else if name.as_slice() == b"CCITTFaxDecode" {
+                match decode_ccitt(&data, params.as_ref(), width, height) {
+                    Some(d) => {
+                        data = d;
+                        bpc = 1;
+                        ncomp = Some(1);
+                    }
+                    None => {
+                        self.warn(Some(op), "CCITT fax image could not be decoded");
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(Samples {
+            width,
+            height,
+            ncomp: ncomp.unwrap_or(0),
+            bpc,
+            data,
+            codec_space: None,
+        })
     }
 
-    pub(crate) fn draw_inline_image(&mut self, _s: &Stream, _f: Frame<'a>) {
-        self.warn(Some("BI"), "inline image rendering is not supported yet");
+    pub(crate) fn draw_image_xobject(
+        &mut self,
+        s: &'a Stream,
+        id: Option<ObjectId>,
+        frame: Frame<'a>,
+    ) {
+        self.draw_image(&s.dict, &s.content, id, frame, "Do");
     }
+
+    pub(crate) fn draw_inline_image(&mut self, s: &Stream, frame: Frame<'a>) {
+        let dict = expand_inline(&s.dict);
+        self.draw_image(&dict, &s.content, None, frame, "BI");
+    }
+
+    fn draw_image(
+        &mut self,
+        dict: &Dictionary,
+        content: &[u8],
+        id: Option<ObjectId>,
+        frame: Frame<'a>,
+        op: &str,
+    ) {
+        if self.is_hidden() {
+            return;
+        }
+        let res = self.res;
+        let image_mask = matches!(
+            dict.get(b"ImageMask").ok().and_then(|o| res.resolve(o)),
+            Some(Object::Boolean(true))
+        );
+        let interpolate = matches!(
+            dict.get(b"Interpolate").ok().and_then(|o| res.resolve(o)),
+            Some(Object::Boolean(true))
+        );
+        let cached = id.and_then(|i| self.image_cache.get(&i).cloned());
+        let pixmap = match cached {
+            Some(p) => p,
+            None => {
+                self.placeholder = false;
+                let built = if image_mask {
+                    self.decode_samples(dict, content, op).map(|mut s| {
+                        s.ncomp = 1;
+                        stencil_pixmap(&s, dict, &res)
+                    })
+                } else {
+                    self.decode_samples(dict, content, op)
+                        .and_then(|s| self.color_pixmap(&s, dict, frame.resources, op))
+                };
+                let built = match built.flatten() {
+                    Some(p) => Arc::new(p),
+                    None => {
+                        if self.placeholder {
+                            self.draw_placeholder();
+                        }
+                        return;
+                    }
+                };
+                if let Some(i) = id {
+                    self.image_cache.insert(i, built.clone());
+                }
+                built
+            }
+        };
+        if image_mask {
+            self.draw_stencil(&pixmap, interpolate);
+        } else {
+            self.draw_pixmap_unit(&pixmap, interpolate, self.gs.fill_alpha);
+        }
+    }
+
+    /// Grey box over the image's unit square (undecodable codecs).
+    fn draw_placeholder(&mut self) {
+        let Some(path) = Rect::from_xywh(0.0, 0.0, 1.0, 1.0).map(tiny_skia::PathBuilder::from_rect)
+        else {
+            return;
+        };
+        let paint = Paint {
+            shader: tiny_skia::Shader::SolidColor(Color::from_rgba8(200, 200, 200, 255)),
+            anti_alias: self.anti_alias,
+            ..Paint::default()
+        };
+        let mask = self.mask();
+        let ctm = self.gs.ctm;
+        self.target.fill_path(
+            &path,
+            &paint,
+            tiny_skia::FillRule::Winding,
+            ctm,
+            mask.as_deref(),
+        );
+    }
+
+    /// Convert colour samples (with /Decode, /SMask, /Mask) to RGBA.
+    fn color_pixmap(
+        &mut self,
+        s: &Samples,
+        dict: &Dictionary,
+        resources: Resources<'a>,
+        op: &str,
+    ) -> Option<Option<Pixmap>> {
+        let res = self.res;
+        let cs = match dict.get(b"ColorSpace").ok() {
+            Some(obj) => match ColorSpace::parse(&res, &resources, obj) {
+                Some(cs) => cs,
+                None => {
+                    self.warn(Some(op), "unsupported image colour space; using DeviceGray");
+                    ColorSpace::Gray
+                }
+            },
+            None => s
+                .codec_space
+                .clone()
+                .unwrap_or_else(|| ColorSpace::device_for(s.ncomp.max(1))),
+        };
+        let ncomp = if s.ncomp > 0 {
+            s.ncomp
+        } else {
+            cs.n_comps().max(1)
+        };
+        let s = Samples {
+            ncomp,
+            width: s.width,
+            height: s.height,
+            bpc: s.bpc,
+            data: s.data.clone(),
+            codec_space: None,
+        };
+        let max = s.max();
+        let indexed = matches!(cs, ColorSpace::Indexed { .. });
+        let decode: Vec<[f32; 2]> = dict
+            .get(b"Decode")
+            .ok()
+            .and_then(|o| num_array(&res, o))
+            .filter(|v| v.len() >= ncomp * 2)
+            .map(|v| v.chunks(2).map(|c| [c[0], c[1]]).collect())
+            .unwrap_or_else(|| {
+                (0..ncomp)
+                    .map(|_| if indexed { [0.0, max] } else { [0.0, 1.0] })
+                    .collect()
+            });
+        let (w, h) = (s.width as usize, s.height as usize);
+        let mut rgba = vec![0u8; w * h * 4];
+
+        // Colour-key masking: /Mask [min0 max0 ...] over raw samples.
+        let color_key: Option<Vec<u32>> = match dict.get(b"Mask").ok().and_then(|o| res.resolve(o))
+        {
+            Some(Object::Array(a)) => a.iter().map(|o| res.int(o).map(|v| v as u32)).collect(),
+            _ => None,
+        };
+
+        let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        // A lookup table for single-component images up to 8 bits.
+        let lut: Option<Vec<[u8; 3]>> = (ncomp == 1 && s.bpc <= 8).then(|| {
+            (0..=(max as u32))
+                .map(|raw| {
+                    let d = decode[0];
+                    let v = d[0] + raw as f32 * (d[1] - d[0]) / max;
+                    let c = cs.to_rgb(&[v]).unwrap_or([0.0, 0.0, 0.0]);
+                    [to_u8(c[0]), to_u8(c[1]), to_u8(c[2])]
+                })
+                .collect()
+        });
+        let identity_decode = decode.iter().all(|d| d[0] == 0.0 && d[1] == 1.0);
+        let mut comps = vec![0f32; ncomp];
+        for y in 0..h {
+            for x in 0..w {
+                let o = (y * w + x) * 4;
+                let rgb = if let Some(lut) = &lut {
+                    lut[s.get(x, y, 0) as usize]
+                } else if s.bpc == 8 && identity_decode && matches!(cs, ColorSpace::Rgb) {
+                    [
+                        s.get(x, y, 0) as u8,
+                        s.get(x, y, 1) as u8,
+                        s.get(x, y, 2) as u8,
+                    ]
+                } else {
+                    for (c, slot) in comps.iter_mut().enumerate() {
+                        let d = decode[c];
+                        *slot = d[0] + s.get(x, y, c) as f32 * (d[1] - d[0]) / max;
+                    }
+                    let c = cs.to_rgb(&comps).unwrap_or([0.0, 0.0, 0.0]);
+                    [to_u8(c[0]), to_u8(c[1]), to_u8(c[2])]
+                };
+                rgba[o..o + 3].copy_from_slice(&rgb);
+                rgba[o + 3] = 255;
+                if let Some(key) = &color_key {
+                    let masked = (0..ncomp).all(|c| {
+                        let v = s.get(x, y, c);
+                        key.get(2 * c).is_some_and(|&lo| v >= lo)
+                            && key.get(2 * c + 1).is_some_and(|&hi| v <= hi)
+                    });
+                    if masked {
+                        rgba[o..o + 4].copy_from_slice(&[0, 0, 0, 0]);
+                    }
+                }
+            }
+        }
+
+        // Soft mask or stencil mask.
+        let alpha_src = dict
+            .get(b"SMask")
+            .ok()
+            .and_then(|o| res.stream(o))
+            .map(|m| (m, true))
+            .or_else(|| {
+                dict.get(b"Mask")
+                    .ok()
+                    .and_then(|o| res.stream(o))
+                    .map(|m| (m, false))
+            });
+        if let Some((mask_stream, soft)) = alpha_src
+            && let Some(alpha) = self.mask_alpha(mask_stream, soft)
+        {
+            let (mw, mh) = (alpha.0 as usize, alpha.1 as usize);
+            for y in 0..h {
+                let my = (y * mh / h).min(mh - 1);
+                for x in 0..w {
+                    let mx = (x * mw / w).min(mw - 1);
+                    let a = alpha.2[my * mw + mx];
+                    let o = (y * w + x) * 4;
+                    rgba[o + 3] = ((rgba[o + 3] as u16 * a as u16 + 127) / 255) as u8;
+                }
+            }
+        }
+        // Premultiply.
+        for px in rgba.as_chunks_mut::<4>().0 {
+            let a = px[3] as u16;
+            if a != 255 {
+                for c in &mut px[..3] {
+                    *c = ((*c as u16 * a + 127) / 255) as u8;
+                }
+            }
+        }
+        Some(Pixmap::from_vec(rgba, IntSize::from_wh(s.width, s.height)?))
+    }
+
+    /// Alpha values (0–255) of a /SMask (`soft`) or stencil /Mask image.
+    fn mask_alpha(&mut self, stream: &Stream, soft: bool) -> Option<(u32, u32, Vec<u8>)> {
+        let res = self.res;
+        let mut s = self.decode_samples(&stream.dict, &stream.content, "Do")?;
+        if s.ncomp == 0 {
+            s.ncomp = 1;
+        }
+        let max = s.max();
+        let decode = stream
+            .dict
+            .get(b"Decode")
+            .ok()
+            .and_then(|o| num_array(&res, o))
+            .filter(|v| v.len() >= 2)
+            .map(|v| [v[0], v[1]]);
+        let (w, h) = (s.width as usize, s.height as usize);
+        let mut out = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                let raw = s.get(x, y, 0) as f32 / max;
+                let a = if soft {
+                    let d = decode.unwrap_or([0.0, 1.0]);
+                    d[0] + raw * (d[1] - d[0])
+                } else {
+                    // Stencil: sample 1 masks out, unless /Decode [1 0].
+                    let inverted = decode.is_some_and(|d| d[0] > d[1]);
+                    let masked = (raw >= 0.5) != inverted;
+                    if masked { 0.0 } else { 1.0 }
+                };
+                out.push((a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
+            }
+        }
+        Some((s.width, s.height, out))
+    }
+
+    /// Draw `pixmap` over the image unit square under the CTM.
+    fn draw_pixmap_unit(&mut self, pixmap: &Pixmap, interpolate: bool, opacity: f32) {
+        let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
+        // Image pixels → user space (row 0 at the top of the unit square).
+        let to_user = Transform::from_row(1.0 / w, 0.0, 0.0, -1.0 / h, 0.0, 1.0);
+        let to_device = self.gs.ctm.pre_concat(to_user);
+        let sx = (to_device.sx * to_device.sx + to_device.ky * to_device.ky).sqrt();
+        let sy = (to_device.kx * to_device.kx + to_device.sy * to_device.sy).sqrt();
+        if !(sx.is_finite() && sy.is_finite()) || sx == 0.0 || sy == 0.0 {
+            return;
+        }
+        // Box-filter large reductions first: bilinear sampling alone
+        // aliases badly when many source pixels fall on one device pixel.
+        let kx = (1.0 / sx).floor().max(1.0) as u32;
+        let ky = (1.0 / sy).floor().max(1.0) as u32;
+        let reduced;
+        let (src, ts) = if kx > 1 || ky > 1 {
+            reduced = box_reduce(pixmap, kx, ky);
+            let fx = pixmap.width() as f32 / reduced.width() as f32;
+            let fy = pixmap.height() as f32 / reduced.height() as f32;
+            (&reduced, to_device.pre_scale(fx, fy))
+        } else {
+            (pixmap, to_device)
+        };
+        let upscale = sx.min(sy) * kx.min(ky) as f32;
+        let quality = if upscale > 2.0 && !interpolate {
+            FilterQuality::Nearest
+        } else {
+            FilterQuality::Bilinear
+        };
+        let paint = PixmapPaint {
+            opacity: opacity.clamp(0.0, 1.0),
+            blend_mode: self.gs.blend,
+            quality,
+        };
+        let mask = self.mask();
+        self.target
+            .draw_pixmap(0, 0, src.as_ref(), &paint, ts, mask.as_deref());
+    }
+
+    /// Paint the fill colour through a stencil (ImageMask) pixmap.
+    fn draw_stencil(&mut self, stencil: &Pixmap, interpolate: bool) {
+        match self.gs.fill.clone() {
+            PaintSrc::Solid(None) => {}
+            PaintSrc::Solid(Some([r, g, b])) => {
+                let mut colored = stencil.clone();
+                let (r, g, b) = ((r * 255.0) as u16, (g * 255.0) as u16, (b * 255.0) as u16);
+                for px in colored.data_mut().as_chunks_mut::<4>().0 {
+                    let a = px[3] as u16;
+                    px[0] = ((r * a + 127) / 255) as u8;
+                    px[1] = ((g * a + 127) / 255) as u8;
+                    px[2] = ((b * a + 127) / 255) as u8;
+                }
+                self.draw_pixmap_unit(&colored, interpolate, self.gs.fill_alpha);
+            }
+            src @ PaintSrc::Shader(_) => {
+                // Render the stencil into a device-space mask, then fill the
+                // page with the pattern through it.
+                let Some(mut layer) = Pixmap::new(self.target.width(), self.target.height()) else {
+                    return;
+                };
+                let saved = std::mem::replace(&mut self.target, layer);
+                self.draw_pixmap_unit(stencil, interpolate, 1.0);
+                layer = std::mem::replace(&mut self.target, saved);
+                let mut mask = Mask::from_pixmap(layer.as_ref(), MaskType::Alpha);
+                if let Some(clip) = self.mask() {
+                    for (a, b) in mask.data_mut().iter_mut().zip(clip.data()) {
+                        *a = ((*a as u16 * *b as u16 + 127) / 255) as u8;
+                    }
+                }
+                let Some(rect) = Rect::from_xywh(
+                    0.0,
+                    0.0,
+                    self.target.width() as f32,
+                    self.target.height() as f32,
+                ) else {
+                    return;
+                };
+                if let Some(paint) = self.paint_for(&src, self.gs.fill_alpha, Transform::identity())
+                {
+                    self.target
+                        .fill_rect(rect, &paint, Transform::identity(), Some(&mask));
+                }
+            }
+        }
+    }
+}
+
+/// An ImageMask as a white pixmap whose alpha marks painted pixels.
+fn stencil_pixmap(s: &Samples, dict: &Dictionary, res: &Res) -> Option<Pixmap> {
+    let inverted = dict
+        .get(b"Decode")
+        .ok()
+        .and_then(|o| num_array(res, o))
+        .is_some_and(|v| v.len() >= 2 && v[0] > v[1]);
+    let (w, h) = (s.width as usize, s.height as usize);
+    let max = s.max();
+    let mut data = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            // Sample 0 paints, unless /Decode [1 0].
+            let one = s.get(x, y, 0) as f32 >= max / 2.0;
+            if one == inverted {
+                let o = (y * w + x) * 4;
+                data[o..o + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+    }
+    Pixmap::from_vec(data, IntSize::from_wh(s.width, s.height)?)
+}
+
+/// Average `kx` × `ky` blocks (premultiplied RGBA).
+fn box_reduce(src: &Pixmap, kx: u32, ky: u32) -> Pixmap {
+    let (w, h) = (src.width(), src.height());
+    let nw = w.div_ceil(kx).max(1);
+    let nh = h.div_ceil(ky).max(1);
+    let mut out = Pixmap::new(nw, nh).expect("non-empty");
+    let sd = src.data();
+    let od = out.data_mut();
+    for oy in 0..nh {
+        for ox in 0..nw {
+            let mut acc = [0u32; 4];
+            let mut n = 0u32;
+            for y in oy * ky..((oy + 1) * ky).min(h) {
+                let row = (y * w) as usize * 4;
+                for x in ox * kx..((ox + 1) * kx).min(w) {
+                    let i = row + x as usize * 4;
+                    for c in 0..4 {
+                        acc[c] += sd[i + c] as u32;
+                    }
+                    n += 1;
+                }
+            }
+            let o = (oy * nw + ox) as usize * 4;
+            for c in 0..4 {
+                od[o + c] = ((acc[c] + n / 2) / n.max(1)) as u8;
+            }
+        }
+    }
+    out
 }

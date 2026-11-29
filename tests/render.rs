@@ -339,3 +339,143 @@ fn text_clip_mode_restricts_later_painting() {
     assert!(dark_pixels(&out, [10, 20, 70, 80]) > 1000);
     assert_eq!(dark_pixels(&out, [120, 0, 200, 100]), 0);
 }
+
+fn image(dict: Dictionary, data: Vec<u8>) -> Stream {
+    let mut d = dictionary! { "Type" => "XObject", "Subtype" => "Image" };
+    for (k, v) in dict.into_iter() {
+        d.set(k, v);
+    }
+    Stream::new(d, data)
+}
+
+/// Draws `/Im` over the left 100x100 pt square of the page.
+fn image_page(img: Stream, smask: Option<Stream>) -> Vec<u8> {
+    pdf_with(
+        "q 100 0 0 100 0 0 cm /Im Do Q",
+        |doc| {
+            let mut img = img;
+            if let Some(m) = smask {
+                let id = doc.add_object(m);
+                img.dict.set("SMask", id);
+            }
+            let id = doc.add_object(img);
+            dictionary! { "XObject" => dictionary! { "Im" => id } }
+        },
+        Dictionary::new(),
+    )
+}
+
+#[test]
+fn rgb_image_is_drawn_top_row_first() {
+    // 2x2: red, green / blue, black.
+    let img = image(
+        dictionary! {
+            "Width" => 2, "Height" => 2, "ColorSpace" => "DeviceRGB",
+            "BitsPerComponent" => 8,
+        },
+        vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0],
+    );
+    let doc = Document::from_bytes(&image_page(img, None)).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 25, 25), [255, 0, 0, 255]);
+    assert_eq!(px(&out, 75, 25), [0, 255, 0, 255]);
+    assert_eq!(px(&out, 25, 75), [0, 0, 255, 255]);
+    assert_eq!(px(&out, 75, 75), [0, 0, 0, 255]);
+    assert_eq!(px(&out, 150, 50), [255, 255, 255, 255]);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn indexed_decode_and_smask() {
+    // 1-bit indexed image, inverted by /Decode, half-covered by an SMask.
+    let img = image(
+        dictionary! {
+            "Width" => 2, "Height" => 1, "BitsPerComponent" => 1,
+            "ColorSpace" => vec![
+                "Indexed".into(), "DeviceRGB".into(), 1.into(),
+                Object::string_literal(vec![255u8, 0, 0, 0, 0, 255]),
+            ],
+            "Decode" => vec![1.into(), 0.into()],
+        },
+        vec![0b0100_0000],
+    );
+    let smask = image(
+        dictionary! {
+            "Width" => 2, "Height" => 1, "ColorSpace" => "DeviceGray",
+            "BitsPerComponent" => 8,
+        },
+        vec![255, 0],
+    );
+    let doc = Document::from_bytes(&image_page(img, Some(smask))).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Sample 0 decodes to index 1 (blue); sample 1 is masked out.
+    assert_eq!(px(&out, 25, 50), [0, 0, 255, 255]);
+    assert_eq!(px(&out, 75, 50), [255, 255, 255, 255]);
+}
+
+#[test]
+fn stencil_mask_and_inline_image() {
+    let content = b"q 1 0 0 rg 100 0 0 100 0 0 cm BI /W 2 /H 1 /IM true /BPC 1 ID \x80 EI Q \
+q 100 0 0 100 100 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x00 EI Q";
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let c = doc.add_object(Stream::new(Dictionary::new(), content.to_vec()));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+        "Contents" => c, "Resources" => Dictionary::new(),
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1,
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Stencil: sample 1 (bit set) is unpainted, sample 0 paints red.
+    assert_eq!(px(&out, 25, 50), [255, 255, 255, 255]);
+    assert_eq!(px(&out, 75, 50), [255, 0, 0, 255]);
+    // Inline 1x1 grey image (black).
+    assert_eq!(px(&out, 150, 50), [0, 0, 0, 255]);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn jpx_uses_the_pluggable_decoder_or_a_placeholder() {
+    use harumi::{DecodedImage, ImageDecoder, ImageFilter, ImageRequest};
+    use std::sync::Arc;
+
+    struct Green;
+    impl ImageDecoder for Green {
+        fn decode(&self, req: &ImageRequest) -> Option<DecodedImage> {
+            (req.filter == ImageFilter::Jpx).then(|| DecodedImage::new(1, 1, 3, vec![0, 255, 0]))
+        }
+    }
+    let img = image(
+        dictionary! {
+            "Width" => 1, "Height" => 1, "Filter" => "JPXDecode",
+        },
+        b"not really jpeg 2000".to_vec(),
+    );
+    let bytes = image_page(img, None);
+    let doc = Document::from_bytes(&bytes).unwrap();
+
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    let p = px(&out, 50, 50);
+    assert!(
+        p[0] == p[1] && p[1] == p[2] && p[0] < 250,
+        "placeholder {p:?}"
+    );
+    assert!(!out.warnings.is_empty());
+
+    let opts = RenderOptions::new().with_image_decoder(Arc::new(Green));
+    let out = doc.render_page(1, &opts).unwrap();
+    assert_eq!(px(&out, 50, 50), [0, 255, 0, 255]);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}

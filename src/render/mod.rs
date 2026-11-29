@@ -63,7 +63,7 @@ impl RenderRegion {
 /// let opts = RenderOptions::new().with_scale(2.0).with_anti_alias(true);
 /// assert_eq!(opts.scale(), 2.0);
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RenderOptions {
     scale: f32,
     fit: Option<(u32, u32)>,
@@ -71,6 +71,21 @@ pub struct RenderOptions {
     region: Option<RenderRegion>,
     anti_alias: bool,
     fonts: FontFallbacks,
+    image_decoder: Option<std::sync::Arc<dyn ImageDecoder>>,
+}
+
+impl std::fmt::Debug for RenderOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RenderOptions")
+            .field("scale", &self.scale)
+            .field("fit", &self.fit)
+            .field("background", &self.background)
+            .field("region", &self.region)
+            .field("anti_alias", &self.anti_alias)
+            .field("fonts", &self.fonts)
+            .field("image_decoder", &self.image_decoder.is_some())
+            .finish()
+    }
 }
 
 impl Default for RenderOptions {
@@ -82,6 +97,7 @@ impl Default for RenderOptions {
             region: None,
             anti_alias: true,
             fonts: FontFallbacks::default(),
+            image_decoder: None,
         }
     }
 }
@@ -129,6 +145,15 @@ impl RenderOptions {
     /// text in non-embedded fonts is skipped (with a warning).
     pub fn with_fallback_fonts(mut self, fonts: FontFallbacks) -> Self {
         self.fonts = fonts;
+        self
+    }
+
+    /// Decode JPEG, JPEG 2000 and JBIG2 images with `decoder` (for example
+    /// the browser's codecs on WASM). It is asked first; when it returns
+    /// `None`, JPEG falls back to the built-in decoder and JPEG 2000 /
+    /// JBIG2 images are drawn as grey boxes.
+    pub fn with_image_decoder(mut self, decoder: std::sync::Arc<dyn ImageDecoder>) -> Self {
+        self.image_decoder = Some(decoder);
         self
     }
 
@@ -336,6 +361,69 @@ impl FontFallbacks {
     }
 }
 
+/// An image codec a PDF filter names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ImageFilter {
+    /// `DCTDecode` (baseline / progressive JPEG).
+    Dct,
+    /// `JPXDecode` (JPEG 2000).
+    Jpx,
+    /// `JBIG2Decode`.
+    Jbig2,
+}
+
+/// One image an [`ImageDecoder`] is asked to decode.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub struct ImageRequest<'a> {
+    /// The codec.
+    pub filter: ImageFilter,
+    /// Encoded bytes (after any filters that precede the codec).
+    pub data: &'a [u8],
+    /// `JBIG2Globals` stream data, for JBIG2.
+    pub jbig2_globals: Option<&'a [u8]>,
+    /// `/Width` from the image dictionary.
+    pub width: u32,
+    /// `/Height` from the image dictionary.
+    pub height: u32,
+}
+
+/// Decoded 8-bit samples returned by an [`ImageDecoder`].
+///
+/// `data` holds `width * height * components` bytes, row-major, with the
+/// sample meaning a PDF filter would produce: 1 component is grey (for
+/// JBIG2, 0 is black), 3 are RGB, 4 are CMYK (not inverted).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedImage {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// Components per pixel: 1, 3 or 4.
+    pub components: u8,
+    /// Samples.
+    pub data: Vec<u8>,
+}
+
+impl DecodedImage {
+    /// Wrap decoded samples.
+    pub fn new(width: u32, height: u32, components: u8, data: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            components,
+            data,
+        }
+    }
+}
+
+/// A pluggable image codec for [`RenderOptions::with_image_decoder`].
+pub trait ImageDecoder: Send + Sync {
+    /// Decode `request`, or return `None` to use harumi's own handling.
+    fn decode(&self, request: &ImageRequest<'_>) -> Option<DecodedImage>;
+}
+
 /// Something the renderer could not reproduce exactly. Rendering continues.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -492,6 +580,7 @@ impl Document {
         let res = Res::new(&self.inner);
         let resources = page_resources(&res, page_id);
         let mut r = Renderer::new(res, pixmap, base, opts.anti_alias, &opts.fonts);
+        r.image_decoder = opts.image_decoder.as_deref();
         let data = crate::extract::page_content_streams(&self.inner, page_id).join(&b"\n"[..]);
         r.run(
             &data,
