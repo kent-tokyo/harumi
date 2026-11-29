@@ -162,7 +162,7 @@ impl Document {
     /// # Errors
     /// Returns [`Error::Io`] if the file cannot be read, or [`Error::Pdf`] if
     /// the file is not a valid PDF.
-    fn from_inner(inner: lopdf::Document) -> Self {
+    pub(crate) fn from_inner(inner: lopdf::Document) -> Self {
         Self {
             inner,
             raw_fonts: Vec::new(),
