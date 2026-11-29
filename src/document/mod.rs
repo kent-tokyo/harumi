@@ -3520,6 +3520,10 @@ impl Document {
         font_chars: &HashMap<u32, Vec<char>>,
     ) -> Result<HashMap<u32, EmbedState>> {
         let mut embedded = HashMap::new();
+        // Resource names already used by fonts in the document (e.g. `/HR0` from
+        // a previous harumi save).  Reusing one would overwrite that entry in the
+        // page's /Font dictionary and corrupt the existing text.
+        let mut taken = existing_font_resource_names(&self.inner);
 
         for (&font_idx, chars) in font_chars {
             let raw = self
@@ -3534,7 +3538,7 @@ impl Document {
             let upm = face.units_per_em() as f64;
             let scale = |v: i16| -> i32 { (v as f64 * 1000.0 / upm).round() as i32 };
             let font_name = format!("HARUMI+HR{}", font_idx);
-            let pdf_name = format!("HR{}", font_idx).into_bytes();
+            let pdf_name = unique_font_resource_name(font_idx, &mut taken);
             let saved_gid_to_char = subset.gid_to_char.clone();
             let saved_gid_to_advance = subset.gid_to_advance.clone();
             let params = EmbedParams {
@@ -4156,4 +4160,61 @@ impl Document {
 
         Ok(total_count)
     }
+}
+
+/// Collect every key of every `/Font` resource dictionary in the document.
+fn existing_font_resource_names(doc: &lopdf::Document) -> std::collections::HashSet<Vec<u8>> {
+    use lopdf::Object;
+    let mut names = std::collections::HashSet::new();
+    let mut add_dict = |d: &lopdf::Dictionary| {
+        for (k, _) in d.iter() {
+            names.insert(k.clone());
+        }
+    };
+    for obj in doc.objects.values() {
+        let dict = match obj {
+            Object::Dictionary(d) => d,
+            Object::Stream(s) => &s.dict,
+            _ => continue,
+        };
+        // `/Font` directly (a resources dictionary object) or inside an
+        // inline `/Resources` dictionary (page / form XObject).
+        let mut font_entries = Vec::new();
+        if let Ok(f) = dict.get(b"Font") {
+            font_entries.push(f);
+        }
+        if let Ok(Object::Dictionary(res)) = dict.get(b"Resources")
+            && let Ok(f) = res.get(b"Font")
+        {
+            font_entries.push(f);
+        }
+        for font in font_entries {
+            match font {
+                Object::Dictionary(d) => add_dict(d),
+                Object::Reference(id) => {
+                    if let Ok(Object::Dictionary(d)) = doc.get_object(*id) {
+                        add_dict(d);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    names
+}
+
+/// `HR{idx}`, or `HR{idx}_{n}` when that name is already in use.
+fn unique_font_resource_name(
+    font_idx: u32,
+    taken: &mut std::collections::HashSet<Vec<u8>>,
+) -> Vec<u8> {
+    let base = format!("HR{font_idx}");
+    let mut name = base.clone().into_bytes();
+    let mut n = 1u32;
+    while taken.contains(&name) {
+        name = format!("{base}_{n}").into_bytes();
+        n += 1;
+    }
+    taken.insert(name.clone());
+    name
 }
