@@ -30,6 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TextChar::bbox_top_left` converts to a top-left origin (#157).
 - `Document::page_size(page)` returns the displayed page size (CropBox,
   UserUnit and rotation applied).
+- `LazyDocument` opens a PDF from a `RangeSource` and reads objects only as
+  they are needed: `open` reads the trailer, cross-reference sections
+  (tables, streams, `/Prev` chains, hybrid `/XRefStm`) and the page tree's
+  inner nodes; `load_page(n)` fetches just page n's objects; `load_outline()`
+  the bookmarks and named destinations; `document()` then renders, extracts
+  and reads links with the file's page numbers. Sources: in-memory buffers,
+  `FileSource` (native), and `ChunkedSource`, which reports
+  `Error::RangeNotLoaded(ranges)` so WASM callers can fetch HTTP byte ranges
+  and retry (#160).
 
 ### Fixed
 
