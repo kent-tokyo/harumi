@@ -6,6 +6,10 @@
 # evaluate your own PDFs, then writes a JSON report.
 #
 # usage: scripts/check-real-pdf-roundtrip.sh [output.json]
+#
+# PROFILE=debug builds the tool without optimizations (faster to build, used
+# in CI). CHECK=1 fails when the report regresses against the committed
+# docs/fixtures/real-pdf-roundtrip.json (see scripts/real-pdf-report.py).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,10 +37,14 @@ print(f"corpus ready: {len(manifest['files'])} files in {out}")
 PY
 fi
 
-cargo build --release --manifest-path "$tool_root/Cargo.toml" --quiet
+profile="${PROFILE:-release}"
+profile_flag=(--release)
+[[ "$profile" == debug ]] && profile_flag=()
+cargo build "${profile_flag[@]}" --manifest-path "$tool_root/Cargo.toml" --quiet
 target_dir="${CARGO_TARGET_DIR:-$tool_root/target}"
 if [[ "$target_dir" != /* ]]; then target_dir="$repo_root/$target_dir"; fi
-"$target_dir/release/harumi-real-pdf-roundtrip" "$CORPUS_DIR" "$font_path" "$output_path"
+"$target_dir/$profile/harumi-real-pdf-roundtrip" "$CORPUS_DIR" "$font_path" "$output_path"
+python3 "$repo_root/scripts/real-pdf-report.py" provenance "$output_path" "$profile"
 python3 - "$output_path" <<'PY'
 import json, sys
 report = json.load(open(sys.argv[1]))
@@ -51,3 +59,7 @@ r = report["render_summary"]
 print(f"render: {r['pages']} pages, {r['failed']} failed, {r['pages_with_warnings']} with warnings, "
       f"median {r['median_ms']:.1f} ms, p95 {r['p95_ms']:.1f} ms")
 PY
+if [[ "${CHECK:-0}" == 1 ]]; then
+    python3 "$repo_root/scripts/real-pdf-report.py" check-roundtrip "$output_path" \
+        "$repo_root/docs/fixtures/real-pdf-roundtrip.json"
+fi

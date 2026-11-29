@@ -42,6 +42,7 @@ cargo build --release --manifest-path "$tool_root/Cargo.toml" --quiet
 target_dir="${CARGO_TARGET_DIR:-$tool_root/target}"
 if [[ "$target_dir" != /* ]]; then target_dir="$repo_root/$target_dir"; fi
 "$target_dir/release/harumi-real-pdf-extract-compare" "$CORPUS_DIR" "$ref_dir" "$output_path" 2>/dev/null
+python3 "$repo_root/scripts/real-pdf-report.py" provenance "$output_path" release
 python3 - "$output_path" "$(pdftotext -v 2>&1 | head -1)" <<'PY'
 import json, sys
 path = sys.argv[1]

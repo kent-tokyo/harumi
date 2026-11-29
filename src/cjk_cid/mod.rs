@@ -100,6 +100,28 @@ impl MixedCMap {
         out
     }
 
+    /// Every `(code, CID)` pair the CMap defines.  One-byte codes are
+    /// `<= 0xFF` and two-byte codes are `> 0xFF`, so the code alone tells
+    /// how many bytes it takes in a content stream.
+    pub(crate) fn codes(self) -> impl Iterator<Item = (u16, u16)> {
+        let ranges = match self {
+            MixedCMap::Euc => cmaps::EUC_H,
+            MixedCMap::Rksj => cmaps::RKSJ_H,
+        };
+        ranges
+            .iter()
+            .flat_map(|&(_, lo, hi, cid)| (lo..=hi).map(move |c| (c, cid + (c - lo))))
+    }
+
+    /// Content-stream bytes of a code produced by [`split`](Self::split).
+    pub(crate) fn code_bytes(code: u16) -> Vec<u8> {
+        if code > 0xFF {
+            code.to_be_bytes().to_vec()
+        } else {
+            vec![code as u8]
+        }
+    }
+
     /// CID for a code produced by [`split`](Self::split).
     pub(crate) fn cid(self, code: u16) -> Option<u16> {
         let ranges = match self {

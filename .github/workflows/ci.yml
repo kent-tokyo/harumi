@@ -157,6 +157,11 @@ jobs:
       - name: Pdfium runner compile contract
         if: ${{ !cancelled() }}
         run: PDFIUM_COMPILE_ONLY=1 bash scripts/check-pdfium-render-fixture.sh
+      - name: Real-PDF round-trip, no regression vs committed report
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/harumi-real-pdf
+          CHECK=1 PROFILE=debug bash scripts/check-real-pdf-roundtrip.sh /tmp/harumi-real-pdf/roundtrip.json
       - name: Upload bulk extraction artifacts
         if: always()
         uses: actions/upload-artifact@v7
@@ -184,6 +189,13 @@ jobs:
         with:
           name: render-vs-poppler
           path: /tmp/harumi-render-fixture
+          if-no-files-found: ignore
+      - name: Upload real-PDF round-trip report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-pdf-roundtrip
+          path: /tmp/harumi-real-pdf
           if-no-files-found: ignore
       - name: Upload SVG render artifacts
         if: always()

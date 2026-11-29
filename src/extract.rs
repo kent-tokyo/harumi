@@ -2891,8 +2891,22 @@ fn collect_type0_font(
         };
         match codes {
             // Mixed one/two-byte codes do not fit the fixed two-byte code
-            // tables; text extraction decodes them on the fly instead.
-            Some(Japan1Codes::Mixed(_)) => code_to_cid = codes,
+            // tables.
+            // Text extraction decodes them on the fly; the code -> Unicode
+            // map is still filled so text replacement can match and
+            // re-encode them.
+            Some(Japan1Codes::Mixed(m)) => {
+                code_to_cid = codes;
+                for (code, cid) in m.codes() {
+                    if let Some(ch) = crate::cjk_cid::japan1_cid_to_char(cid) {
+                        to_unicode.entry(code).or_insert(ch);
+                    }
+                }
+                to_unicode_text = to_unicode
+                    .iter()
+                    .map(|(&code, &ch)| (code, ch.to_string()))
+                    .collect();
+            }
             Some(codes) => {
                 fill_japan1_to_unicode(codes, &mut to_unicode);
                 to_unicode_text = to_unicode

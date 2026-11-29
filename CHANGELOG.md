@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Text replacement (both the embedded-font and the preserve-font paths) now
+  matches and re-encodes text in non-embedded Adobe-Japan1 fonts that use the
+  mixed one/two-byte `EUC-H` / `90ms-RKSJ-H` CMaps. Such text was already
+  extracted, but replacing it found no match. The pinned real-PDF round trip
+  goes from 28/32 to 32/32 targets.
+
+### Changed
+
+- CI runs the pinned real-PDF round trip and fails on any regression against
+  the committed report (`docs/fixtures/real-pdf-roundtrip.json`). Real-PDF
+  reports now carry a `provenance` block (harumi version, git commit, build
+  profile, host, toolchain) instead of the evaluation tool's own version.
+
 ## [1.26.0] — 2026-11-29
 
 ### Added

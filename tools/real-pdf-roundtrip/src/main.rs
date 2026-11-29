@@ -291,7 +291,8 @@ fn main() -> Result<(), AnyError> {
     let report = Report {
         tool: "real-pdf-roundtrip",
         version: 1,
-        harumi_version: env!("CARGO_PKG_VERSION"),
+        // Overwritten with the measured crate version by scripts/real-pdf-report.py.
+        harumi_version: "path dependency",
         corpus_dir: corpus_dir.display().to_string(),
         settings: Settings {
             max_pages_per_doc: MAX_PAGES_PER_DOC,
