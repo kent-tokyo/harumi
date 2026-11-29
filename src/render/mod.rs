@@ -4,6 +4,7 @@
 //! it into an RGBA8 buffer with [tiny-skia](https://docs.rs/tiny-skia), in
 //! pure Rust and without C dependencies, so it also works on WASM.
 
+mod annot;
 mod cache;
 mod cmap;
 mod color;
@@ -21,6 +22,7 @@ use tiny_skia::{Color, Pixmap, Transform};
 use crate::Document;
 use crate::error::{Error, Result};
 
+pub use annot::AnnotationMode;
 pub use cache::RenderCache;
 use interp::{Frame, Renderer};
 use obj::{Res, Resources};
@@ -76,6 +78,7 @@ pub struct RenderOptions {
     fonts: FontFallbacks,
     image_decoder: Option<std::sync::Arc<dyn ImageDecoder>>,
     cache: Option<std::sync::Arc<RenderCache>>,
+    annotations: AnnotationMode,
 }
 
 impl std::fmt::Debug for RenderOptions {
@@ -89,6 +92,7 @@ impl std::fmt::Debug for RenderOptions {
             .field("fonts", &self.fonts)
             .field("image_decoder", &self.image_decoder.is_some())
             .field("cache", &self.cache)
+            .field("annotations", &self.annotations)
             .finish()
     }
 }
@@ -104,6 +108,7 @@ impl Default for RenderOptions {
             fonts: FontFallbacks::default(),
             image_decoder: None,
             cache: None,
+            annotations: AnnotationMode::View,
         }
     }
 }
@@ -179,6 +184,27 @@ impl RenderOptions {
     pub fn with_cache(mut self, cache: std::sync::Arc<RenderCache>) -> Self {
         self.cache = Some(cache);
         self
+    }
+
+    /// Which annotations to draw over the page content (their `/AP /N`
+    /// appearance streams). The default, [`AnnotationMode::View`], draws
+    /// what a viewer shows on screen; [`AnnotationMode::None`] renders the
+    /// page content only.
+    ///
+    /// ```
+    /// use harumi::{AnnotationMode, RenderOptions};
+    ///
+    /// let opts = RenderOptions::new().with_annotations(AnnotationMode::None);
+    /// assert_eq!(opts.annotations(), AnnotationMode::None);
+    /// ```
+    pub fn with_annotations(mut self, mode: AnnotationMode) -> Self {
+        self.annotations = mode;
+        self
+    }
+
+    /// Which annotations are drawn.
+    pub fn annotations(&self) -> AnnotationMode {
+        self.annotations
     }
 
     /// The configured cache, if any.
@@ -563,7 +589,9 @@ impl Document {
 
     /// Rasterise `page_number` (1-indexed) to RGBA8 pixels.
     ///
-    /// Honours the CropBox, `/Rotate` and `/UserUnit`. Unsupported features
+    /// Honours the CropBox, `/Rotate` and `/UserUnit`, and draws annotation
+    /// appearance streams (highlights, stamps, filled form fields…) unless
+    /// [`RenderOptions::with_annotations`] says otherwise. Unsupported features
     /// are skipped and reported in [`RenderedPage::warnings`].
     ///
     /// # Errors
@@ -639,6 +667,14 @@ impl Document {
                 base,
             },
         );
+        if let Some(page) = self
+            .inner
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+        {
+            r.draw_annotations(page, base, opts.annotations);
+        }
         let warnings = std::mem::take(&mut r.warnings.list);
         let mut data = r.target.take();
         if !opaque_bg {

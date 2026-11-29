@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Document::links(page)` reads a page's link annotations as `Link { rect,
+  quad_points, target }`, with coordinates normalized like text extraction
+  (CropBox, UserUnit, rotation). `LinkTarget` covers URIs, in-document pages
+  (explicit and named destinations, `/Dest` and GoTo actions, with x/y/zoom),
+  remote and launch actions, named actions, and other action types. The
+  destination resolver is shared with `Document::outline()` (#158).
+- `render_page` draws annotation appearance streams (`/AP /N`, picking the
+  `/AS` state) over the page content, mapped onto `/Rect` through `/BBox` and
+  `/Matrix`, so highlights, stamps, ink and filled form fields appear. `/F`
+  flags (Hidden, NoView, Print) and optional content are honoured.
+  `RenderOptions::with_annotations(AnnotationMode::{View, Print, None})`
+  chooses what is drawn; the default is `View` (#159).
+- `Document::extract_text_chars(page)` returns one `TextChar` per glyph with
+  its origin, advance, axis-aligned `bbox` and rotated `quad`, following the
+  PDF text model glyph by glyph (font widths, `Tc`, `Tw`, `Tz`, `TJ`, `Ts`,
+  vertical `/W2` / `/DW2` metrics). Each glyph names its `TextFragment`, and
+  `TextChar::bbox_top_left` converts to a top-left origin (#157).
+- `Document::page_size(page)` returns the displayed page size (CropBox,
+  UserUnit and rotation applied).
+
 ### Fixed
 
 - Text replacement (both the embedded-font and the preserve-font paths) now
@@ -16,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mixed one/two-byte `EUC-H` / `90ms-RKSJ-H` CMaps. Such text was already
   extracted, but replacing it found no match. The pinned real-PDF round trip
   goes from 28/32 to 32/32 targets.
+- Vertical-writing text: `/DW2` is read as `[vy w1y]` (the advance was taken
+  from `vy`), and consecutive strings in a vertical `Tj` / `TJ` now advance
+  down the column instead of along x, so later fragments of vertical lines are
+  placed correctly.
 
 ### Changed
 

@@ -612,3 +612,134 @@ fn fallback_families_match_the_render_warning() {
             .any(|w| w.message.contains("not embedded"))
     );
 }
+
+/// Page with one annotation built by `annot` (which can add indirect
+/// objects); `content` is drawn first.
+fn annotated_pdf(content: &str, annot: impl FnOnce(&mut lopdf::Document) -> Dictionary) -> Vec<u8> {
+    let mut doc =
+        lopdf::Document::load_mem(&pdf(content, Dictionary::new(), Dictionary::new())).unwrap();
+    let annot = annot(&mut doc);
+    let id = doc.add_object(annot);
+    let page_id = *doc.get_pages().get(&1).unwrap();
+    doc.get_object_mut(page_id)
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
+        .set("Annots", vec![Object::Reference(id)]);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+/// A form XObject filling its 10×10 BBox with `rgb`.
+fn appearance(doc: &mut lopdf::Document, rgb: &str, extra: Dictionary) -> Object {
+    let mut dict = dictionary! {
+        "Type" => "XObject", "Subtype" => "Form",
+        "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+    };
+    for (k, v) in extra.into_iter() {
+        dict.set(k, v);
+    }
+    let s = Stream::new(dict, format!("{rgb} rg 0 0 10 10 re f").into_bytes());
+    Object::Reference(doc.add_object(s))
+}
+
+#[test]
+fn annotation_appearance_is_mapped_onto_its_rect() {
+    // Appearance BBox 10×10 stretched onto Rect [50 20 150 70].
+    let bytes = annotated_pdf("", |doc| {
+        let ap = appearance(doc, "1 0 0", Dictionary::new());
+        dictionary! {
+            "Type" => "Annot", "Subtype" => "Square",
+            "Rect" => vec![50.into(), 20.into(), 150.into(), 70.into()],
+            "AP" => dictionary! { "N" => ap },
+        }
+    });
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let page = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Device y = 100 - pdf y.
+    assert_eq!(px(&page, 100, 55), [255, 0, 0, 255]);
+    assert_eq!(px(&page, 52, 32), [255, 0, 0, 255]);
+    assert_eq!(px(&page, 148, 78), [255, 0, 0, 255]);
+    assert_eq!(px(&page, 45, 55), [255, 255, 255, 255]);
+    assert_eq!(px(&page, 155, 55), [255, 255, 255, 255]);
+    assert_eq!(px(&page, 100, 25), [255, 255, 255, 255]);
+    assert_eq!(px(&page, 100, 85), [255, 255, 255, 255]);
+
+    // Turned off: page content only.
+    let page = doc
+        .render_page(
+            1,
+            &RenderOptions::new().with_annotations(harumi::AnnotationMode::None),
+        )
+        .unwrap();
+    assert_eq!(px(&page, 100, 55), [255, 255, 255, 255]);
+}
+
+#[test]
+fn annotation_matrix_and_appearance_state() {
+    // /N is a state dictionary; /AS picks "On". The form's /Matrix rotates
+    // it 90°, so the transformed BBox is [-10 0 0 10] and still lands on
+    // the Rect.
+    let bytes = annotated_pdf("", |doc| {
+        let rotate = dictionary! {
+            "Matrix" => vec![0.into(), 1.into(), (-1).into(), 0.into(), 0.into(), 0.into()],
+        };
+        let on = appearance(doc, "0 0 1", rotate);
+        let off = appearance(doc, "1 0 0", Dictionary::new());
+        dictionary! {
+            "Type" => "Annot", "Subtype" => "Widget",
+            "Rect" => vec![10.into(), 10.into(), 30.into(), 30.into()],
+            "AS" => "On",
+            "AP" => dictionary! { "N" => dictionary! { "On" => on, "Off" => off } },
+        }
+    });
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let page = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&page, 20, 80), [0, 0, 255, 255]);
+    assert_eq!(px(&page, 35, 80), [255, 255, 255, 255]);
+}
+
+#[test]
+fn annotation_flags_decide_view_and_print() {
+    let render = |flags: i64, mode: harumi::AnnotationMode| {
+        let bytes = annotated_pdf("", |doc| {
+            let ap = appearance(doc, "0 1 0", Dictionary::new());
+            dictionary! {
+                "Type" => "Annot", "Subtype" => "Stamp", "F" => flags,
+                "Rect" => vec![0.into(), 0.into(), 20.into(), 20.into()],
+                "AP" => dictionary! { "N" => ap },
+            }
+        });
+        let doc = Document::from_bytes(&bytes).unwrap();
+        let page = doc
+            .render_page(1, &RenderOptions::new().with_annotations(mode))
+            .unwrap();
+        px(&page, 10, 90) == [0, 255, 0, 255]
+    };
+    use harumi::AnnotationMode::{Print, View};
+    assert!(render(0, View));
+    assert!(render(4, View));
+    assert!(!render(2, View), "Hidden");
+    assert!(!render(32, View), "NoView");
+    assert!(render(32 | 4, Print), "NoView but Print");
+    assert!(!render(0, Print), "no Print flag");
+    assert!(!render(2 | 4, Print), "Hidden wins");
+}
+
+#[test]
+fn annotation_is_drawn_over_page_content_after_unbalanced_state() {
+    // The page leaves a q and a clip open; the annotation still draws in
+    // default user space, unclipped.
+    let bytes = annotated_pdf("q 0 0 1 1 re W n 1 0 0 1 100 0 cm", |doc| {
+        let ap = appearance(doc, "1 0 0", Dictionary::new());
+        dictionary! {
+            "Type" => "Annot", "Subtype" => "Highlight",
+            "Rect" => vec![20.into(), 20.into(), 40.into(), 40.into()],
+            "AP" => dictionary! { "N" => ap },
+        }
+    });
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let page = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&page, 30, 70), [255, 0, 0, 255]);
+}

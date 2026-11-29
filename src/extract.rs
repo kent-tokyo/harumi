@@ -204,6 +204,69 @@ pub enum WarningKind {
     UnsupportedVerticalWriting,
 }
 
+/// One glyph of extracted text with its own box, for text-selection layers
+/// and precise search highlights.
+///
+/// Returned by [`crate::Document::extract_text_chars`]. Coordinates use the
+/// same page-local space as [`TextFragment`]: PDF points, origin at the
+/// bottom-left of the visible page, after CropBox, `/UserUnit` and `/Rotate`.
+/// For a top-left origin (as image rasters use), see
+/// [`TextChar::bbox_top_left`].
+///
+/// Positions follow the PDF text model exactly for each glyph: advance
+/// widths from the font, `Tc` character spacing, `Tw` word spacing (on
+/// single-byte code 32), `Tz` horizontal scaling, `TJ` adjustments and
+/// `Ts` rise. Vertical fonts (`Identity-V` and other `-V` CMaps) advance
+/// down the page by `/W2` / `/DW2` and place each glyph's box around the
+/// vertical origin as the renderer does.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize))]
+pub struct TextChar {
+    /// Unicode text of the glyph. Usually one character; a ligature glyph
+    /// gives its letters (`"fi"`), and a ToUnicode entry may map one glyph
+    /// to several characters.
+    pub text: String,
+    /// Glyph origin: the baseline start for horizontal text, the vertical
+    /// origin (top centre) for vertical text.
+    pub origin: [f32; 2],
+    /// Distance to the next glyph's origin along the writing direction, in
+    /// points, including `Tc` / `Tw` (not `TJ` adjustments).
+    pub advance: f32,
+    /// Axis-aligned box `[x, y, width, height]` enclosing [`quad`](Self::quad).
+    pub bbox: [f32; 4],
+    /// The glyph's em box (font ascent to descent, by the advance width) as
+    /// four corners `[x1, y1, x2, y2, x3, y3, x4, y4]`: start-bottom,
+    /// end-bottom, end-top, start-top in the glyph's own orientation. Use it
+    /// instead of `bbox` for rotated or skewed text.
+    pub quad: [f32; 8],
+    /// Counter-clockwise writing direction in degrees, measured in the
+    /// page-local space above: `0` for left-to-right text on an upright
+    /// page, `270` for top-to-bottom vertical text.
+    pub rotation_degrees: f32,
+    /// `true` for glyphs of a vertical-writing font.
+    pub vertical: bool,
+    /// Effective font size in points.
+    pub font_size: f32,
+    /// `true` if the text render mode is 3 (invisible, e.g. an OCR layer).
+    pub invisible: bool,
+    /// Index of the [`TextFragment`] this glyph belongs to, in the order
+    /// [`crate::Document::extract_text_runs`] returns them for the same
+    /// page. Use it to group glyphs into runs and lines.
+    pub fragment: usize,
+}
+
+impl TextChar {
+    /// [`bbox`](Self::bbox) with a top-left origin: `[x, top, width, height]`
+    /// where `top = page_height - (y + height)`. `page_height` is the height
+    /// of the displayed page in points, as returned by
+    /// [`crate::Document::page_size`].
+    pub fn bbox_top_left(&self, page_height: f32) -> [f32; 4] {
+        let [x, y, w, h] = self.bbox;
+        [x, page_height - (y + h), w, h]
+    }
+}
+
 /// A non-fatal issue encountered while extracting text from a page.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
@@ -241,6 +304,12 @@ pub(crate) struct FontInfo {
     pub(crate) vertical: bool,
     pub(crate) vertical_default: i32,
     pub(crate) vertical_runs: Vec<VerticalWidthRun>,
+    /// Vertical origin height `vy` from `/DW2`, in 1/1000 em (default 880).
+    pub(crate) vertical_origin: i32,
+    /// Font ascent in em (from `/FontDescriptor`, or a default).
+    pub(crate) ascent: f32,
+    /// Font descent in em, negative (from `/FontDescriptor`, or a default).
+    pub(crate) descent: f32,
     /// Maps character codes to CIDs before width lookup when the encoding is
     /// a predefined non-identity CMap (Adobe-Japan1 `H`/`V`).
     pub(crate) code_to_cid: Option<crate::cjk_cid::Japan1Codes>,
@@ -1842,6 +1911,50 @@ pub(crate) fn extract_text_runs_from_page(
     Ok(fragments)
 }
 
+/// Per-glyph boxes for one page; see [`crate::Document::extract_text_chars`].
+pub(crate) fn extract_text_chars_from_page(
+    doc: &lopdf::Document,
+    page_id: ObjectId,
+) -> Result<Vec<TextChar>> {
+    let streams = page_content_streams(doc, page_id);
+    let fonts = collect_fonts(doc, page_id);
+    let extgstates = collect_extgstates(doc, page_id);
+
+    let mut fragments = Vec::new();
+    let mut carry = ParseCarryState {
+        chars: Some(Vec::new()),
+        ..ParseCarryState::default()
+    };
+    for (stream_idx, stream_bytes) in streams.iter().enumerate() {
+        parse_content_stream(
+            stream_bytes,
+            &fonts,
+            &extgstates,
+            &mut carry,
+            &mut fragments,
+            Some(stream_idx),
+            None,
+        );
+    }
+    extract_text_from_xobjects(doc, page_id, &mut carry, &mut fragments, 0);
+    let mut chars = carry.chars.take().unwrap_or_default();
+    let geometry = page_geometry(doc, page_id);
+    for ch in &mut chars {
+        let (x, y) = transform_page_point(geometry, ch.origin[0], ch.origin[1]);
+        ch.origin = [x, y];
+        for p in ch.quad.as_chunks_mut::<2>().0 {
+            let (x, y) = transform_page_point(geometry, p[0], p[1]);
+            *p = [x, y];
+        }
+        ch.bbox = quad_bbox(&ch.quad);
+        ch.advance *= geometry.user_unit;
+        ch.font_size *= geometry.user_unit;
+        // transform_page_point turns the page clockwise by /Rotate.
+        ch.rotation_degrees = normalize_rotation(ch.rotation_degrees - geometry.rotate as f32);
+    }
+    Ok(chars)
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct PageGeometry {
     pub(crate) crop_box: [f32; 4],
@@ -1973,7 +2086,7 @@ fn normalize_rotation(degrees: f32) -> f32 {
     normalized
 }
 
-fn transform_page_point(geometry: PageGeometry, x: f32, y: f32) -> (f32, f32) {
+pub(crate) fn transform_page_point(geometry: PageGeometry, x: f32, y: f32) -> (f32, f32) {
     let [x0, y0, x1, y1] = geometry.crop_box;
     let local_x = (x - x0) * geometry.user_unit;
     let local_y = (y - y0) * geometry.user_unit;
@@ -2945,15 +3058,17 @@ fn collect_type0_font(
         .map(parse_w_array)
         .unwrap_or_default();
     let vertical = encoding_name.is_some_and(|n| n.ends_with(b"-V") || n == b"V");
-    let vertical_default = cid_dict
+    // /DW2 is [vy w1y]: vertical origin height, then vertical advance.
+    let dw2 = cid_dict
         .get(b"DW2")
         .ok()
         .and_then(|object| resolve_object(doc, object))
         .and_then(|object| object.as_array().ok())
-        .and_then(|array| array.first())
-        .and_then(object_number)
-        .map(|value| -value.round() as i32)
-        .unwrap_or(-880);
+        .filter(|array| array.len() >= 2)
+        .and_then(|array| Some((object_number(&array[0])?, object_number(&array[1])?)));
+    let vertical_origin = dw2.map_or(880, |(vy, _)| vy.round() as i32);
+    let vertical_default = dw2.map_or(-1000, |(_, w1y)| w1y.round() as i32);
+    let (ascent, descent) = font_ascent_descent(doc, cid_dict);
     let vertical_runs = cid_dict
         .get(b"W2")
         .ok()
@@ -2976,8 +3091,44 @@ fn collect_type0_font(
         vertical,
         vertical_default,
         vertical_runs,
+        vertical_origin,
+        ascent,
+        descent,
         code_to_cid,
     })
+}
+
+/// Ascent used for character boxes when a font has no usable descriptor.
+pub(crate) const DEFAULT_ASCENT: f32 = 0.8;
+/// Descent used for character boxes when a font has no usable descriptor.
+pub(crate) const DEFAULT_DESCENT: f32 = -0.2;
+
+/// `/Ascent` and `/Descent` of a font's `/FontDescriptor`, in em, falling
+/// back to [`DEFAULT_ASCENT`] / [`DEFAULT_DESCENT`] when missing or implausible.
+fn font_ascent_descent(doc: &lopdf::Document, font: &Dictionary) -> (f32, f32) {
+    let desc = font
+        .get(b"FontDescriptor")
+        .ok()
+        .and_then(|o| resolve_object(doc, o))
+        .and_then(|o| o.as_dict().ok());
+    let get = |key: &[u8]| {
+        desc.and_then(|d| d.get(key).ok())
+            .and_then(|o| resolve_object(doc, o))
+            .and_then(object_number)
+            .map(|v| v / 1000.0)
+    };
+    match (get(b"Ascent"), get(b"Descent")) {
+        (Some(a), Some(d))
+            if a.is_finite()
+                && d.is_finite()
+                && a > 0.2
+                && a <= 2.0
+                && (-1.0..=0.0).contains(&d) =>
+        {
+            (a, d)
+        }
+        _ => (DEFAULT_ASCENT, DEFAULT_DESCENT),
+    }
 }
 
 /// `/CIDSystemInfo /Ordering` of a descendant CIDFont.
@@ -3061,6 +3212,7 @@ fn collect_simple_font(
     });
 
     let (w_runs, dw) = collect_simple_font_widths(fd, doc);
+    let (ascent, descent) = font_ascent_descent(doc, fd);
     FontInfo {
         to_unicode,
         to_unicode_text,
@@ -3073,8 +3225,11 @@ fn collect_simple_font(
         is_italic,
         font_family,
         vertical: false,
-        vertical_default: -880,
+        vertical_default: -1000,
         vertical_runs: Vec::new(),
+        vertical_origin: 880,
+        ascent,
+        descent,
         code_to_cid: None,
     }
 }
@@ -4826,6 +4981,8 @@ struct ParseCarryState {
     horizontal_scale: f32,
     /// Text rise in text space points (set by `Ts`, default 0).
     text_rise: f32,
+    /// Per-glyph output, collected only by `extract_text_chars`.
+    chars: Option<Vec<TextChar>>,
 }
 
 impl Default for ParseCarryState {
@@ -4857,6 +5014,7 @@ impl Default for ParseCarryState {
             word_spacing: 0.0,
             horizontal_scale: 1.0,
             text_rise: 0.0,
+            chars: None,
         }
     }
 }
@@ -5199,6 +5357,34 @@ fn parse_content_stream(
                             tm_lm_ox,
                             tm_lm_oy,
                         ) {
+                            let placement = GlyphPlacement {
+                                ctm,
+                                tm_matrix,
+                                tf_font_size,
+                                horizontal_scale,
+                                char_spacing,
+                                word_spacing,
+                                invisible: state.cur_render_mode == 3,
+                            };
+                            let fi = fonts.get(font_name.as_slice());
+                            let vertical = fi.is_some_and(|f| f.vertical);
+                            let glyphs = fi
+                                .filter(|_| vertical || state.chars.is_some())
+                                .map(|f| shown_glyphs(&char_bytes, f));
+                            if let (Some(chars), Some(f), Some(g)) =
+                                (state.chars.as_mut(), fi, glyphs.as_ref())
+                            {
+                                placement.emit(chars, out.len(), g, (x, y + text_rise), f);
+                            }
+                            if vertical && let Some(g) = glyphs.as_ref() {
+                                // Vertical text moves down the column, not along x.
+                                let (_, ty) = placement.total(g, true);
+                                x += tm_matrix[2] * ty;
+                                y += tm_matrix[3] * ty;
+                                out.push(frag);
+                                stack.clear();
+                                continue;
+                            }
                             // frag.width is page-space (x-axis); reverse CTM scale to get
                             // local-space advance for the x cursor.
                             let local_advance = if scale > 0.0 {
@@ -5247,10 +5433,21 @@ fn parse_content_stream(
                         };
                         let x_font_size = tf_font_size * tm_x_scale * horizontal_scale * scale;
                         let mut cur_x = x; // local-space cursor
+                        let mut cur_y = y;
+                        let vertical = fonts.get(font_name.as_slice()).is_some_and(|f| f.vertical);
+                        let placement = GlyphPlacement {
+                            ctm,
+                            tm_matrix,
+                            tf_font_size,
+                            horizontal_scale,
+                            char_spacing,
+                            word_spacing,
+                            invisible: state.cur_render_mode == 3,
+                        };
                         for item in items {
                             match item {
                                 Token::HexStr(ref b) | Token::LitStr(ref b) => {
-                                    let (px, py) = apply_ctm(ctm, cur_x, y + text_rise);
+                                    let (px, py) = apply_ctm(ctm, cur_x, cur_y + text_rise);
                                     if let Some(frag) = decode_chars_to_fragment(
                                         b,
                                         &font_name,
@@ -5277,6 +5474,28 @@ fn parse_content_stream(
                                         tm_lm_ox,
                                         tm_lm_oy,
                                     ) {
+                                        let fi = fonts.get(font_name.as_slice());
+                                        let glyphs = fi
+                                            .filter(|_| vertical || state.chars.is_some())
+                                            .map(|f| shown_glyphs(b, f));
+                                        if let (Some(chars), Some(f), Some(g)) =
+                                            (state.chars.as_mut(), fi, glyphs.as_ref())
+                                        {
+                                            placement.emit(
+                                                chars,
+                                                out.len(),
+                                                g,
+                                                (cur_x, cur_y + text_rise),
+                                                f,
+                                            );
+                                        }
+                                        if vertical && let Some(g) = glyphs.as_ref() {
+                                            let (_, ty) = placement.total(g, true);
+                                            cur_x += tm_matrix[2] * ty;
+                                            cur_y += tm_matrix[3] * ty;
+                                            out.push(frag);
+                                            continue;
+                                        }
                                         let local_advance = if scale > 0.0 {
                                             frag.width / scale
                                         } else {
@@ -5305,6 +5524,12 @@ fn parse_content_stream(
                                                 * codes as f32;
                                     }
                                 }
+                                Token::Number(kern) if vertical => {
+                                    // Vertical: the adjustment moves along the column.
+                                    let ty = -kern / 1000.0 * tf_font_size;
+                                    cur_x += tm_matrix[2] * ty;
+                                    cur_y += tm_matrix[3] * ty;
+                                }
                                 Token::Number(kern) => {
                                     // Kern in TJ is in thousandths of a text-space unit;
                                     // multiply by tf_font_size × tm_x_scale to convert to
@@ -5318,6 +5543,7 @@ fn parse_content_stream(
                             }
                         }
                         x = cur_x;
+                        y = cur_y;
                     }
                     stack.clear();
                 }
@@ -5389,6 +5615,193 @@ fn unmapped_string_advance(
             .sum::<f32>();
         (sum / 1000.0, char_bytes.len())
     }
+}
+
+/// One decoded glyph of a shown string, for per-character extraction.
+struct ShownGlyph {
+    /// Unicode text (ligatures expanded); `None` for unmapped codes.
+    text: Option<String>,
+    /// Horizontal advance `w0` in em.
+    w0: f32,
+    /// Vertical advance `w1y` in em (negative = downwards).
+    w1y: f32,
+    /// Single-byte code 32, which `Tw` applies to.
+    is_space: bool,
+}
+
+/// Split a shown string into glyphs, decoding like
+/// [`decode_chars_to_fragment`].
+fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> {
+    let lookup = |code: u16| -> Option<String> {
+        fi.to_unicode_text
+            .get(&code)
+            .cloned()
+            .or_else(|| fi.to_unicode.get(&code).map(|ch| ch.to_string()))
+    };
+    let expand = |mapped: String| {
+        let mut out = String::new();
+        push_expanding_ligatures(&mut out, &mapped);
+        out
+    };
+    let glyph = |code: u16, text: Option<String>, is_space: bool| ShownGlyph {
+        text: text.map(expand).filter(|t| !t.is_empty()),
+        w0: fi.advance_width(code) as f32 / 1000.0,
+        w1y: fi.vertical_advance(code) as f32 / 1000.0,
+        is_space,
+    };
+    if let Some(mixed) = fi.mixed_cmap() {
+        // Two-byte codes are always above 0xFF, so 32 is the one-byte space.
+        return mixed
+            .split(char_bytes)
+            .into_iter()
+            .map(|code| {
+                let text = mixed
+                    .cid(code)
+                    .and_then(crate::cjk_cid::japan1_cid_to_char)
+                    .map(|c| c.to_string());
+                glyph(code, text, code == 32)
+            })
+            .collect();
+    }
+    if fi.bytes_per_char == 2 {
+        if !char_bytes.len().is_multiple_of(2) {
+            return Vec::new();
+        }
+        return char_bytes
+            .chunks(2)
+            .map(|c| {
+                let code = u16::from_be_bytes([c[0], c[1]]);
+                let text = lookup(code).or_else(|| {
+                    fi.identity_fallback
+                        .then(|| char::from_u32(code as u32))
+                        .flatten()
+                        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+                        .map(|c| c.to_string())
+                });
+                glyph(code, text, false)
+            })
+            .collect();
+    }
+    char_bytes
+        .iter()
+        .map(|&b| glyph(b as u16, lookup(b as u16), b == 32))
+        .collect()
+}
+
+/// Text state needed to place glyphs of one shown string.
+struct GlyphPlacement {
+    ctm: [f32; 6],
+    tm_matrix: [f32; 4],
+    tf_font_size: f32,
+    horizontal_scale: f32,
+    char_spacing: f32,
+    word_spacing: f32,
+    invisible: bool,
+}
+
+impl GlyphPlacement {
+    /// Text-space offset `(tx, ty)` → page space, relative to a user-space
+    /// point (the Tm linear part, then the CTM).
+    fn to_page(&self, user: (f32, f32), tx: f32, ty: f32) -> (f32, f32) {
+        let [a, b, c, d] = self.tm_matrix;
+        apply_ctm(self.ctm, user.0 + a * tx + c * ty, user.1 + b * tx + d * ty)
+    }
+
+    /// Displacement in text space after `g`, as the renderer advances.
+    fn displacement(&self, g: &ShownGlyph, vertical: bool) -> (f32, f32) {
+        let spacing = self.char_spacing + if g.is_space { self.word_spacing } else { 0.0 };
+        if vertical {
+            (0.0, g.w1y * self.tf_font_size + spacing)
+        } else {
+            (
+                (g.w0 * self.tf_font_size + spacing) * self.horizontal_scale,
+                0.0,
+            )
+        }
+    }
+
+    /// Total text-space displacement of `glyphs`.
+    fn total(&self, glyphs: &[ShownGlyph], vertical: bool) -> (f32, f32) {
+        glyphs.iter().fold((0.0, 0.0), |(x, y), g| {
+            let (dx, dy) = self.displacement(g, vertical);
+            (x + dx, y + dy)
+        })
+    }
+
+    /// Push one [`TextChar`] per mapped glyph, the string starting at the
+    /// user-space point `origin`.
+    fn emit(
+        &self,
+        out: &mut Vec<TextChar>,
+        fragment: usize,
+        glyphs: &[ShownGlyph],
+        origin: (f32, f32),
+        fi: &FontInfo,
+    ) {
+        let vertical = fi.vertical;
+        let size = self.tf_font_size;
+        let (mut tx, mut ty) = (0.0f32, 0.0f32);
+        for g in glyphs {
+            let (dx, dy) = self.displacement(g, vertical);
+            if let Some(text) = &g.text {
+                // Em box corners in text space, relative to the glyph origin:
+                // start-bottom, end-bottom, end-top, start-top.
+                let corners = if vertical {
+                    let vx = g.w0 / 2.0;
+                    let vy = fi.vertical_origin as f32 / 1000.0;
+                    let (x0, x1) = (-vx * size, (g.w0 - vx) * size);
+                    let (y0, y1) = ((fi.descent - vy) * size, (fi.ascent - vy) * size);
+                    [(x0, y1), (x0, y0), (x1, y0), (x1, y1)]
+                } else {
+                    let w = g.w0 * size * self.horizontal_scale;
+                    let (y0, y1) = (fi.descent * size, fi.ascent * size);
+                    [(0.0, y0), (w, y0), (w, y1), (0.0, y1)]
+                };
+                let mut quad = [0.0f32; 8];
+                for (i, (cx, cy)) in corners.into_iter().enumerate() {
+                    let (px, py) = self.to_page(origin, tx + cx, ty + cy);
+                    quad[i * 2] = px;
+                    quad[i * 2 + 1] = py;
+                }
+                let o = self.to_page(origin, tx, ty);
+                let next = self.to_page(origin, tx + dx, ty + dy);
+                let dir = if vertical {
+                    self.to_page(origin, tx, ty - 1.0)
+                } else {
+                    self.to_page(origin, tx + 1.0, ty)
+                };
+                let up = self.to_page(origin, 0.0, 1.0);
+                let base = self.to_page(origin, 0.0, 0.0);
+                let font_size = size * ((up.0 - base.0).hypot(up.1 - base.1));
+                out.push(TextChar {
+                    text: text.clone(),
+                    origin: [o.0, o.1],
+                    advance: (next.0 - o.0).hypot(next.1 - o.1),
+                    bbox: quad_bbox(&quad),
+                    quad,
+                    rotation_degrees: normalize_rotation(
+                        (dir.1 - o.1).atan2(dir.0 - o.0).to_degrees(),
+                    ),
+                    vertical,
+                    font_size,
+                    invisible: self.invisible,
+                    fragment,
+                });
+            }
+            tx += dx;
+            ty += dy;
+        }
+    }
+}
+
+fn quad_bbox(q: &[f32; 8]) -> [f32; 4] {
+    let xs = [q[0], q[2], q[4], q[6]];
+    let ys = [q[1], q[3], q[5], q[7]];
+    let min_x = xs.iter().copied().fold(f32::INFINITY, f32::min);
+    let max_x = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let min_y = ys.iter().copied().fold(f32::INFINITY, f32::min);
+    let max_y = ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    [min_x, min_y, max_x - min_x, max_y - min_y]
 }
 
 #[allow(clippy::too_many_arguments)] // All args are logically required; a ctx struct would add ceremony

@@ -1,4 +1,6 @@
+mod dest;
 pub(crate) mod helpers;
+mod links;
 mod outline;
 mod page;
 mod types;
@@ -7,6 +9,7 @@ pub use helpers::{
     GlyphFallbackDiagnostic, GlyphResolution, calculate_text_width, diagnose_font_fallback,
     font_covers_char, glyph_advance_pt, wrap_paragraph,
 };
+pub use links::{Link, LinkTarget};
 pub use outline::OutlineItem;
 pub use page::{PageHandle, VerticalAlign};
 pub use types::{
@@ -2449,6 +2452,68 @@ impl Document {
             .copied()
             .ok_or(Error::PageNotFound(page))?;
         crate::extract::extract_text_runs_from_page(&self.inner, page_id)
+    }
+
+    /// Extracts one [`TextChar`](crate::TextChar) per glyph of a page
+    /// (1-based), each with its own origin, advance and box, for
+    /// text-selection layers and precise search highlights.
+    ///
+    /// Boxes are in the same page-local space as
+    /// [`extract_text_runs`](Document::extract_text_runs) and follow the PDF
+    /// text model glyph by glyph (font widths, `Tc`, `Tw`, `Tz`, `TJ`, `Ts`,
+    /// vertical `/W2` metrics). Each glyph's `fragment` is the index of the
+    /// run it belongs to in `extract_text_runs(page)`. Glyphs whose code has
+    /// no Unicode mapping are skipped but still advance the position.
+    ///
+    /// ```
+    /// # fn main() -> harumi::Result<()> {
+    /// let mut doc = harumi::Document::new((595.0, 842.0))?;
+    /// let font = doc.embed_font(include_bytes!("../../tests/fixtures/NotoSansJP-Regular.ttf"))?;
+    /// doc.page(1)?.add_text("Hi 日本", font, [72.0, 700.0], 12.0, [0.0, 0.0, 0.0])?;
+    /// let doc = harumi::Document::from_bytes(&doc.save_to_bytes()?)?;
+    ///
+    /// let chars = doc.extract_text_chars(1)?;
+    /// let text: String = chars.iter().map(|c| c.text.as_str()).collect();
+    /// assert_eq!(text, "Hi 日本");
+    /// assert!(chars.windows(2).all(|w| w[0].bbox[0] < w[1].bbox[0]));
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    /// Returns [`Error::PageNotFound`] if `page` is out of range.
+    pub fn extract_text_chars(&self, page: u32) -> Result<Vec<crate::extract::TextChar>> {
+        let page_id = self
+            .inner
+            .get_pages()
+            .get(&page)
+            .copied()
+            .ok_or(Error::PageNotFound(page))?;
+        crate::extract::extract_text_chars_from_page(&self.inner, page_id)
+    }
+
+    /// Size `(width, height)` in points of a page (1-based) as displayed:
+    /// its CropBox (or MediaBox) scaled by `/UserUnit`, with width and
+    /// height swapped for `/Rotate` 90 or 270. This is the page-local space
+    /// of text extraction and [`links`](Document::links).
+    ///
+    /// # Errors
+    /// Returns [`Error::PageNotFound`] if `page` is out of range.
+    pub fn page_size(&self, page: u32) -> Result<(f32, f32)> {
+        let page_id = self
+            .inner
+            .get_pages()
+            .get(&page)
+            .copied()
+            .ok_or(Error::PageNotFound(page))?;
+        let g = crate::extract::page_geometry(&self.inner, page_id);
+        let [x0, y0, x1, y1] = g.crop_box;
+        let (w, h) = ((x1 - x0).abs() * g.user_unit, (y1 - y0).abs() * g.user_unit);
+        Ok(if g.rotate.rem_euclid(180) == 90 {
+            (h, w)
+        } else {
+            (w, h)
+        })
     }
 
     /// Like [`extract_text_runs`](Document::extract_text_runs) but also returns
