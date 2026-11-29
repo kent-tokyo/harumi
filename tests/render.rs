@@ -236,3 +236,106 @@ fn hidden_optional_content_is_not_drawn() {
     let out = doc.render_page(1, &RenderOptions::new()).unwrap();
     assert_eq!(px(&out, 100, 50), [255, 255, 255, 255]);
 }
+
+const NOTO: &[u8] = include_bytes!("fixtures/NotoSansJP-Regular.ttf");
+
+/// Count pixels in `rect` (x0, y0, x1, y1) darker than mid grey.
+fn dark_pixels(page: &harumi::RenderedPage, rect: [u32; 4]) -> usize {
+    let mut n = 0;
+    for y in rect[1]..rect[3] {
+        for x in rect[0]..rect[2] {
+            if px(page, x, y)[0] < 128 {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+#[test]
+fn embedded_cjk_text_is_drawn() {
+    let mut doc = Document::new((200.0, 100.0)).unwrap();
+    let font = doc.embed_font(NOTO).unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_text("日本語テキスト", font, [10.0, 50.0], 20.0, [0.0, 0.0, 0.0])
+        .unwrap();
+    let bytes = doc.save_to_bytes().unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Glyphs sit between the baseline (y = 50 pt → row 50) and the cap height.
+    let ink = dark_pixels(&out, [10, 30, 150, 52]);
+    assert!(ink > 100, "only {ink} dark pixels");
+    assert_eq!(dark_pixels(&out, [0, 60, 200, 100]), 0);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn invisible_ocr_text_is_not_drawn() {
+    let mut doc = Document::new((200.0, 100.0)).unwrap();
+    let font = doc.embed_font(NOTO).unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_invisible_text("見えない", font, [10.0, 50.0], 20.0)
+        .unwrap();
+    let bytes = doc.save_to_bytes().unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(dark_pixels(&out, [0, 0, 200, 100]), 0);
+}
+
+#[test]
+fn non_embedded_font_uses_the_fallback() {
+    let font = dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        "Encoding" => "WinAnsiEncoding",
+    };
+    let bytes = pdf(
+        "BT /F1 30 Tf 10 40 Td (Hello) Tj ET",
+        dictionary! { "Font" => dictionary! { "F1" => font } },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    // Without fallback fonts the text is skipped and reported.
+    let bare = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(dark_pixels(&bare, [0, 0, 200, 100]), 0);
+    assert!(
+        bare.warnings
+            .iter()
+            .any(|w| w.message.contains("not embedded"))
+    );
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::SansSerif, NOTO.to_vec());
+    let out = doc
+        .render_page(1, &RenderOptions::new().with_fallback_fonts(fonts))
+        .unwrap();
+    assert!(dark_pixels(&out, [10, 35, 120, 62]) > 200);
+}
+
+#[test]
+fn text_clip_mode_restricts_later_painting() {
+    let mut doc = Document::new((200.0, 100.0)).unwrap();
+    let font = doc.embed_font(NOTO).unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_text("■", font, [10.0, 20.0], 60.0, [1.0, 1.0, 1.0])
+        .unwrap();
+    let mut bytes = doc.save_to_bytes().unwrap();
+    // Switch the white text to clip mode and paint black over the page.
+    let mut lo = lopdf::Document::load_mem(&bytes).unwrap();
+    let page_id = lo.get_pages()[&1];
+    let content = lo.get_page_content(page_id);
+    // Keep the clip alive after ET by dropping the stream's closing Q.
+    let text = String::from_utf8_lossy(&content)
+        .replace("0 Tr", "7 Tr")
+        .replace("ET\nQ", "ET");
+    let patched = format!("{text} 0 g 0 0 200 100 re f Q");
+    lo.change_page_content(page_id, patched.into_bytes())
+        .unwrap();
+    bytes.clear();
+    lo.save_to(&mut bytes).unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Black only inside the glyph.
+    assert!(dark_pixels(&out, [10, 20, 70, 80]) > 1000);
+    assert_eq!(dark_pixels(&out, [120, 0, 200, 100]), 0);
+}

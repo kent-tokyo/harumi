@@ -43,7 +43,7 @@ pub(crate) enum Function {
 }
 
 fn pairs(values: &[f32]) -> Vec<[f32; 2]> {
-    values.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
+    values.as_chunks::<2>().0.to_vec()
 }
 
 fn clamp(x: f32, r: [f32; 2]) -> f32 {

@@ -3135,7 +3135,7 @@ fn apply_differences(enc_dict: &Dictionary, mut map: BTreeMap<u16, char>) -> BTr
 // ---------------------------------------------------------------------------
 
 #[rustfmt::skip]
-const WIN_ANSI_ENCODING: [Option<char>; 256] = [
+pub(crate) const WIN_ANSI_ENCODING: [Option<char>; 256] = [
     // 0x00-0x1F: control (undefined)
     None, None, None, None, None, None, None, None,
     None, None, None, None, None, None, None, None,
@@ -3214,7 +3214,7 @@ const WIN_ANSI_ENCODING: [Option<char>; 256] = [
 ];
 
 #[rustfmt::skip]
-const MAC_ROMAN_ENCODING: [Option<char>; 256] = [
+pub(crate) const MAC_ROMAN_ENCODING: [Option<char>; 256] = [
     // 0x00-0x1F
     None, None, None, None, None, None, None, None,
     None, None, None, None, None, None, None, None,
@@ -3293,7 +3293,7 @@ const MAC_ROMAN_ENCODING: [Option<char>; 256] = [
 ];
 
 #[rustfmt::skip]
-const STANDARD_ENCODING: [Option<char>; 256] = [
+pub(crate) const STANDARD_ENCODING: [Option<char>; 256] = [
     // 0x00-0x1F
     None, None, None, None, None, None, None, None,
     None, None, None, None, None, None, None, None,
@@ -3371,7 +3371,7 @@ const STANDARD_ENCODING: [Option<char>; 256] = [
 // AGL subset: glyph name → char (binary-search via sorted table)
 // ---------------------------------------------------------------------------
 
-fn glyph_name_to_char(name: &[u8]) -> Option<char> {
+pub(crate) fn glyph_name_to_char(name: &[u8]) -> Option<char> {
     let s = std::str::from_utf8(name).ok()?;
 
     // First try AGL static table lookup.

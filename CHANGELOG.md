@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   patterns, Form XObjects, transparency groups, soft masks, optional content,
   the CropBox, `/Rotate` and `/UserUnit`. Unsupported operators are reported in
   `RenderedPage::warnings` without stopping the page (#143).
+- Text rendering for `render`: embedded TrueType/OpenType (glyf and CFF), bare
+  CFF (Type1C, CIDFontType0C), Type1 and Type3 fonts; simple-font encodings
+  and `/Differences`; Type0 fonts with Identity-H/V, embedded and predefined
+  CMaps, `CIDToGIDMap`, `/W`, and vertical writing with `/W2` / `/DW2`; all
+  text render modes (invisible OCR text is skipped, clip modes clip).
+  Non-embedded fonts are drawn with `FontFallbacks` (Serif, SansSerif,
+  Monospace, Mincho, Gothic), passed in by the caller or found with
+  `FontFallbacks::from_system()` on native targets, with synthetic bold and
+  oblique (#144).
 
 ## [1.24.0] — 2026-11-29
 

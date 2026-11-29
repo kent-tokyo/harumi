@@ -4,7 +4,9 @@
 //! it into an RGBA8 buffer with [tiny-skia](https://docs.rs/tiny-skia), in
 //! pure Rust and without C dependencies, so it also works on WASM.
 
+mod cmap;
 mod color;
+mod font;
 mod function;
 mod image;
 mod interp;
@@ -61,13 +63,14 @@ impl RenderRegion {
 /// let opts = RenderOptions::new().with_scale(2.0).with_anti_alias(true);
 /// assert_eq!(opts.scale(), 2.0);
 /// ```
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct RenderOptions {
     scale: f32,
     fit: Option<(u32, u32)>,
     background: Option<[u8; 4]>,
     region: Option<RenderRegion>,
     anti_alias: bool,
+    fonts: FontFallbacks,
 }
 
 impl Default for RenderOptions {
@@ -78,6 +81,7 @@ impl Default for RenderOptions {
             background: Some([255, 255, 255, 255]),
             region: None,
             anti_alias: true,
+            fonts: FontFallbacks::default(),
         }
     }
 }
@@ -121,6 +125,18 @@ impl RenderOptions {
         self
     }
 
+    /// Fonts used in place of fonts the PDF does not embed. Without them,
+    /// text in non-embedded fonts is skipped (with a warning).
+    pub fn with_fallback_fonts(mut self, fonts: FontFallbacks) -> Self {
+        self.fonts = fonts;
+        self
+    }
+
+    /// The configured fallback fonts.
+    pub fn fallback_fonts(&self) -> &FontFallbacks {
+        &self.fonts
+    }
+
     /// The configured scale (pixels per point).
     pub fn scale(&self) -> f32 {
         self.scale
@@ -144,6 +160,179 @@ impl RenderOptions {
     /// Whether anti-aliasing is on.
     pub fn anti_alias(&self) -> bool {
         self.anti_alias
+    }
+}
+
+/// A family of fallback font, used for fonts a PDF does not embed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum FallbackFamily {
+    /// Serif Latin text (Times-Roman and similar).
+    Serif,
+    /// Sans-serif Latin text (Helvetica, Arial and similar).
+    SansSerif,
+    /// Monospaced Latin text (Courier and similar).
+    Monospace,
+    /// Japanese / CJK serif (Mincho, Song, Ming, Batang).
+    Mincho,
+    /// Japanese / CJK sans-serif (Gothic, Hei, Gulim).
+    Gothic,
+}
+
+impl FallbackFamily {
+    pub(crate) const ALL: [FallbackFamily; 5] = [
+        FallbackFamily::SansSerif,
+        FallbackFamily::Serif,
+        FallbackFamily::Monospace,
+        FallbackFamily::Gothic,
+        FallbackFamily::Mincho,
+    ];
+
+    fn slot(self) -> usize {
+        match self {
+            FallbackFamily::Serif => 0,
+            FallbackFamily::SansSerif => 1,
+            FallbackFamily::Monospace => 2,
+            FallbackFamily::Mincho => 3,
+            FallbackFamily::Gothic => 4,
+        }
+    }
+}
+
+/// TrueType / OpenType fonts that stand in for fonts a PDF does not embed
+/// (the standard 14 fonts, or Japanese fonts referenced by name only).
+///
+/// On WASM, pass the font bytes in (for example fetched from a CDN). On
+/// native targets [`FontFallbacks::from_system`] looks for common system
+/// fonts.
+///
+/// ```
+/// use harumi::{FallbackFamily, FontFallbacks, RenderOptions};
+///
+/// let noto = include_bytes!("../../tests/fixtures/NotoSansJP-Regular.ttf");
+/// let fonts = FontFallbacks::new().with(FallbackFamily::Gothic, noto.to_vec());
+/// let opts = RenderOptions::new().with_fallback_fonts(fonts);
+/// # let _ = opts;
+/// ```
+#[derive(Clone, Default)]
+pub struct FontFallbacks {
+    fonts: [Option<(std::sync::Arc<[u8]>, u32)>; 5],
+}
+
+impl std::fmt::Debug for FontFallbacks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut list = f.debug_map();
+        for family in FallbackFamily::ALL {
+            if let Some((data, index)) = &self.fonts[family.slot()] {
+                list.entry(
+                    &family,
+                    &format_args!("{} bytes, index {index}", data.len()),
+                );
+            }
+        }
+        list.finish()
+    }
+}
+
+impl FontFallbacks {
+    /// No fallback fonts.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Use `data` (a TrueType / OpenType font) for `family`.
+    pub fn with(self, family: FallbackFamily, data: impl Into<std::sync::Arc<[u8]>>) -> Self {
+        self.with_index(family, data, 0)
+    }
+
+    /// Use face `index` of the collection `data` (TTC / OTC) for `family`.
+    pub fn with_index(
+        mut self,
+        family: FallbackFamily,
+        data: impl Into<std::sync::Arc<[u8]>>,
+        index: u32,
+    ) -> Self {
+        self.fonts[family.slot()] = Some((data.into(), index));
+        self
+    }
+
+    /// Whether a font is set for `family`.
+    pub fn has(&self, family: FallbackFamily) -> bool {
+        self.fonts[family.slot()].is_some()
+    }
+
+    pub(crate) fn get(&self, family: FallbackFamily) -> Option<(std::sync::Arc<[u8]>, u32)> {
+        self.fonts[family.slot()].clone()
+    }
+
+    /// Look for common system fonts (Windows, macOS, Linux) for each family.
+    /// Families with no font found stay empty.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_system() -> Self {
+        let candidates: [(FallbackFamily, &[&str]); 5] = [
+            (
+                FallbackFamily::Serif,
+                &[
+                    "C:\\Windows\\Fonts\\times.ttf",
+                    "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+                    "/Library/Fonts/Times New Roman.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+                    "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+                ],
+            ),
+            (
+                FallbackFamily::SansSerif,
+                &[
+                    "C:\\Windows\\Fonts\\arial.ttf",
+                    "/System/Library/Fonts/Supplemental/Arial.ttf",
+                    "/Library/Fonts/Arial.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                ],
+            ),
+            (
+                FallbackFamily::Monospace,
+                &[
+                    "C:\\Windows\\Fonts\\cour.ttf",
+                    "/System/Library/Fonts/Supplemental/Courier New.ttf",
+                    "/Library/Fonts/Courier New.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+                    "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+                ],
+            ),
+            (
+                FallbackFamily::Mincho,
+                &[
+                    "C:\\Windows\\Fonts\\yumin.ttf",
+                    "C:\\Windows\\Fonts\\msmincho.ttc",
+                    "/System/Library/Fonts/ヒラギノ明朝 ProN.ttc",
+                    "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+                    "/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc",
+                    "/usr/share/fonts/opentype/ipafont-mincho/ipam.ttf",
+                ],
+            ),
+            (
+                FallbackFamily::Gothic,
+                &[
+                    "C:\\Windows\\Fonts\\YuGothR.ttc",
+                    "C:\\Windows\\Fonts\\msgothic.ttc",
+                    "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+                    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+                    "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
+                ],
+            ),
+        ];
+        let mut out = Self::new();
+        for (family, paths) in candidates {
+            if let Some(data) = paths.iter().find_map(|p| std::fs::read(p).ok()) {
+                out = out.with(family, data);
+            }
+        }
+        out
     }
 }
 
@@ -302,7 +491,7 @@ impl Document {
 
         let res = Res::new(&self.inner);
         let resources = page_resources(&res, page_id);
-        let mut r = Renderer::new(res, pixmap, base, opts.anti_alias);
+        let mut r = Renderer::new(res, pixmap, base, opts.anti_alias, &opts.fonts);
         let data = crate::extract::page_content_streams(&self.inner, page_id).join(&b"\n"[..]);
         r.run(
             &data,
@@ -352,7 +541,7 @@ fn page_resources<'a>(res: &Res<'a>, page_id: lopdf::ObjectId) -> Option<&'a lop
 
 /// Premultiplied → straight alpha, in place.
 fn demultiply(data: &mut [u8]) {
-    for px in data.chunks_exact_mut(4) {
+    for px in data.as_chunks_mut::<4>().0 {
         let a = px[3] as u32;
         if a != 0 && a != 255 {
             for c in &mut px[..3] {

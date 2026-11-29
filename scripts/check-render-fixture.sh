@@ -14,7 +14,7 @@ fi
 mkdir -p "$output_dir"
 cargo build --quiet --features render --example render_fixtures --example render_page
 target_dir="${CARGO_TARGET_DIR:-target}"
-"$target_dir/debug/examples/render_fixtures" "$output_dir" >/dev/null
+"$target_dir/debug/examples/render_fixtures" "$output_dir" tests/fixtures/NotoSansJP-Regular.ttf >/dev/null
 
 status=0
 report="$output_dir/report.jsonl"

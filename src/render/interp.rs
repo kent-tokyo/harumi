@@ -1,7 +1,7 @@
 //! Content stream interpreter: graphics state, paths, clipping, colour,
 //! patterns, shadings, Form XObjects and transparency groups.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use lopdf::content::{Content, Operation};
@@ -11,10 +11,11 @@ use tiny_skia::{
     PathBuilder, Pattern, Pixmap, PixmapPaint, Shader, SpreadMode, Stroke, StrokeDash, Transform,
 };
 
-use super::RenderWarning;
 use super::color::ColorSpace;
+use super::font::LoadedFont;
 use super::obj::{Res, Resources, num, num_array, op_num};
 use super::shading;
+use super::{FontFallbacks, RenderWarning};
 
 /// Maximum nesting of Form XObjects, patterns and soft masks.
 const MAX_DEPTH: u32 = 24;
@@ -132,6 +133,11 @@ pub(crate) struct Renderer<'a> {
     marked: Vec<bool>,
     hidden: usize,
     ocg_off: HashSet<ObjectId>,
+    pub(crate) text: super::text::TextObject,
+    pub(crate) font_cache: HashMap<ObjectId, (Arc<LoadedFont>, usize)>,
+    pub(crate) font_dicts: Vec<&'a Dictionary>,
+    pub(crate) fonts: &'a FontFallbacks,
+    pub(crate) type3_depth: u32,
 }
 
 fn to_ts(m: &[f32]) -> Transform {
@@ -188,7 +194,13 @@ fn combine_masks(a: &Mask, b: &Mask) -> Mask {
 }
 
 impl<'a> Renderer<'a> {
-    pub(crate) fn new(res: Res<'a>, target: Pixmap, ctm: Transform, anti_alias: bool) -> Self {
+    pub(crate) fn new(
+        res: Res<'a>,
+        target: Pixmap,
+        ctm: Transform,
+        anti_alias: bool,
+        fonts: &'a FontFallbacks,
+    ) -> Self {
         let ocg_off = optional_content_off(&res);
         Self {
             res,
@@ -205,6 +217,11 @@ impl<'a> Renderer<'a> {
             marked: Vec::new(),
             hidden: 0,
             ocg_off,
+            text: Default::default(),
+            font_cache: HashMap::new(),
+            font_dicts: Vec::new(),
+            fonts,
+            type3_depth: 0,
         }
     }
 
@@ -866,9 +883,11 @@ impl<'a> Renderer<'a> {
         let mut fresh = GState::new(self.gs.ctm);
         fresh.text = self.gs.text.clone();
         self.gs = fresh;
+        let saved_text = std::mem::take(&mut self.text);
         self.depth += 1;
         self.draw_form(group_obj, frame, true);
         self.depth -= 1;
+        self.text = saved_text;
         self.gs = saved_gs;
         self.stack = saved_stack;
         let layer = std::mem::replace(&mut self.target, saved_target);
@@ -988,6 +1007,7 @@ impl<'a> Renderer<'a> {
         if let Some(p) = rect_path(bbox[0], bbox[1], bbox[2], bbox[3]) {
             self.clip_path(&p, FillRule::Winding, cell_ctm);
         }
+        let saved_text = std::mem::take(&mut self.text);
         self.depth += 1;
         self.run(
             &data,
@@ -997,6 +1017,7 @@ impl<'a> Renderer<'a> {
             },
         );
         self.depth -= 1;
+        self.text = saved_text;
         self.hidden = saved_hidden;
         self.stack = saved_stack;
         self.gs = saved_gs;

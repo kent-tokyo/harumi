@@ -1,7 +1,10 @@
 //! Write the vector-graphics fixtures used to compare `render_page` with
 //! Poppler in CI.
 //!
-//! Usage: cargo run --example render_fixtures -- <output-dir>
+//! Usage: cargo run --example render_fixtures -- <output-dir> [<cjk-font.ttf>]
+//!
+//! With a font, also writes Japanese text fixtures (horizontal and vertical
+//! with ruby) that embed it as a CIDFontType2 font, and a Type3 fixture.
 
 use lopdf::{Dictionary, Document, Object, Stream, dictionary};
 
@@ -212,9 +215,163 @@ fn build(f: &Fixture) -> Document {
     doc
 }
 
+/// Page with a single content stream and resources built by `res`.
+fn page_doc(
+    media: [f32; 4],
+    content: Vec<u8>,
+    res: impl FnOnce(&mut Document) -> Dictionary,
+) -> Document {
+    let mut doc = Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let resources = res(&mut doc);
+    let content = doc.add_object(Stream::new(Dictionary::new(), content));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => media.iter().map(|&v| Object::Real(v)).collect::<Vec<_>>(),
+        "Contents" => content,
+        "Resources" => resources,
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1,
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    doc
+}
+
+/// A Type0 / CIDFontType2 font embedding `font` with Identity-H or -V.
+fn cid_font(doc: &mut Document, font: &[u8], vertical: bool) -> lopdf::ObjectId {
+    let file = doc.add_object(Stream::new(
+        dictionary! { "Length1" => font.len() as i64 },
+        font.to_vec(),
+    ));
+    let descriptor = doc.add_object(dictionary! {
+        "Type" => "FontDescriptor",
+        "FontName" => "NotoSansJP-Regular",
+        "Flags" => 4,
+        "FontBBox" => vec![0.into(), (-120).into(), 1000.into(), 880.into()],
+        "ItalicAngle" => 0,
+        "Ascent" => 880,
+        "Descent" => -120,
+        "CapHeight" => 733,
+        "StemV" => 80,
+        "FontFile2" => file,
+    });
+    let cid = doc.add_object(dictionary! {
+        "Type" => "Font",
+        "Subtype" => "CIDFontType2",
+        "BaseFont" => "NotoSansJP-Regular",
+        "CIDSystemInfo" => dictionary! {
+            "Registry" => Object::string_literal("Adobe"),
+            "Ordering" => Object::string_literal("Identity"),
+            "Supplement" => 0,
+        },
+        "FontDescriptor" => descriptor,
+        "DW" => 1000,
+        "CIDToGIDMap" => "Identity",
+    });
+    doc.add_object(dictionary! {
+        "Type" => "Font",
+        "Subtype" => "Type0",
+        "BaseFont" => "NotoSansJP-Regular",
+        "Encoding" => if vertical { "Identity-V" } else { "Identity-H" },
+        "DescendantFonts" => vec![cid.into()],
+    })
+}
+
+/// Hex string of glyph ids for `text` in `font`.
+fn gids(font: &[u8], text: &str) -> String {
+    use skrifa::MetadataProvider;
+    let f = skrifa::FontRef::new(font).expect("font");
+    let map = f.charmap();
+    let mut s = String::from("<");
+    for ch in text.chars() {
+        let g = map.map(ch).map(|g| g.to_u32()).unwrap_or(0);
+        s.push_str(&format!("{g:04X}"));
+    }
+    s.push('>');
+    s
+}
+
+fn text_fixtures(dir: &str, font: &[u8]) {
+    // Horizontal Japanese text with Latin, spacing and a stroked line.
+    let content = format!(
+        "BT /F1 24 Tf 20 150 Td {} Tj 0 -40 Td 2 Tc {} Tj ET \
+         BT /F1 18 Tf 1 0 0 rg 20 60 Td 1 Tr 0.5 w {} Tj ET \
+         BT /F1 14 Tf 20 25 Td [{} -500 {}] TJ ET",
+        gids(font, "日本語のテキスト表示"),
+        gids(font, "字間を広げた行"),
+        gids(font, "Outline 縁取り"),
+        gids(font, "カーニング"),
+        gids(font, "調整")
+    );
+    let font_vec = font.to_vec();
+    let mut doc = page_doc([0.0, 0.0, 300.0, 200.0], content.into_bytes(), |d| {
+        let f = cid_font(d, &font_vec, false);
+        dictionary! { "Font" => dictionary! { "F1" => f } }
+    });
+    doc.save(format!("{dir}/text_horizontal.pdf"))
+        .expect("save");
+
+    // Vertical Japanese with ruby set beside the base text.
+    let content = format!(
+        "BT /V1 24 Tf 250 260 Td {} Tj ET \
+         BT /V1 10 Tf 272 236 Td {} Tj ET \
+         BT /V1 24 Tf 200 260 Td {} Tj ET \
+         BT /V1 24 Tf 150 260 Td 4 Tc {} Tj ET",
+        gids(font, "縦書きの本文。"),
+        gids(font, "ほんぶん"),
+        gids(font, "「ルビ」付き、"),
+        gids(font, "字間を空ける"),
+    );
+    let mut doc = page_doc([0.0, 0.0, 300.0, 300.0], content.into_bytes(), |d| {
+        let f = cid_font(d, &font_vec, true);
+        dictionary! { "Font" => dictionary! { "V1" => f } }
+    });
+    doc.save(format!("{dir}/text_vertical.pdf")).expect("save");
+}
+
+/// A Type3 font with two glyph procedures, shown with Tj.
+fn type3_fixture(dir: &str) {
+    let content =
+        b"BT /T3 40 Tf 20 60 Td (abab) Tj ET BT /T3 20 Tf 0 0 1 rg 20 20 Td 3 Tc (ba) Tj ET"
+            .to_vec();
+    let mut doc = page_doc([0.0, 0.0, 300.0, 120.0], content, |d| {
+        let square = d.add_object(Stream::new(
+            Dictionary::new(),
+            b"1000 0 0 0 800 800 d1 0 0 800 800 re f".to_vec(),
+        ));
+        let triangle = d.add_object(Stream::new(
+            Dictionary::new(),
+            b"1000 0 0 0 800 800 d1 0 0 m 800 0 l 400 800 l h f".to_vec(),
+        ));
+        let font = d.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type3",
+            "FontBBox" => vec![0.into(), 0.into(), 800.into(), 800.into()],
+            "FontMatrix" => vec![0.001.into(), 0.into(), 0.into(), 0.001.into(), 0.into(), 0.into()],
+            "CharProcs" => dictionary! { "sq" => square, "tri" => triangle },
+            "Encoding" => dictionary! {
+                "Type" => "Encoding",
+                "Differences" => vec![97.into(), "sq".into(), "tri".into()],
+            },
+            "FirstChar" => 97,
+            "LastChar" => 98,
+            "Widths" => vec![1000.into(), 1000.into()],
+        });
+        dictionary! { "Font" => dictionary! { "T3" => font } }
+    });
+    doc.save(format!("{dir}/type3.pdf")).expect("save");
+}
+
 fn main() {
-    let dir = std::env::args()
-        .nth(1)
+    let mut args = std::env::args().skip(1);
+    let dir = args
+        .next()
         .unwrap_or_else(|| "/tmp/harumi-render-fixtures".into());
     std::fs::create_dir_all(&dir).expect("create output dir");
     for f in FIXTURES {
@@ -222,5 +379,10 @@ fn main() {
         let path = format!("{dir}/{}.pdf", f.name);
         doc.save(&path).expect("save fixture");
         println!("{path}");
+    }
+    type3_fixture(&dir);
+    if let Some(font_path) = args.next() {
+        let font = std::fs::read(&font_path).expect("read font");
+        text_fixtures(&dir, &font);
     }
 }

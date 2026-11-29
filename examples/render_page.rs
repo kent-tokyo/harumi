@@ -42,7 +42,7 @@ fn read_ppm(path: &str) -> Result<(u32, u32, Vec<u8>), String> {
 
 #[cfg(feature = "render")]
 fn main() {
-    use harumi::{Document, RenderOptions};
+    use harumi::{Document, FontFallbacks, RenderOptions};
 
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 5 {
@@ -56,7 +56,12 @@ fn main() {
     let dpi: f32 = args[3].parse().expect("dpi");
     let started = std::time::Instant::now();
     let out = doc
-        .render_page(page, &RenderOptions::new().with_scale(dpi / 72.0))
+        .render_page(
+            page,
+            &RenderOptions::new()
+                .with_scale(dpi / 72.0)
+                .with_fallback_fonts(FontFallbacks::from_system()),
+        )
         .expect("render");
     let elapsed = started.elapsed();
     let mut rgb = Vec::with_capacity(out.data.len() / 4 * 3);
