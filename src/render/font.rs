@@ -386,6 +386,78 @@ fn is_cjk_name(name: &str) -> bool {
         || !name.is_ascii()
 }
 
+/// Whether a Type0 font is CJK, from its descendant's CIDSystemInfo
+/// ordering or a Unicode CMap name.
+fn is_cjk_cid_font(res: &Res, desc: &Dictionary, encoding_name: &[u8]) -> bool {
+    let ordering = desc
+        .get(b"CIDSystemInfo")
+        .ok()
+        .and_then(|o| res.dict(o))
+        .and_then(|d| d.get(b"Ordering").ok())
+        .and_then(|o| res.resolve(o))
+        .and_then(|o| o.as_str().ok())
+        .unwrap_or(b"");
+    matches!(ordering, b"Japan1" | b"GB1" | b"CNS1" | b"Korea1")
+        || encoding_name.starts_with(b"Uni") && !encoding_name.starts_with(b"Identity")
+}
+
+/// The fallback family the renderer would reach for first when drawing
+/// the font `dict`, or `None` when the font is embedded (or Type3).
+///
+/// Embedding is judged by the presence of a `FontFile*` stream, without
+/// decoding it.
+pub(crate) fn needed_fallback(res: &Res, dict: &Dictionary) -> Option<FallbackFamily> {
+    let subtype = dict
+        .get(b"Subtype")
+        .ok()
+        .and_then(|o| res.name(o))
+        .unwrap_or(b"");
+    let has_program = |descriptor: Option<&Dictionary>| {
+        descriptor.is_some_and(|d| {
+            [&b"FontFile"[..], b"FontFile2", b"FontFile3"]
+                .iter()
+                .any(|k| d.get(k).ok().and_then(|o| res.stream(o)).is_some())
+        })
+    };
+    let name = base_font_name(res, dict);
+    match subtype {
+        b"Type3" => None,
+        b"Type0" => {
+            let encoding_name = dict
+                .get(b"Encoding")
+                .ok()
+                .and_then(|o| res.name(o))
+                .unwrap_or(b"");
+            let empty = Dictionary::new();
+            let desc = dict
+                .get(b"DescendantFonts")
+                .ok()
+                .and_then(|o| res.resolve(o))
+                .and_then(|o| o.as_array().ok())
+                .and_then(|a| a.first())
+                .and_then(|o| res.dict(o))
+                .unwrap_or(&empty);
+            let descriptor = desc.get(b"FontDescriptor").ok().and_then(|o| res.dict(o));
+            if has_program(descriptor) {
+                return None;
+            }
+            let cjk = is_cjk_cid_font(res, desc, encoding_name);
+            fallback_order(&name, flags_of(res, descriptor), cjk)
+                .first()
+                .copied()
+        }
+        _ => {
+            let descriptor = dict.get(b"FontDescriptor").ok().and_then(|o| res.dict(o));
+            if has_program(descriptor) {
+                return None;
+            }
+            fallback_order(&name, flags_of(res, descriptor), false)
+                .first()
+                .copied()
+        }
+    }
+}
+
 /// Preferred fallback families for a non-embedded font.
 fn fallback_order(base_font: &str, flags: i64, cjk: bool) -> Vec<FallbackFamily> {
     let lower = base_font.to_ascii_lowercase();
@@ -829,17 +901,7 @@ impl LoadedFont {
         let desc = desc.unwrap_or(&empty);
         let descriptor = desc.get(b"FontDescriptor").ok().and_then(|o| res.dict(o));
         let flags = flags_of(res, descriptor);
-        let ordering = desc
-            .get(b"CIDSystemInfo")
-            .ok()
-            .and_then(|o| res.dict(o))
-            .and_then(|d| d.get(b"Ordering").ok())
-            .and_then(|o| res.resolve(o))
-            .and_then(|o| o.as_str().ok())
-            .map(|s| String::from_utf8_lossy(s).into_owned())
-            .unwrap_or_default();
-        let cjk = matches!(ordering.as_str(), "Japan1" | "GB1" | "CNS1" | "Korea1")
-            || encoding_name.starts_with(b"Uni") && !encoding_name.starts_with(b"Identity");
+        let cjk = is_cjk_cid_font(res, desc, &encoding_name);
         let cid_to_gid = match desc.get(b"CIDToGIDMap").ok().and_then(|o| res.resolve(o)) {
             Some(Object::Stream(s)) => res.stream_data(s),
             _ => None,

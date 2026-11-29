@@ -684,3 +684,122 @@ fn multiple_redacts_accumulate() {
         assert_eq!(subtype, b"Redact", "All annotations should be /Redact");
     }
 }
+
+#[test]
+fn outline_reads_nested_tree_with_pages_and_y() {
+    let mut doc = Document::new((595.0, 842.0)).unwrap();
+    doc.insert_blank_page(1, (595.0, 842.0)).unwrap();
+    doc.insert_blank_page(2, (595.0, 842.0)).unwrap();
+    doc.add_outline_item("第1章 はじめに", 1, 800.0, 1).unwrap();
+    doc.add_outline_item("1.1 Background", 2, 400.0, 2).unwrap();
+    doc.add_outline_item("Chapter 2", 3, 700.0, 1).unwrap();
+    let bytes = doc.save_to_bytes().unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+
+    let outline = doc.outline().unwrap();
+    assert_eq!(outline.len(), 2, "{outline:#?}");
+    assert_eq!(outline[0].title, "第1章 はじめに");
+    assert_eq!(outline[0].page, Some(1));
+    assert_eq!(outline[0].y, Some(800.0));
+    assert_eq!(outline[0].children.len(), 1);
+    assert_eq!(outline[0].children[0].title, "1.1 Background");
+    assert_eq!(outline[0].children[0].page, Some(2));
+    assert_eq!(outline[1].title, "Chapter 2");
+    assert_eq!(outline[1].page, Some(3));
+}
+
+#[test]
+fn outline_is_empty_without_outlines() {
+    let doc = Document::new((595.0, 842.0)).unwrap();
+    assert!(doc.outline().unwrap().is_empty());
+}
+
+#[test]
+fn outline_resolves_named_dests_actions_and_survives_cycles() {
+    use harumi::lopdf::{Object, Stream, StringFormat, dictionary};
+    let mut pdf = harumi::lopdf::Document::with_version("1.7");
+    let pages_id = pdf.new_object_id();
+    let mut kids = Vec::new();
+    for _ in 0..3 {
+        let content = pdf.add_object(Stream::new(dictionary! {}, Vec::new()));
+        kids.push(Object::Reference(pdf.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "Contents" => content,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        })));
+    }
+    let page2 = kids[1].clone();
+    let page3 = kids[2].clone();
+    pdf.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => 3 }),
+    );
+    let outlines_id = pdf.new_object_id();
+    let a_id = pdf.new_object_id();
+    let b_id = pdf.new_object_id();
+    let c_id = pdf.new_object_id();
+    // a: named dest via the /Names tree (string key).
+    pdf.objects.insert(
+        a_id,
+        Object::Dictionary(dictionary! {
+            "Title" => Object::String(vec![0xFE, 0xFF, 0x65, 0xE5, 0x67, 0x2C], StringFormat::Hexadecimal),
+            "Parent" => outlines_id, "Next" => b_id,
+            "Dest" => Object::string_literal("sec2"),
+        }),
+    );
+    // b: GoTo action with an explicit /FitH destination.
+    pdf.objects.insert(
+        b_id,
+        Object::Dictionary(dictionary! {
+            "Title" => Object::string_literal("Action"),
+            "Parent" => outlines_id, "Prev" => a_id, "Next" => c_id,
+            "A" => dictionary! {
+                "S" => "GoTo",
+                "D" => vec![page3, "FitH".into(), 500.into()],
+            },
+        }),
+    );
+    // c: unresolvable name, and /Next loops back to a.
+    pdf.objects.insert(
+        c_id,
+        Object::Dictionary(dictionary! {
+            "Title" => Object::string_literal("Broken"),
+            "Parent" => outlines_id, "Prev" => b_id, "Next" => a_id,
+            "Dest" => "missing",
+        }),
+    );
+    pdf.objects.insert(
+        outlines_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Outlines", "First" => a_id, "Last" => c_id, "Count" => 3,
+        }),
+    );
+    let catalog = pdf.add_object(dictionary! {
+        "Type" => "Catalog", "Pages" => pages_id, "Outlines" => outlines_id,
+        "Names" => dictionary! {
+            "Dests" => dictionary! {
+                "Kids" => vec![Object::Dictionary(dictionary! {
+                    "Names" => vec![
+                        Object::string_literal("sec2"),
+                        Object::Dictionary(dictionary! {
+                            "D" => vec![page2, "XYZ".into(), 0.into(), 321.5.into(), Object::Null],
+                        }),
+                    ],
+                })],
+            },
+        },
+    });
+    pdf.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    pdf.save_to(&mut bytes).unwrap();
+
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let outline = doc.outline().unwrap();
+    assert_eq!(outline.len(), 3, "cycle must be cut: {outline:?}");
+    assert_eq!(outline[0].title, "日本");
+    assert_eq!(outline[0].page, Some(2));
+    assert_eq!(outline[0].y, Some(321.5));
+    assert_eq!(outline[1].page, Some(3));
+    assert_eq!(outline[1].y, Some(500.0));
+    assert_eq!(outline[2].title, "Broken");
+    assert_eq!(outline[2].page, None);
+}
