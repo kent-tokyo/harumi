@@ -1606,3 +1606,20 @@ fn following_text_keeps_position_with_tc_tz_state() {
         assert!((run_x(&out, "World") - before).abs() < 0.05, "{new}");
     }
 }
+
+#[test]
+fn fit_width_factor_allows_wider_text() {
+    let pdf = two_tj_pdf();
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    let mut opts = fit_opts();
+    opts.fit_width_factor = Some(1.5);
+    doc.page(1)
+        .unwrap()
+        .replace_text_preserve_font_opts("Hello", "HelloH", opts)
+        .unwrap();
+    let out = doc.save_to_bytes().unwrap();
+    let l = lopdf::Document::load_from(&out[..]).unwrap();
+    let pid = *l.get_pages().values().next().unwrap();
+    let content = String::from_utf8_lossy(&l.get_page_content(pid)).into_owned();
+    assert!(!content.contains(" Tz"), "fits within 1.5x: {content}");
+}

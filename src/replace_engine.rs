@@ -745,12 +745,12 @@ fn emit_replacement(
             let mut tz_set = false;
             if let Some(fp) = r.fit {
                 // Explicit fit into the original width: Tz first, then size.
-                let (_, f) = fp.solve(natural * st.th, fit.span);
+                let (_, f) = fp.solve(natural * st.th, fit.span * fp.width_factor);
                 if f < 1.0 {
                     ds *= f;
                     natural = glyph_em * ds + tc_new * n;
                 }
-                let (h, _) = fp.solve(natural * st.th, fit.span);
+                let (h, _) = fp.solve(natural * st.th, fit.span * fp.width_factor);
                 let h = h.max(fp.min_h_scale.clamp(0.1, 1.0));
                 if h < 0.9995 {
                     th_new = st.th * h;
@@ -869,14 +869,14 @@ fn emit_replacement(
             let mut size = st.size;
             let mut h = 1.0f32;
             if let Some(fp) = r.fit {
-                let (_, f) = fp.solve(adv, fit.span);
+                let (_, f) = fp.solve(adv, fit.span * fp.width_factor);
                 if f < 1.0 {
                     let mut st2 = st.clone();
                     st2.size = st.size * f;
                     size = st2.size;
                     adv = measure_items(&items, &st2);
                 }
-                let (h2, _) = fp.solve(adv, fit.span);
+                let (h2, _) = fp.solve(adv, fit.span * fp.width_factor);
                 h = h2.max(fp.min_h_scale.clamp(0.1, 1.0));
                 if h >= 0.9995 {
                     h = 1.0;

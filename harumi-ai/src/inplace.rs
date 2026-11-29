@@ -132,41 +132,24 @@ pub(crate) async fn translate_pdf_inplace_inner(
                 };
                 let desired_fs = base_fs.min(source_fs).min(max_fs_cap.max(source_fs * 0.8));
                 let avail_w = overlay::available_width(line);
-                let text_w = overlay::measure_text_width(text, &face, desired_fs);
-
-                let (font_size_override, char_spacing_override) = if text_w > avail_w {
-                    let char_count = text.chars().count().max(1) as f32;
-                    let tc = (avail_w - text_w) / char_count;
-                    if tc >= -1.0 {
-                        (Some(desired_fs), Some(tc))
-                    } else {
-                        (
-                            Some(overlay::fit_font_size(
-                                text, &face, desired_fs, avail_w, min_fs,
-                            )),
-                            None,
-                        )
-                    }
-                } else {
-                    (Some(desired_fs), None)
-                };
 
                 // The extracted `line.font_size` is the *visual* size (Tf × text
                 // matrix scale).  Many generators write `/F1 1 Tf` with a scaled
                 // `Tm`, so an absolute Tf override would be multiplied by the matrix
-                // again and produce giant glyphs.  Express size and spacing relative
-                // to the source run instead.
+                // again and produce giant glyphs.  Express the size relative to the
+                // source run, and let the core fit the text into the available
+                // width (horizontal compression first, then a smaller size).
                 let mut replace_opts = ReplaceOptions::default();
                 if source_fs > 0.0 {
-                    replace_opts.font_scale_override = font_size_override.map(|fs| fs / source_fs);
-                    replace_opts.char_spacing_em_override = char_spacing_override.map(|tc| {
-                        let fs = font_size_override.unwrap_or(source_fs).max(0.1);
-                        tc / fs
-                    });
+                    replace_opts.font_scale_override = Some(desired_fs / source_fs);
                 } else {
-                    replace_opts.font_size_override = font_size_override;
-                    replace_opts.char_spacing_override = char_spacing_override;
+                    replace_opts.font_size_override = Some(desired_fs);
                 }
+                let source_w = line.right - line.x;
+                replace_opts.fit_to_original_width = true;
+                replace_opts.fit_width_factor =
+                    (source_w > 0.0 && avail_w > 0.0).then(|| (avail_w / source_w).max(1.0));
+                replace_opts.fit_min_font_scale = Some((min_fs / desired_fs.max(0.1)).min(1.0));
 
                 let count = doc.page(page_num)?.replace_text_opts(
                     &line.text,

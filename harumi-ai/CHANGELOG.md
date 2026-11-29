@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-11-29
+
+### Changed — InPlace fitting
+
+- `InPlace` replacements no longer compute character spacing / shrink locally.
+  They pass `ReplaceOptions::fit_to_original_width` with the free width after
+  the line (`fit_width_factor`) and the configured minimum size, so harumi
+  compresses horizontally (`Tz`, down to 80 %) before reducing the size.
+- Requires harumi 1.24, whose replacement engine keeps text that follows a
+  replacement in place, replaces text inside kerned `TJ` arrays and no longer
+  overwrites the `/HR0` font of PDFs previously saved by harumi.
+
 ### Fixed — layout preservation
 
 - Form and table rows (label · `：` · value on one baseline) are no longer merged into one

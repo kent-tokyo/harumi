@@ -370,6 +370,10 @@ pub struct ReplaceOptions {
     /// [`fit_to_original_width`](Self::fit_to_original_width) once horizontal
     /// compression is exhausted (`0.6` = 60 %).  `None` uses `0.6`.
     pub fit_min_font_scale: Option<f32>,
+    /// Width available to [`fit_to_original_width`](Self::fit_to_original_width)
+    /// as a multiple of the original text's width (`1.5` = 50 % wider, e.g.
+    /// when free space follows the text).  `None` uses `1.0`.
+    pub fit_width_factor: Option<f32>,
     /// Wrap the replacement onto several lines at the width of the original
     /// text ([`replace_text_resubset_opts`](crate::PageHandle::replace_text_resubset_opts)
     /// only).  Continuation lines start at the line start and the text that
@@ -388,6 +392,10 @@ impl ReplaceOptions {
             .then(|| crate::replace::FitParams {
                 min_h_scale: self.fit_min_horizontal_scale.unwrap_or(0.8),
                 min_font_scale: self.fit_min_font_scale.unwrap_or(0.6),
+                width_factor: self
+                    .fit_width_factor
+                    .filter(|f| f.is_finite() && *f > 0.0)
+                    .unwrap_or(1.0),
             })
     }
 }
