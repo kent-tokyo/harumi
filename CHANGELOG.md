@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.0] — 2026-11-29
+
 ### Added
 
 - `Document::outline()` reads the document outline (bookmarks) as a tree of
