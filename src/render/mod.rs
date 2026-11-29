@@ -4,6 +4,7 @@
 //! it into an RGBA8 buffer with [tiny-skia](https://docs.rs/tiny-skia), in
 //! pure Rust and without C dependencies, so it also works on WASM.
 
+mod cache;
 mod cmap;
 mod color;
 mod font;
@@ -19,6 +20,7 @@ use tiny_skia::{Color, Pixmap, Transform};
 use crate::Document;
 use crate::error::{Error, Result};
 
+pub use cache::RenderCache;
 use interp::{Frame, Renderer};
 use obj::{Res, Resources};
 
@@ -72,6 +74,7 @@ pub struct RenderOptions {
     anti_alias: bool,
     fonts: FontFallbacks,
     image_decoder: Option<std::sync::Arc<dyn ImageDecoder>>,
+    cache: Option<std::sync::Arc<RenderCache>>,
 }
 
 impl std::fmt::Debug for RenderOptions {
@@ -84,6 +87,7 @@ impl std::fmt::Debug for RenderOptions {
             .field("anti_alias", &self.anti_alias)
             .field("fonts", &self.fonts)
             .field("image_decoder", &self.image_decoder.is_some())
+            .field("cache", &self.cache)
             .finish()
     }
 }
@@ -98,6 +102,7 @@ impl Default for RenderOptions {
             anti_alias: true,
             fonts: FontFallbacks::default(),
             image_decoder: None,
+            cache: None,
         }
     }
 }
@@ -155,6 +160,29 @@ impl RenderOptions {
     pub fn with_image_decoder(mut self, decoder: std::sync::Arc<dyn ImageDecoder>) -> Self {
         self.image_decoder = Some(decoder);
         self
+    }
+
+    /// Share parsed pages, fonts and decoded images between renders of one
+    /// document (see [`RenderCache`]). Without a cache, each render starts
+    /// from scratch.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use harumi::{RenderCache, RenderOptions};
+    ///
+    /// let cache = Arc::new(RenderCache::new());
+    /// let thumbnails = RenderOptions::new().with_fit(200, 200).with_cache(cache.clone());
+    /// let full = RenderOptions::new().with_scale(2.0).with_cache(cache);
+    /// # let _ = (thumbnails, full);
+    /// ```
+    pub fn with_cache(mut self, cache: std::sync::Arc<RenderCache>) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
+    /// The configured cache, if any.
+    pub fn cache(&self) -> Option<&std::sync::Arc<RenderCache>> {
+        self.cache.as_ref()
     }
 
     /// The configured fallback fonts.
@@ -579,11 +607,32 @@ impl Document {
 
         let res = Res::new(&self.inner);
         let resources = page_resources(&res, page_id);
-        let mut r = Renderer::new(res, pixmap, base, opts.anti_alias, &opts.fonts);
+        let local;
+        let cache = match opts.cache.as_deref() {
+            Some(c) => c,
+            None => {
+                local = RenderCache::with_limit(usize::MAX);
+                &local
+            }
+        };
+        let mut r = Renderer::new(res, pixmap, base, opts.anti_alias, &opts.fonts, cache);
         r.image_decoder = opts.image_decoder.as_deref();
-        let data = crate::extract::page_content_streams(&self.inner, page_id).join(&b"\n"[..]);
-        r.run(
-            &data,
+        let (ops, error) = match cache.ops(page_id) {
+            Some(hit) => hit,
+            None => {
+                let data =
+                    crate::extract::page_content_streams(&self.inner, page_id).join(&b"\n"[..]);
+                let (ops, error) = interp::parse_content(&data);
+                let ops = std::sync::Arc::new(ops);
+                cache.insert_ops(page_id, ops.clone(), error, data.len());
+                (ops, error)
+            }
+        };
+        if error {
+            r.warn(None, interp::SYNTAX_ERROR);
+        }
+        r.run_ops(
+            &ops,
             Frame {
                 resources: Resources { dict: resources },
                 base,

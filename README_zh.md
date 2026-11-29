@@ -75,7 +75,7 @@ harumi-mcp
 
 - 完整 Unicode 换行、RTL、竖排和浏览器级 CSS 尚未完成或仅有限支持。
 - 不支持 OpenType CFF 子集化，请使用 TrueType 字体。
-- PDF 页面渲染需要单独的 renderer。
+- 可通过 `render` feature 将页面光栅化（纯 Rust，支持 WASM）。需要与 Pdfium/Poppler 完全一致的输出时请使用它们。
 - 复杂分栏、旋转、竖排或图像文字应在保存后检查。
 
 ## 文档与开发

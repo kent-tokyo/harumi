@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use lopdf::content::{Content, Operation};
-use lopdf::{Dictionary, Object, ObjectId};
+use lopdf::{Dictionary, Object, ObjectId, Stream};
 use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, MaskType, Paint, Path,
     PathBuilder, Pattern, Pixmap, PixmapPaint, Shader, SpreadMode, Stroke, StrokeDash, Transform,
@@ -15,7 +15,7 @@ use super::color::ColorSpace;
 use super::font::LoadedFont;
 use super::obj::{Res, Resources, num, num_array, op_num};
 use super::shading;
-use super::{FontFallbacks, ImageDecoder, RenderWarning};
+use super::{FontFallbacks, ImageDecoder, RenderCache, RenderWarning};
 
 /// Maximum nesting of Form XObjects, patterns and soft masks.
 const MAX_DEPTH: u32 = 24;
@@ -139,13 +139,29 @@ pub(crate) struct Renderer<'a> {
     pub(crate) fonts: &'a FontFallbacks,
     pub(crate) type3_depth: u32,
     pub(crate) image_decoder: Option<&'a dyn ImageDecoder>,
-    pub(crate) image_cache: HashMap<ObjectId, Arc<Pixmap>>,
+    pub(crate) cache: &'a RenderCache,
+    /// Reduction a built-in JPEG decode may apply to the current image.
+    pub(crate) jpeg_shrink: u32,
     /// Set by image decoding when a grey placeholder should be drawn.
     pub(crate) placeholder: bool,
 }
 
 fn to_ts(m: &[f32]) -> Transform {
     Transform::from_row(m[0], m[1], m[2], m[3], m[4], m[5])
+}
+
+pub(crate) const SYNTAX_ERROR: &str = "content stream syntax error; rest of stream skipped";
+
+/// Parse a content stream; the flag is set when parsing stopped at an error.
+pub(crate) fn parse_content(data: &[u8]) -> (Vec<Operation>, bool) {
+    let mut ops = Vec::new();
+    for item in Content::decode_iter(data) {
+        match item {
+            Ok(op) => ops.push(op),
+            Err(_) => return (ops, true),
+        }
+    }
+    (ops, false)
 }
 
 pub(crate) fn matrix_of(res: &Res, dict: &Dictionary) -> Transform {
@@ -204,6 +220,7 @@ impl<'a> Renderer<'a> {
         ctm: Transform,
         anti_alias: bool,
         fonts: &'a FontFallbacks,
+        cache: &'a RenderCache,
     ) -> Self {
         let ocg_off = optional_content_off(&res);
         Self {
@@ -227,7 +244,8 @@ impl<'a> Renderer<'a> {
             fonts,
             type3_depth: 0,
             image_decoder: None,
-            image_cache: HashMap::new(),
+            cache,
+            jpeg_shrink: 1,
             placeholder: false,
         }
     }
@@ -360,19 +378,34 @@ impl<'a> Renderer<'a> {
 
     /// Execute `data` as a content stream.
     pub(crate) fn run(&mut self, data: &[u8], frame: Frame<'a>) {
-        let ops: Vec<Operation> = {
-            let mut ops = Vec::new();
-            for item in Content::decode_iter(data) {
-                match item {
-                    Ok(op) => ops.push(op),
-                    Err(_) => {
-                        self.warn(None, "content stream syntax error; rest of stream skipped");
-                        break;
-                    }
+        let (ops, error) = parse_content(data);
+        if error {
+            self.warn(None, SYNTAX_ERROR);
+        }
+        self.run_ops(&ops, frame);
+    }
+
+    /// Execute a content stream object, reusing its parsed operations from
+    /// the cache when it is an indirect object.
+    pub(crate) fn run_stream(&mut self, id: Option<ObjectId>, stream: &Stream, frame: Frame<'a>) {
+        let hit = id.and_then(|i| self.cache.ops(i));
+        let (ops, error) = match hit {
+            Some(hit) => hit,
+            None => {
+                let Some(data) = self.res.stream_data(stream) else {
+                    return;
+                };
+                let (ops, error) = parse_content(&data);
+                let ops = Arc::new(ops);
+                if let Some(i) = id {
+                    self.cache.insert_ops(i, ops.clone(), error, data.len());
                 }
+                (ops, error)
             }
-            ops
         };
+        if error {
+            self.warn(None, SYNTAX_ERROR);
+        }
         self.run_ops(&ops, frame);
     }
 
@@ -1129,10 +1162,6 @@ impl<'a> Renderer<'a> {
             return;
         }
         let dict = &stream.dict;
-        let data = match res.stream_data(stream) {
-            Some(d) => d,
-            None => return,
-        };
         let resources = match dict.get(b"Resources").ok().and_then(|o| res.dict(o)) {
             Some(d) => Resources { dict: Some(d) },
             None => frame.resources,
@@ -1175,7 +1204,7 @@ impl<'a> Renderer<'a> {
             self.gs.blend = BlendMode::SourceOver;
             if let Some(layer) = Pixmap::new(self.target.width(), self.target.height()) {
                 let saved = std::mem::replace(&mut self.target, layer);
-                self.run(&data, inner);
+                self.run_stream(id, stream, inner);
                 let layer = std::mem::replace(&mut self.target, saved);
                 let paint = PixmapPaint {
                     opacity: alpha,
@@ -1192,7 +1221,7 @@ impl<'a> Renderer<'a> {
                 );
             }
         } else {
-            self.run(&data, inner);
+            self.run_stream(id, stream, inner);
         }
         self.depth -= 1;
         if id.is_some() {

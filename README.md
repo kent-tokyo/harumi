@@ -73,6 +73,7 @@ or manipulate pages. `save_to_bytes()` is available for in-memory workflows.
 | New paginated documents | `flow` and `html` features |
 | Bulk handoff | JSON/Markdown extraction and page-level warnings |
 | Digital signatures | `digital-signature` feature |
+| Page rasterization | `render` feature: `Document::render_page` |
 
 See [FEATURES.md](docs/FEATURES.md) for the complete API list and
 [EXAMPLES.md](docs/EXAMPLES.md) for focused code samples.
@@ -104,7 +105,8 @@ harumi-mcp
 - Full Unicode line breaking, RTL, vertical writing, and browser-level CSS are
   incomplete or best-effort.
 - OpenType CFF subsetting is not supported; prefer a TrueType font.
-- harumi does not rasterize or display PDF pages by itself.
+- The optional `render` feature rasterizes pages (Pure Rust, WASM-ready) for
+  previews and readers; use Pdfium or Poppler when you need their exact output.
 - Always inspect complex edited output with a renderer.
 
 Current releases: **harumi v1.24.0**, **harumi-ai v0.11.0**.

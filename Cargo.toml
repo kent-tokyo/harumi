@@ -65,9 +65,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 axum = { version = "0.8", features = ["multipart"] }
 rcgen = "0.12"
 tokio = { version = "1", features = ["full"] }
+
+[[bench]]
+name = "render"
+harness = false
+required-features = ["render"]
 
 [package.metadata.docs.rs]
 features = ["draw", "image", "ocr", "flow", "html", "digital-signature", "json", "svg", "render"]
