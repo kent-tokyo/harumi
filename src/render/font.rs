@@ -293,6 +293,20 @@ pub(crate) struct LoadedFont {
     pub(crate) synthetic_bold: bool,
 }
 
+impl LoadedFont {
+    /// Rough memory held by this font for cache accounting. Fallback
+    /// programs are shared with [`FontFallbacks`] and not counted.
+    pub(crate) fn program_len(&self) -> usize {
+        let program = match &self.program {
+            _ if self.substituted => 0,
+            Some(Program::Sfnt { data, .. }) | Some(Program::Cff { data }) => data.len(),
+            Some(Program::Type1(_)) => 64 << 10,
+            None => 0,
+        };
+        program + 4096
+    }
+}
+
 /// `(bold, italic)` requested by a font's name and descriptor flags.
 fn style_of(name: &str, flags: i64) -> (bool, bool) {
     let lower = name.to_ascii_lowercase();

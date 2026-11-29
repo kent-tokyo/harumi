@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   JPEG 2000 and JBIG2 go through a pluggable `ImageDecoder`
   (`RenderOptions::with_image_decoder`) and are drawn as grey placeholders
   with a warning when none is set (#145).
+- `render`: `RenderCache` (`RenderOptions::with_cache`) shares parsed
+  content streams, fonts and decoded images between renders, scales, tiles
+  and threads; large JPEGs are decoded at a reduced size when drawn small.
+  Criterion benchmarks (`cargo bench --features render --bench render`)
+  run against the base branch in CI, and CI checks that `render` adds at
+  most 1 MiB gzipped to a WASM build (#146).
 
 ## [1.24.0] — 2026-11-29
 

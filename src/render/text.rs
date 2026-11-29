@@ -196,7 +196,16 @@ impl<'a> Renderer<'a> {
             return Some(hit.clone());
         }
         let dict = self.res.dict(obj)?;
-        let font = Arc::new(LoadedFont::load(&self.res, dict, self.fonts));
+        let font = match id.and_then(|i| self.cache.font(i)) {
+            Some(f) => f,
+            None => {
+                let f = Arc::new(LoadedFont::load(&self.res, dict, self.fonts));
+                if let Some(i) = id {
+                    self.cache.insert_font(i, f.clone(), f.program_len());
+                }
+                f
+            }
+        };
         if font.missing && !font.is_type3() {
             let name = dict
                 .get(b"BaseFont")

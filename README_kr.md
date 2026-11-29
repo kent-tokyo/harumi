@@ -77,7 +77,7 @@ harumi-mcp
 
 - 완전한 Unicode 줄바꿈, RTL, 세로쓰기, 브라우저 수준 CSS는 미완성 또는 제한적입니다.
 - OpenType CFF 서브셋은 지원하지 않습니다. TrueType 글꼴을 사용하세요.
-- PDF 페이지 렌더링은 별도 renderer가 필요합니다.
+- `render` feature로 페이지를 래스터화할 수 있습니다(Pure Rust, WASM 지원). Pdfium/Poppler와 같은 출력이 필요하면 그쪽을 사용하세요.
 - 복잡한 다단, 회전, 세로쓰기, 이미지 기반 문서는 저장 후 확인하세요.
 
 ## 문서와 개발

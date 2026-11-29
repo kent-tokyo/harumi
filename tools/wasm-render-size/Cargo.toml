@@ -1,0 +1,27 @@
+# Measures how much the `render` feature adds to a WASM binary.
+# Built twice by scripts/check-wasm-render-size.sh: without and with
+# `--features render`.
+[workspace]
+
+[package]
+name = "harumi-wasm-render-size"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+harumi = { path = "../.." }
+
+[features]
+render = ["harumi/render"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

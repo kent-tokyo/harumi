@@ -85,6 +85,17 @@ jobs:
       - name: Build (wasm32, render feature)
         if: ${{ !cancelled() }}
         run: cargo build --target wasm32-unknown-unknown --features render
+      - name: Install wasm-opt (binaryen)
+        if: ${{ !cancelled() }}
+        env:
+          BINARYEN_VERSION: version_123
+        run: |
+          curl -sSfL "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
+      - name: WASM size budget for the render feature (gzipped increase <= 1 MiB)
+        if: ${{ !cancelled() }}
+        run: bash scripts/check-wasm-render-size.sh
       - name: Test (Node.js runner, no browser needed)
         if: ${{ !cancelled() }}
         run: wasm-pack test --node -- --test wasm_smoke
@@ -118,6 +129,9 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@v7
+        with:
+          # HEAD^1 (the base branch tip) for the render benchmark comparison.
+          fetch-depth: 2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install Poppler utilities
@@ -137,6 +151,9 @@ jobs:
       - name: Page rendering vs Poppler (render feature)
         if: ${{ !cancelled() }}
         run: bash scripts/check-render-fixture.sh
+      - name: Render benchmarks vs base branch (only when the renderer changed)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: bash scripts/check-render-bench.sh HEAD^1
       - name: Pdfium runner compile contract
         if: ${{ !cancelled() }}
         run: PDFIUM_COMPILE_ONLY=1 bash scripts/check-pdfium-render-fixture.sh

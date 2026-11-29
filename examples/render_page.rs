@@ -54,16 +54,24 @@ fn main() {
     let doc = Document::from_file(&args[1]).expect("open PDF");
     let page: u32 = args[2].parse().expect("page number");
     let dpi: f32 = args[3].parse().expect("dpi");
+    let opts = RenderOptions::new()
+        .with_scale(dpi / 72.0)
+        .with_fallback_fonts(FontFallbacks::from_system());
     let started = std::time::Instant::now();
-    let out = doc
-        .render_page(
-            page,
-            &RenderOptions::new()
-                .with_scale(dpi / 72.0)
-                .with_fallback_fonts(FontFallbacks::from_system()),
-        )
-        .expect("render");
+    let out = doc.render_page(page, &opts).expect("render");
     let elapsed = started.elapsed();
+    if std::env::var_os("HARUMI_RENDER_REPEAT").is_some() {
+        // Time a second render with a warm cache (fonts, images, parsing).
+        let cache = std::sync::Arc::new(harumi::RenderCache::new());
+        let cached = opts.clone().with_cache(cache);
+        doc.render_page(page, &cached).expect("render");
+        let t = std::time::Instant::now();
+        doc.render_page(page, &cached).expect("render");
+        eprintln!(
+            "cached render: {:.1} ms",
+            t.elapsed().as_secs_f64() * 1000.0
+        );
+    }
     let mut rgb = Vec::with_capacity(out.data.len() / 4 * 3);
     for px in out.data.as_chunks::<4>().0 {
         rgb.extend_from_slice(&px[..3]);

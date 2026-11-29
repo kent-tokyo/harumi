@@ -479,3 +479,56 @@ fn jpx_uses_the_pluggable_decoder_or_a_placeholder() {
     assert_eq!(px(&out, 50, 50), [0, 255, 0, 255]);
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
 }
+
+#[test]
+fn render_types_are_send_and_sync() {
+    fn check<T: Send + Sync>() {}
+    check::<Document>();
+    check::<RenderOptions>();
+    check::<harumi::RenderCache>();
+    check::<harumi::RenderedPage>();
+}
+
+#[test]
+fn shared_cache_gives_identical_output_across_threads() {
+    use std::sync::Arc;
+    let form = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+        },
+        b"0 1 0 rg 0 0 10 10 re f".to_vec(),
+    );
+    let bytes = pdf_with(
+        "q 2 0 0 2 0 0 cm /F Do Q 1 0 0 rg 50 50 20 20 re f",
+        |doc| {
+            let id = doc.add_object(form);
+            dictionary! { "XObject" => dictionary! { "F" => id } }
+        },
+        Dictionary::new(),
+    );
+    let doc = Arc::new(Document::from_bytes(&bytes).unwrap());
+    let plain = doc
+        .render_page(1, &RenderOptions::new().with_scale(2.0))
+        .unwrap();
+    let cache = Arc::new(harumi::RenderCache::new());
+    // Warm the cache at another scale, then render in parallel.
+    doc.render_page(1, &RenderOptions::new().with_cache(cache.clone()))
+        .unwrap();
+    assert!(cache.memory_bytes() > 0);
+    let handles: Vec<_> = (0..4)
+        .map(|_| {
+            let (doc, cache) = (doc.clone(), cache.clone());
+            std::thread::spawn(move || {
+                doc.render_page(1, &RenderOptions::new().with_scale(2.0).with_cache(cache))
+                    .unwrap()
+            })
+        })
+        .collect();
+    for h in handles {
+        let out = h.join().unwrap();
+        assert_eq!(out.data, plain.data);
+    }
+    cache.clear();
+    assert_eq!(cache.memory_bytes(), 0);
+}

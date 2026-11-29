@@ -143,9 +143,18 @@ fn is_image_filter(name: &[u8]) -> bool {
     )
 }
 
-fn decode_jpeg(data_in: &[u8]) -> Option<DecodedImage> {
+/// Decode a JPEG, letting the decoder reduce it by `shrink` (1, 2, 4 or 8)
+/// in the DCT domain when the image is drawn that much smaller.
+fn decode_jpeg(data_in: &[u8], shrink: u32) -> Option<DecodedImage> {
     let mut dec = jpeg_decoder::Decoder::new(data_in);
     dec.set_max_decoding_buffer_size(MAX_STREAM_BYTES);
+    if shrink > 1 {
+        dec.read_info().ok()?;
+        let info = dec.info()?;
+        let w = (info.width as u32).div_ceil(shrink) as u16;
+        let h = (info.height as u32).div_ceil(shrink) as u16;
+        dec.scale(w, h).ok()?;
+    }
     let pixels = dec.decode().ok()?;
     let info = dec.info()?;
     let (components, mut data) = match info.pixel_format {
@@ -303,7 +312,7 @@ impl<'a> Renderer<'a> {
                     .and_then(|d| d.decode(&request))
                     .or_else(|| {
                         (filter == ImageFilter::Dct)
-                            .then(|| decode_jpeg(&data))
+                            .then(|| decode_jpeg(&data, self.jpeg_shrink))
                             .flatten()
                     });
                 let Some(img) = decoded else {
@@ -396,11 +405,14 @@ impl<'a> Renderer<'a> {
             dict.get(b"Interpolate").ok().and_then(|o| res.resolve(o)),
             Some(Object::Boolean(true))
         );
-        let cached = id.and_then(|i| self.image_cache.get(&i).cloned());
+        let shrink = self.jpeg_shrink_for(dict);
+        let key = id.map(|i| (i, shrink));
+        let cached = key.and_then(|k| self.cache.image(k));
         let pixmap = match cached {
             Some(p) => p,
             None => {
                 self.placeholder = false;
+                self.jpeg_shrink = shrink;
                 let built = if image_mask {
                     self.decode_samples(dict, content, op).map(|mut s| {
                         s.ncomp = 1;
@@ -408,8 +420,9 @@ impl<'a> Renderer<'a> {
                     })
                 } else {
                     self.decode_samples(dict, content, op)
-                        .and_then(|s| self.color_pixmap(&s, dict, frame.resources, op))
+                        .and_then(|s| self.color_pixmap(s, dict, frame.resources, op))
                 };
+                self.jpeg_shrink = 1;
                 let built = match built.flatten() {
                     Some(p) => Arc::new(p),
                     None => {
@@ -419,8 +432,8 @@ impl<'a> Renderer<'a> {
                         return;
                     }
                 };
-                if let Some(i) = id {
-                    self.image_cache.insert(i, built.clone());
+                if let Some(k) = key {
+                    self.cache.insert_image(k, built.clone());
                 }
                 built
             }
@@ -430,6 +443,30 @@ impl<'a> Renderer<'a> {
         } else {
             self.draw_pixmap_unit(&pixmap, interpolate, self.gs.fill_alpha);
         }
+    }
+
+    /// How much a built-in JPEG decode may shrink this image: the largest
+    /// of 8, 4 or 2 that keeps at least one image pixel per device pixel.
+    fn jpeg_shrink_for(&self, dict: &Dictionary) -> u32 {
+        let res = self.res;
+        let is_dct = filters_of(&res, dict)
+            .last()
+            .is_some_and(|(n, _)| n.as_slice() == b"DCTDecode");
+        if !is_dct {
+            return 1;
+        }
+        let size = |key: &[u8]| dict.get(key).ok().and_then(|o| res.int(o)).unwrap_or(0) as f32;
+        let (w, h) = (size(b"Width"), size(b"Height"));
+        let ctm = self.gs.ctm;
+        let dev_w = (ctm.sx * ctm.sx + ctm.ky * ctm.ky).sqrt();
+        let dev_h = (ctm.kx * ctm.kx + ctm.sy * ctm.sy).sqrt();
+        if !(dev_w.is_finite() && dev_h.is_finite()) {
+            return 1;
+        }
+        [8, 4, 2]
+            .into_iter()
+            .find(|&k| w / k as f32 >= dev_w && h / k as f32 >= dev_h)
+            .unwrap_or(1)
     }
 
     /// Grey box over the image's unit square (undecodable codecs).
@@ -457,7 +494,7 @@ impl<'a> Renderer<'a> {
     /// Convert colour samples (with /Decode, /SMask, /Mask) to RGBA.
     fn color_pixmap(
         &mut self,
-        s: &Samples,
+        mut s: Samples,
         dict: &Dictionary,
         resources: Resources<'a>,
         op: &str,
@@ -481,14 +518,7 @@ impl<'a> Renderer<'a> {
         } else {
             cs.n_comps().max(1)
         };
-        let s = Samples {
-            ncomp,
-            width: s.width,
-            height: s.height,
-            bpc: s.bpc,
-            data: s.data.clone(),
-            codec_space: None,
-        };
+        s.ncomp = ncomp;
         let max = s.max();
         let indexed = matches!(cs, ColorSpace::Indexed { .. });
         let decode: Vec<[f32; 2]> = dict
@@ -525,36 +555,57 @@ impl<'a> Renderer<'a> {
                 .collect()
         });
         let identity_decode = decode.iter().all(|d| d[0] == 0.0 && d[1] == 1.0);
-        let mut comps = vec![0f32; ncomp];
-        for y in 0..h {
-            for x in 0..w {
-                let o = (y * w + x) * 4;
-                let rgb = if let Some(lut) = &lut {
-                    lut[s.get(x, y, 0) as usize]
-                } else if s.bpc == 8 && identity_decode && matches!(cs, ColorSpace::Rgb) {
-                    [
-                        s.get(x, y, 0) as u8,
-                        s.get(x, y, 1) as u8,
-                        s.get(x, y, 2) as u8,
-                    ]
-                } else {
-                    for (c, slot) in comps.iter_mut().enumerate() {
-                        let d = decode[c];
-                        *slot = d[0] + s.get(x, y, c) as f32 * (d[1] - d[0]) / max;
-                    }
-                    let c = cs.to_rgb(&comps).unwrap_or([0.0, 0.0, 0.0]);
-                    [to_u8(c[0]), to_u8(c[1]), to_u8(c[2])]
-                };
-                rgba[o..o + 3].copy_from_slice(&rgb);
-                rgba[o + 3] = 255;
-                if let Some(key) = &color_key {
-                    let masked = (0..ncomp).all(|c| {
-                        let v = s.get(x, y, c);
-                        key.get(2 * c).is_some_and(|&lo| v >= lo)
-                            && key.get(2 * c + 1).is_some_and(|&hi| v <= hi)
-                    });
-                    if masked {
-                        rgba[o..o + 4].copy_from_slice(&[0, 0, 0, 0]);
+        let stride = s.stride();
+        let fast = s.bpc == 8 && color_key.is_none() && s.data.len() >= stride * h;
+        let plain_rgb = identity_decode && ncomp == 3 && matches!(cs, ColorSpace::Rgb);
+        if fast && let Some(lut) = &lut {
+            // 8-bit single component: one table lookup per pixel.
+            for (y, out) in rgba.chunks_exact_mut(w * 4).enumerate() {
+                let row = &s.data[y * stride..][..w];
+                for (px, &v) in out.as_chunks_mut::<4>().0.iter_mut().zip(row) {
+                    let c = lut[v as usize];
+                    *px = [c[0], c[1], c[2], 255];
+                }
+            }
+        } else if fast && plain_rgb {
+            for (y, out) in rgba.chunks_exact_mut(w * 4).enumerate() {
+                let row = s.data[y * stride..][..w * 3].as_chunks::<3>().0;
+                for (px, c) in out.as_chunks_mut::<4>().0.iter_mut().zip(row) {
+                    *px = [c[0], c[1], c[2], 255];
+                }
+            }
+        } else {
+            let mut comps = vec![0f32; ncomp];
+            for y in 0..h {
+                for x in 0..w {
+                    let o = (y * w + x) * 4;
+                    let rgb = if let Some(lut) = &lut {
+                        lut[s.get(x, y, 0) as usize]
+                    } else if s.bpc == 8 && plain_rgb {
+                        [
+                            s.get(x, y, 0) as u8,
+                            s.get(x, y, 1) as u8,
+                            s.get(x, y, 2) as u8,
+                        ]
+                    } else {
+                        for (c, slot) in comps.iter_mut().enumerate() {
+                            let d = decode[c];
+                            *slot = d[0] + s.get(x, y, c) as f32 * (d[1] - d[0]) / max;
+                        }
+                        let c = cs.to_rgb(&comps).unwrap_or([0.0, 0.0, 0.0]);
+                        [to_u8(c[0]), to_u8(c[1]), to_u8(c[2])]
+                    };
+                    rgba[o..o + 3].copy_from_slice(&rgb);
+                    rgba[o + 3] = 255;
+                    if let Some(key) = &color_key {
+                        let masked = (0..ncomp).all(|c| {
+                            let v = s.get(x, y, c);
+                            key.get(2 * c).is_some_and(|&lo| v >= lo)
+                                && key.get(2 * c + 1).is_some_and(|&hi| v <= hi)
+                        });
+                        if masked {
+                            rgba[o..o + 4].copy_from_slice(&[0, 0, 0, 0]);
+                        }
                     }
                 }
             }

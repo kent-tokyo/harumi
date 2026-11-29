@@ -9,6 +9,7 @@
 |---|---|
 | CJK font subsetting is complex | One `embed_font()` call — only used glyphs are included, GIDs correctly remapped; GSUB/GPOS/variable-font tables stripped for macOS Preview and PSPDFKit compatibility |
 | Need to preserve existing page content | Overlay mode appends new content; replacement modes rewrite only targeted content streams |
+| Need page previews or thumbnails | `doc.render_page(n, &RenderOptions::new().with_fit(w, h))` returns RGBA8 (`render` feature); tiles via `with_region`, shared `RenderCache` across renders and threads |
 | Need to run in WASM / Lambda / cross-compile | Pure Rust — zero C/C++ dependencies |
 | Need OCR text at specific coordinates | `add_invisible_text` / batch `add_invisible_text_runs` |
 | Need to stamp a watermark on PDFs | `add_text(color)` overlays visible text in any RGB color |

@@ -89,7 +89,7 @@ harumi-mcp
 
 - 完全なUnicode改行、RTL、縦書き、ブラウザ相当のCSSは未完了または限定対応です。
 - OpenType CFFのサブセット化には対応していません。TrueTypeを使用してください。
-- PDFページの表示・ラスター化は別のrendererが必要です。
+- `render` feature でページをラスター化できます（Pure Rust・WASM 対応）。Pdfium や Poppler と同一の出力が必要な場合はそれらを使ってください。
 - 複雑な段組み、回転、縦書き、画像上の文字は保存後に目視確認してください。
 
 ## ドキュメントと開発
