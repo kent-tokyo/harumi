@@ -46,7 +46,12 @@ impl FitParams {
     /// Returns `(horizontal_scale, font_scale)` that make text of natural
     /// width `natural` fit into `avail`.
     pub(crate) fn solve(&self, natural: f32, avail: f32) -> (f32, f32) {
-        if !(natural > 0.0) || !(avail > 0.0) || natural <= avail * 1.0005 {
+        if natural.is_nan()
+            || avail.is_nan()
+            || natural <= 0.0
+            || avail <= 0.0
+            || natural <= avail * 1.0005
+        {
             return (1.0, 1.0);
         }
         let s = avail / natural;
