@@ -88,9 +88,9 @@ mod svg;
 mod render;
 #[cfg(feature = "render")]
 pub use render::{
-    DecodedImage, FallbackFamily, FontFallbacks, ImageDecoder, ImageFilter, ImageRequest,
-    MAX_RENDER_PIXELS, MAX_RENDER_SIDE, RenderCache, RenderOptions, RenderRegion, RenderWarning,
-    RenderedPage,
+    AnnotationMode, DecodedImage, FallbackFamily, FontFallbacks, ImageDecoder, ImageFilter,
+    ImageRequest, MAX_RENDER_PIXELS, MAX_RENDER_SIDE, RenderCache, RenderOptions, RenderRegion,
+    RenderWarning, RenderedPage,
 };
 
 #[cfg(feature = "image")]
@@ -126,8 +126,8 @@ pub use extract::{
     ExtractionWarning, GroupingStrategy, LabelValuePair, LayoutIssue, LayoutIssueKind,
     LayoutIssueSeverity, LayoutRegion, LayoutRegionKind, LayoutRegionOptions, LayoutRegionRole,
     PageFitSummary, PageLayoutQuality, PlacedBox, RegionFitPlan, RegionTextFitOptions,
-    SimplePlacement, TableCell, TextFragment, TextGroup, VectorRule, WarningKind, WidthPolicy,
-    classify_collisions, collision_severity, detect_collisions, detect_text_columns,
+    SimplePlacement, TableCell, TextChar, TextFragment, TextGroup, VectorRule, WarningKind,
+    WidthPolicy, classify_collisions, collision_severity, detect_collisions, detect_text_columns,
     detect_text_vs_rule_collisions, extract_label_value_pairs, extract_layout_regions,
     extract_table_cells, extract_vector_rules, group_text_fragments, merge_short_cjk_tails,
     sort_by_reading_order, text_fragment_bounds,
