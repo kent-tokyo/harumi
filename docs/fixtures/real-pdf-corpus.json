@@ -1,0 +1,81 @@
+{
+  "name": "real-pdf-roundtrip-corpus",
+  "version": 1,
+  "source": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/",
+  "license_note": "Files are downloaded at run time from the pdf.js test suite and are not redistributed by harumi. Check each file's own terms before reuse.",
+  "files": [
+    {
+      "name": "ArabicCIDTrueType.pdf",
+      "sha256": "1cad1de912ba29f89a6d8b08bc5b0f84382874ffedab2c8f9e05ef608c265bb1"
+    },
+    {
+      "name": "ShowText-ShadingPattern.pdf",
+      "sha256": "13ac785e8445fbf01d5a8200e0e899daa204cdbe723b02f38f8af61ac48707bb"
+    },
+    {
+      "name": "TAMReview.pdf",
+      "sha256": "a6db6d2f5e4f97e1e28a5919a875a40b89e38d0229b33cc023ca4d353f3ab3ec",
+      "note": "English multi-page paper, Type1 and custom-encoded fonts"
+    },
+    {
+      "name": "issue13343.pdf",
+      "sha256": "68f1ca76cc2864dc24402c9b95bec41d5e496a56bb349816242be7f01d6b12da"
+    },
+    {
+      "name": "issue1985.pdf",
+      "sha256": "0f991f71856c5e88775f48cf194bf4cd3800c27875352473461e16e01750f3d6"
+    },
+    {
+      "name": "issue5704.pdf",
+      "sha256": "cb5ec13b7bfb3b86791f873314718c80fd06c0e101dc8be77c50322a3439394c"
+    },
+    {
+      "name": "issue6286.pdf",
+      "sha256": "3499439d8b1b51fcc62c908f8cbd4b08beaf18248b81bf2d73d552ae42fef9aa",
+      "note": "Japanese, KozMinPro/HeiseiKakuGo with UniJIS-UCS2-H and ToUnicode"
+    },
+    {
+      "name": "issue7180.pdf",
+      "sha256": "82018287cdea98618e736d10f5e3df71e4a19d356f2f7228099d93dbecc87b8b"
+    },
+    {
+      "name": "issue9534_reduced.pdf",
+      "sha256": "cbe7bd0638099bdc5ccbb6ced084843ddf76fd635b36338d17b72101b372fb00"
+    },
+    {
+      "name": "noembed-eucjp.pdf",
+      "sha256": "cadd5b9a27e2de9a11a0cf29b20724cb0f63643387be5e690de35ca35922e45c",
+      "note": "Japanese, non-embedded MS-Gothic, EUC-H, no ToUnicode"
+    },
+    {
+      "name": "noembed-identity-2.pdf",
+      "sha256": "457ee3ddbb36b2c42ac3f7bad8d595694d606a31cf0e925cff53c22969eb731f",
+      "note": "Japanese, non-embedded MS-PGothic, Identity-H, no ToUnicode"
+    },
+    {
+      "name": "noembed-identity.pdf",
+      "sha256": "b9bdcc78758415331a3f94c0d05a45fd605c462f907da38ec1e79be1fe37517b",
+      "note": "Japanese, non-embedded Ryumin-Light, Identity-H, no ToUnicode"
+    },
+    {
+      "name": "noembed-jis7.pdf",
+      "sha256": "812493361351a703b3a1c34830115df762024229aac8e41d9a16b8a075761691",
+      "note": "Japanese, non-embedded Ryumin-Light, H (JIS), no ToUnicode"
+    },
+    {
+      "name": "noembed-sjis.pdf",
+      "sha256": "13fd4811beaf0390d313847e23839db237d1fb65efc839f6d9f534ea52311c95",
+      "note": "Japanese, non-embedded MS-Gothic, 90ms-RKSJ-H, no ToUnicode"
+    },
+    {
+      "name": "tracemonkey.pdf",
+      "sha256": "3662ff519e485810520552bf301d8c3b2b917fd2f83303f4965d7abed367e113",
+      "note": "English multi-page paper, Type1 fonts"
+    },
+    {
+      "name": "vertical.pdf",
+      "sha256": "514511143db12309893fb69cdf98c76f2361c20da394f79fdff2c119ed7a4393",
+      "note": "Japanese vertical writing, Identity-V"
+    }
+  ]
+}

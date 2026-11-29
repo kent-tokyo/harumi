@@ -46,6 +46,7 @@ differences are diagnostic; they are not pixel-parity evidence across renderers.
 | Poppler rendering | [`scripts/check-poppler-render-fixture.sh`](../scripts/check-poppler-render-fixture.sh) |
 | Pdfium probe | [`scripts/check-pdfium-render-fixture.sh`](../scripts/check-pdfium-render-fixture.sh), [`docs/fixtures/pdfium-render.json`](fixtures/pdfium-render.json) |
 | Render comparison | [`scripts/compare-render-artifacts.py`](../scripts/compare-render-artifacts.py), [`docs/fixtures/render-compatibility.json`](fixtures/render-compatibility.json) |
+| Real-PDF round trip | [`scripts/check-real-pdf-roundtrip.sh`](../scripts/check-real-pdf-roundtrip.sh), [`docs/fixtures/real-pdf-corpus.json`](fixtures/real-pdf-corpus.json), [`docs/fixtures/real-pdf-roundtrip.json`](fixtures/real-pdf-roundtrip.json) |
 | Flow benchmark | [`scripts/check-flow-benchmark.sh`](../scripts/check-flow-benchmark.sh), [`docs/fixtures/flow-benchmark.json`](fixtures/flow-benchmark.json) |
 
 When updating a result, record the input, version, host, build profile, repetitions,
@@ -61,6 +62,42 @@ source; prose summaries should not introduce stronger claims.
 - Page-scoped extraction, JSON/Markdown handoff, and structure audits
 - WASM dependency checks and post-save Poppler smoke tests
 - Optional Pure Rust page rendering (text, images, paths, shadings) compared against Poppler on synthetic fixtures
+
+## Real-PDF round trip
+
+`scripts/check-real-pdf-roundtrip.sh` downloads a SHA-256-pinned public corpus
+(16 files from the pdf.js test suite, 7 of them Japanese) or uses `CORPUS_DIR`,
+then for up to 3 pages per file: extracts text runs, replaces up to 3 targets with
+two strategies (existing font, embedded Noto Sans JP), saves, reloads, re-extracts
+and renders before and after. It records match and extraction rates, missing
+characters, untouched text that moved or disappeared, font/XObject/annotation
+counts, render warnings, render time, and the share of changed pixels outside the
+replaced lines.
+
+First run (v1.25.0 + Flow fix, 23 pages):
+
+| Metric | Existing font | Embedded font |
+|---|---:|---:|
+| Targets matched | 23/24 | 23/24 |
+| New text re-extracted | 19/23 | 23/23 |
+| Untouched fragments moved > 0.05 pt | 0/3,506 | 9/3,506 (max 5.24 pt) |
+| Untouched fragments lost | 0 | 0 |
+| Pages losing fonts/XObjects/annotations | 0 | 0 |
+
+Render: 23 pages, 0 failures, 12 pages warned only about non-embedded fonts drawn
+with a fallback. Extraction: 7 pages returned no text, and only 1 Japanese page
+returned CJK text.
+
+Findings to fix:
+
+1. Japanese CID fonts without `/ToUnicode` (non-embedded MS-Gothic/Ryumin with
+   `90ms-RKSJ-H`, `EUC-H`, `H`, `Identity-H/V`) extract no Japanese text.
+2. Existing-font replacement can report a match but leave the stream unchanged
+   (4 targets in `TAMReview.pdf`).
+3. Embedded-font replacement across glyphs that extract as nothing (a custom-encoded
+   space) shifts the rest of the line by their advance (5.24 pt).
+
+This is a small diagnostic corpus, not a general accuracy claim.
 
 ## Open boundaries
 

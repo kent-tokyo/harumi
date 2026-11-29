@@ -355,6 +355,7 @@ impl Document {
 
     /// Enables the ordered page-id cache so repeated `page`/`page_count`/
     /// `insert_blank_page` calls avoid re-walking the page tree.
+    #[cfg_attr(not(feature = "flow"), allow(dead_code))]
     pub(crate) fn enable_page_id_cache(&mut self) {
         self.page_id_cache = Some(self.inner.get_pages().into_values().collect());
     }

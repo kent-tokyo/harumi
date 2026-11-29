@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tools/flow-benchmark-check` wrote `requested_pages` and `actual_pages` swapped.
 
+### Added
+
+- `scripts/check-real-pdf-roundtrip.sh` and `tools/real-pdf-roundtrip`: a
+  reproducible extract → replace → re-extract → render evaluation on a pinned
+  public corpus (`docs/fixtures/real-pdf-corpus.json`), with the first report in
+  `docs/fixtures/real-pdf-roundtrip.json`.
+
 ### Documentation
 
 - `docs/PDF_ECOSYSTEM.md` and the README now describe the built-in `render`
