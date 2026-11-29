@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- New `render` feature (off by default): `Document::render_page` rasterises a
+  page to straight RGBA8 with tiny-skia, in pure Rust and on WASM.
+  `RenderOptions` sets the scale or a fit box, the background, a region (tile)
+  and anti-aliasing; `Document::render_size` gives the raster size for tiling.
+  This release covers the graphics state, paths, clipping, Device/ICC/Lab/
+  Indexed/Separation/DeviceN colour, axial and radial shadings, tiling
+  patterns, Form XObjects, transparency groups, soft masks, optional content,
+  the CropBox, `/Rotate` and `/UserUnit`. Unsupported operators are reported in
+  `RenderedPage::warnings` without stopping the page (#143).
+- Text rendering for `render`: embedded TrueType/OpenType (glyf and CFF), bare
+  CFF (Type1C, CIDFontType0C), Type1 and Type3 fonts; simple-font encodings
+  and `/Differences`; Type0 fonts with Identity-H/V, embedded and predefined
+  CMaps, `CIDToGIDMap`, `/W`, and vertical writing with `/W2` / `/DW2`; all
+  text render modes (invisible OCR text is skipped, clip modes clip).
+  Non-embedded fonts are drawn with `FontFallbacks` (Serif, SansSerif,
+  Monospace, Mincho, Gothic), passed in by the caller or found with
+  `FontFallbacks::from_system()` on native targets, with synthetic bold and
+  oblique (#144).
+- `render`: image XObjects and inline images — all bit depths, Indexed and
+  other colour spaces, `/Decode`, colour-key and stencil masks, soft masks,
+  `/Interpolate`, CCITT fax and built-in baseline/progressive JPEG.
+  JPEG 2000 and JBIG2 go through a pluggable `ImageDecoder`
+  (`RenderOptions::with_image_decoder`) and are drawn as grey placeholders
+  with a warning when none is set (#145).
+
 ## [1.24.0] — 2026-11-29
 
 ### Added

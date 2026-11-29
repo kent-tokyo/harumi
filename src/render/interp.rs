@@ -1,0 +1,1249 @@
+//! Content stream interpreter: graphics state, paths, clipping, colour,
+//! patterns, shadings, Form XObjects and transparency groups.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use lopdf::content::{Content, Operation};
+use lopdf::{Dictionary, Object, ObjectId};
+use tiny_skia::{
+    BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, MaskType, Paint, Path,
+    PathBuilder, Pattern, Pixmap, PixmapPaint, Shader, SpreadMode, Stroke, StrokeDash, Transform,
+};
+
+use super::color::ColorSpace;
+use super::font::LoadedFont;
+use super::obj::{Res, Resources, num, num_array, op_num};
+use super::shading;
+use super::{FontFallbacks, ImageDecoder, RenderWarning};
+
+/// Maximum nesting of Form XObjects, patterns and soft masks.
+const MAX_DEPTH: u32 = 24;
+/// Cap on the side of an offscreen tiling-pattern cell, in pixels.
+const MAX_TILE_SIDE: f32 = 2048.0;
+/// Cap on operations executed for one page, to bound hostile input.
+const MAX_OPS: usize = 20_000_000;
+
+/// Where fill or stroke paint comes from.
+#[derive(Clone)]
+pub(crate) enum PaintSrc {
+    /// sRGB colour, or `None` for "paint nothing" (`/None` separation).
+    Solid(Option<[f32; 3]>),
+    /// A shader in device space (shading or tiling pattern).
+    Shader(Arc<DeviceShader>),
+}
+
+pub(crate) struct DeviceShader {
+    pub(crate) kind: ShaderKind,
+    /// Pattern space → device space.
+    pub(crate) transform: Transform,
+}
+
+pub(crate) enum ShaderKind {
+    Gradient(Shader<'static>),
+    /// One tiling-pattern cell, repeated; its pixel space maps to pattern
+    /// space through `DeviceShader::transform`.
+    Tile(Pixmap),
+}
+
+#[derive(Clone)]
+pub(crate) struct GState {
+    pub(crate) ctm: Transform,
+    pub(crate) clip: Option<Arc<Mask>>,
+    pub(crate) soft_mask: Option<Arc<Mask>>,
+    pub(crate) fill: PaintSrc,
+    pub(crate) stroke: PaintSrc,
+    pub(crate) fill_cs: Arc<ColorSpace>,
+    pub(crate) stroke_cs: Arc<ColorSpace>,
+    pub(crate) line_width: f32,
+    pub(crate) line_cap: LineCap,
+    pub(crate) line_join: LineJoin,
+    pub(crate) miter_limit: f32,
+    pub(crate) dash: Option<(Vec<f32>, f32)>,
+    pub(crate) fill_alpha: f32,
+    pub(crate) stroke_alpha: f32,
+    pub(crate) blend: BlendMode,
+    pub(crate) text: super::text::TextState,
+}
+
+impl GState {
+    fn new(ctm: Transform) -> Self {
+        Self {
+            ctm,
+            clip: None,
+            soft_mask: None,
+            fill: PaintSrc::Solid(Some([0.0, 0.0, 0.0])),
+            stroke: PaintSrc::Solid(Some([0.0, 0.0, 0.0])),
+            fill_cs: Arc::new(ColorSpace::Gray),
+            stroke_cs: Arc::new(ColorSpace::Gray),
+            line_width: 1.0,
+            line_cap: LineCap::Butt,
+            line_join: LineJoin::Miter,
+            miter_limit: 10.0,
+            dash: None,
+            fill_alpha: 1.0,
+            stroke_alpha: 1.0,
+            blend: BlendMode::SourceOver,
+            text: super::text::TextState::default(),
+        }
+    }
+}
+
+/// Collected, de-duplicated warnings.
+#[derive(Default)]
+pub(crate) struct Warnings {
+    seen: HashSet<(Option<String>, String)>,
+    pub(crate) list: Vec<RenderWarning>,
+}
+
+impl Warnings {
+    pub(crate) fn push(&mut self, operator: Option<&str>, message: impl Into<String>) {
+        let message = message.into();
+        let key = (operator.map(str::to_owned), message.clone());
+        if self.list.len() < 256 && self.seen.insert(key) {
+            self.list.push(RenderWarning {
+                operator: operator.map(str::to_owned),
+                message,
+            });
+        }
+    }
+}
+
+/// State of one content stream being executed (page, form, pattern, glyph).
+#[derive(Clone, Copy)]
+pub(crate) struct Frame<'a> {
+    pub(crate) resources: Resources<'a>,
+    /// The CTM at the start of this content stream (pattern space parent).
+    pub(crate) base: Transform,
+}
+
+pub(crate) struct Renderer<'a> {
+    pub(crate) res: Res<'a>,
+    pub(crate) target: Pixmap,
+    pub(crate) anti_alias: bool,
+    pub(crate) warnings: Warnings,
+    pub(crate) gs: GState,
+    pub(crate) stack: Vec<GState>,
+    pub(crate) depth: u32,
+    pub(crate) active_forms: Vec<ObjectId>,
+    pub(crate) ops: usize,
+    path: PathBuilder,
+    pending_clip: Option<FillRule>,
+    /// Marked-content stack: `true` for sections hidden by optional content.
+    marked: Vec<bool>,
+    hidden: usize,
+    ocg_off: HashSet<ObjectId>,
+    pub(crate) text: super::text::TextObject,
+    pub(crate) font_cache: HashMap<ObjectId, (Arc<LoadedFont>, usize)>,
+    pub(crate) font_dicts: Vec<&'a Dictionary>,
+    pub(crate) fonts: &'a FontFallbacks,
+    pub(crate) type3_depth: u32,
+    pub(crate) image_decoder: Option<&'a dyn ImageDecoder>,
+    pub(crate) image_cache: HashMap<ObjectId, Arc<Pixmap>>,
+    /// Set by image decoding when a grey placeholder should be drawn.
+    pub(crate) placeholder: bool,
+}
+
+fn to_ts(m: &[f32]) -> Transform {
+    Transform::from_row(m[0], m[1], m[2], m[3], m[4], m[5])
+}
+
+pub(crate) fn matrix_of(res: &Res, dict: &Dictionary) -> Transform {
+    dict.get(b"Matrix")
+        .ok()
+        .and_then(|o| num_array(res, o))
+        .filter(|v| v.len() == 6)
+        .map(|v| to_ts(&v))
+        .unwrap_or_default()
+}
+
+fn rect_path(x0: f32, y0: f32, x1: f32, y1: f32) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    pb.move_to(x0, y0);
+    pb.line_to(x1, y0);
+    pb.line_to(x1, y1);
+    pb.line_to(x0, y1);
+    pb.close();
+    pb.finish()
+}
+
+fn blend_mode(name: &[u8]) -> BlendMode {
+    match name {
+        b"Multiply" => BlendMode::Multiply,
+        b"Screen" => BlendMode::Screen,
+        b"Overlay" => BlendMode::Overlay,
+        b"Darken" => BlendMode::Darken,
+        b"Lighten" => BlendMode::Lighten,
+        b"ColorDodge" => BlendMode::ColorDodge,
+        b"ColorBurn" => BlendMode::ColorBurn,
+        b"HardLight" => BlendMode::HardLight,
+        b"SoftLight" => BlendMode::SoftLight,
+        b"Difference" => BlendMode::Difference,
+        b"Exclusion" => BlendMode::Exclusion,
+        b"Hue" => BlendMode::Hue,
+        b"Saturation" => BlendMode::Saturation,
+        b"Color" => BlendMode::Color,
+        b"Luminosity" => BlendMode::Luminosity,
+        _ => BlendMode::SourceOver,
+    }
+}
+
+/// Multiply two masks (both the size of the target).
+fn combine_masks(a: &Mask, b: &Mask) -> Mask {
+    let mut out = a.clone();
+    for (x, y) in out.data_mut().iter_mut().zip(b.data()) {
+        *x = ((*x as u16 * *y as u16 + 127) / 255) as u8;
+    }
+    out
+}
+
+impl<'a> Renderer<'a> {
+    pub(crate) fn new(
+        res: Res<'a>,
+        target: Pixmap,
+        ctm: Transform,
+        anti_alias: bool,
+        fonts: &'a FontFallbacks,
+    ) -> Self {
+        let ocg_off = optional_content_off(&res);
+        Self {
+            res,
+            target,
+            anti_alias,
+            warnings: Warnings::default(),
+            gs: GState::new(ctm),
+            stack: Vec::new(),
+            depth: 0,
+            active_forms: Vec::new(),
+            ops: 0,
+            path: PathBuilder::new(),
+            pending_clip: None,
+            marked: Vec::new(),
+            hidden: 0,
+            ocg_off,
+            text: Default::default(),
+            font_cache: HashMap::new(),
+            font_dicts: Vec::new(),
+            fonts,
+            type3_depth: 0,
+            image_decoder: None,
+            image_cache: HashMap::new(),
+            placeholder: false,
+        }
+    }
+
+    pub(crate) fn warn(&mut self, op: Option<&str>, msg: impl Into<String>) {
+        self.warnings.push(op, msg);
+    }
+
+    /// The mask painting operations must honour (clip × soft mask).
+    pub(crate) fn mask(&self) -> Option<Arc<Mask>> {
+        match (&self.gs.clip, &self.gs.soft_mask) {
+            (None, None) => None,
+            (Some(c), None) => Some(c.clone()),
+            (None, Some(s)) => Some(s.clone()),
+            (Some(c), Some(s)) => Some(Arc::new(combine_masks(c, s))),
+        }
+    }
+
+    pub(crate) fn is_hidden(&self) -> bool {
+        self.hidden > 0
+    }
+
+    /// Build a tiny-skia paint for `src`, expressed relative to `ctm`
+    /// (the transform the geometry will be drawn with).
+    pub(crate) fn paint_for<'s>(
+        &self,
+        src: &'s PaintSrc,
+        alpha: f32,
+        ctm: Transform,
+    ) -> Option<Paint<'s>> {
+        let shader = match src {
+            PaintSrc::Solid(None) => return None,
+            PaintSrc::Solid(Some([r, g, b])) => {
+                Shader::SolidColor(Color::from_rgba(*r, *g, *b, alpha.clamp(0.0, 1.0))?)
+            }
+            PaintSrc::Shader(ds) => {
+                let mut shader = match &ds.kind {
+                    ShaderKind::Gradient(s) => s.clone(),
+                    ShaderKind::Tile(p) => Pattern::new(
+                        p.as_ref(),
+                        SpreadMode::Repeat,
+                        FilterQuality::Bilinear,
+                        1.0,
+                        Transform::identity(),
+                    ),
+                };
+                let rel = ctm.invert()?.pre_concat(ds.transform);
+                shader.transform(rel);
+                if alpha < 1.0 {
+                    shader.apply_opacity(alpha.clamp(0.0, 1.0));
+                }
+                shader
+            }
+        };
+        Some(Paint {
+            shader,
+            blend_mode: self.gs.blend,
+            anti_alias: self.anti_alias,
+            ..Paint::default()
+        })
+    }
+
+    pub(crate) fn fill_path_with(&mut self, path: &Path, rule: FillRule, ctm: Transform) {
+        if self.is_hidden() {
+            return;
+        }
+        let src = self.gs.fill.clone();
+        let Some(paint) = self.paint_for(&src, self.gs.fill_alpha, ctm) else {
+            return;
+        };
+        let mask = self.mask();
+        self.target
+            .fill_path(path, &paint, rule, ctm, mask.as_deref());
+    }
+
+    pub(crate) fn stroke_path_with(&mut self, path: &Path, ctm: Transform) {
+        if self.is_hidden() {
+            return;
+        }
+        let src = self.gs.stroke.clone();
+        let Some(paint) = self.paint_for(&src, self.gs.stroke_alpha, ctm) else {
+            return;
+        };
+        let mut stroke = Stroke {
+            width: self.gs.line_width.max(0.0),
+            miter_limit: self.gs.miter_limit.max(1.0),
+            line_cap: self.gs.line_cap,
+            line_join: self.gs.line_join,
+            dash: None,
+        };
+        if let Some((arr, phase)) = &self.gs.dash {
+            let mut arr = arr.clone();
+            if arr.len() % 2 == 1 {
+                arr.extend_from_within(..);
+            }
+            stroke.dash = StrokeDash::new(arr, *phase);
+        }
+        // PDF requires the thinnest visible line for width 0; tiny-skia's
+        // hairline mode does exactly that.
+        let mask = self.mask();
+        self.target
+            .stroke_path(path, &paint, &stroke, ctm, mask.as_deref());
+    }
+
+    /// Intersect the clip with `path` drawn under `ctm`.
+    pub(crate) fn clip_path(&mut self, path: &Path, rule: FillRule, ctm: Transform) {
+        let mask = match &self.gs.clip {
+            Some(existing) => {
+                let mut m = (**existing).clone();
+                m.intersect_path(path, rule, self.anti_alias, ctm);
+                m
+            }
+            None => {
+                let Some(mut m) = Mask::new(self.target.width(), self.target.height()) else {
+                    return;
+                };
+                m.fill_path(path, rule, self.anti_alias, ctm);
+                m
+            }
+        };
+        self.gs.clip = Some(Arc::new(mask));
+    }
+
+    /// Clip to an empty region (nothing will paint).
+    pub(crate) fn clip_empty(&mut self) {
+        if let Some(m) = Mask::new(self.target.width(), self.target.height()) {
+            self.gs.clip = Some(Arc::new(m));
+        }
+    }
+
+    /// Execute `data` as a content stream.
+    pub(crate) fn run(&mut self, data: &[u8], frame: Frame<'a>) {
+        let ops: Vec<Operation> = {
+            let mut ops = Vec::new();
+            for item in Content::decode_iter(data) {
+                match item {
+                    Ok(op) => ops.push(op),
+                    Err(_) => {
+                        self.warn(None, "content stream syntax error; rest of stream skipped");
+                        break;
+                    }
+                }
+            }
+            ops
+        };
+        self.run_ops(&ops, frame);
+    }
+
+    pub(crate) fn run_ops(&mut self, ops: &[Operation], frame: Frame<'a>) {
+        let stack_base = self.stack.len();
+        let marked_base = self.marked.len();
+        for op in ops {
+            self.ops += 1;
+            if self.ops > MAX_OPS {
+                self.warn(None, "operation limit reached; page truncated");
+                break;
+            }
+            self.exec(op, frame);
+        }
+        // Unbalanced q inside a stream must not leak into the caller.
+        while self.stack.len() > stack_base {
+            if let Some(gs) = self.stack.pop() {
+                self.gs = gs;
+            }
+        }
+        while self.marked.len() > marked_base {
+            if self.marked.pop() == Some(true) {
+                self.hidden -= 1;
+            }
+        }
+        self.path = PathBuilder::new();
+        self.pending_clip = None;
+    }
+
+    fn nums<const N: usize>(&mut self, op: &Operation) -> Option<[f32; N]> {
+        let operands = &op.operands;
+        if operands.len() < N {
+            self.warn(Some(&op.operator), "missing operands");
+            return None;
+        }
+        let start = operands.len() - N;
+        let mut out = [0.0f32; N];
+        for (i, o) in operands[start..].iter().enumerate() {
+            match op_num(o) {
+                Some(v) if v.is_finite() => out[i] = v,
+                _ => {
+                    self.warn(Some(&op.operator), "non-numeric operand");
+                    return None;
+                }
+            }
+        }
+        Some(out)
+    }
+
+    fn all_nums(op: &Operation) -> Vec<f32> {
+        op.operands.iter().filter_map(op_num).collect()
+    }
+
+    fn finish_path(&mut self, fill: Option<FillRule>, stroke: bool, close: bool) {
+        if close {
+            self.path.close();
+        }
+        let pb = std::mem::take(&mut self.path);
+        let clip = self.pending_clip.take();
+        let Some(path) = pb.finish() else {
+            if clip.is_some() {
+                // Clipping to an empty path leaves nothing visible.
+                self.clip_empty();
+            }
+            return;
+        };
+        let ctm = self.gs.ctm;
+        if let Some(rule) = fill {
+            self.fill_path_with(&path, rule, ctm);
+        }
+        if stroke {
+            self.stroke_path_with(&path, ctm);
+        }
+        if let Some(rule) = clip {
+            self.clip_path(&path, rule, ctm);
+        }
+    }
+
+    fn set_color(&mut self, op: &Operation, stroke: bool, frame: Frame<'a>) {
+        let cs = if stroke {
+            self.gs.stroke_cs.clone()
+        } else {
+            self.gs.fill_cs.clone()
+        };
+        let src = if let ColorSpace::Pattern { base } = cs.as_ref() {
+            let Some(name) = op.operands.last().and_then(|o| o.as_name().ok()) else {
+                self.warn(Some(&op.operator), "pattern colour without a pattern name");
+                return;
+            };
+            let comps = Self::all_nums(op);
+            let tint = base
+                .as_ref()
+                .and_then(|b| b.to_rgb(&comps))
+                .unwrap_or([0.0, 0.0, 0.0]);
+            match frame.resources.lookup(&self.res, b"Pattern", name) {
+                Some(obj) => self.pattern_paint(obj, frame, tint),
+                None => {
+                    self.warn(Some(&op.operator), "unknown pattern resource");
+                    PaintSrc::Solid(Some([0.5, 0.5, 0.5]))
+                }
+            }
+        } else {
+            let comps = Self::all_nums(op);
+            PaintSrc::Solid(cs.to_rgb(&comps))
+        };
+        if stroke {
+            self.gs.stroke = src;
+        } else {
+            self.gs.fill = src;
+        }
+    }
+
+    fn set_colorspace(&mut self, op: &Operation, stroke: bool, frame: Frame<'a>) {
+        let Some(obj) = op.operands.first() else {
+            return;
+        };
+        let cs = match ColorSpace::parse(&self.res, &frame.resources, obj) {
+            Some(cs) => cs,
+            None => {
+                self.warn(
+                    Some(&op.operator),
+                    "unsupported colour space; using DeviceGray",
+                );
+                ColorSpace::Gray
+            }
+        };
+        let initial = cs.initial();
+        let paint = if matches!(cs, ColorSpace::Pattern { .. }) {
+            PaintSrc::Solid(Some([0.0, 0.0, 0.0]))
+        } else {
+            PaintSrc::Solid(cs.to_rgb(&initial))
+        };
+        if stroke {
+            self.gs.stroke_cs = Arc::new(cs);
+            self.gs.stroke = paint;
+        } else {
+            self.gs.fill_cs = Arc::new(cs);
+            self.gs.fill = paint;
+        }
+    }
+
+    fn set_device(&mut self, op: &Operation, stroke: bool, cs: ColorSpace) {
+        let comps = Self::all_nums(op);
+        let rgb = cs.to_rgb(&comps);
+        if stroke {
+            self.gs.stroke_cs = Arc::new(cs);
+            self.gs.stroke = PaintSrc::Solid(rgb);
+        } else {
+            self.gs.fill_cs = Arc::new(cs);
+            self.gs.fill = PaintSrc::Solid(rgb);
+        }
+    }
+
+    fn exec(&mut self, op: &Operation, frame: Frame<'a>) {
+        let o = op.operator.as_str();
+        match o {
+            // --- graphics state ---
+            "q" => {
+                if self.stack.len() < 256 {
+                    self.stack.push(self.gs.clone());
+                } else {
+                    self.warn(Some(o), "graphics state stack too deep");
+                }
+            }
+            "Q" => {
+                if let Some(gs) = self.stack.pop() {
+                    self.gs = gs;
+                }
+            }
+            "cm" => {
+                if let Some(m) = self.nums::<6>(op) {
+                    self.gs.ctm = self.gs.ctm.pre_concat(to_ts(&m));
+                }
+            }
+            "w" => {
+                if let Some([w]) = self.nums::<1>(op) {
+                    self.gs.line_width = w;
+                }
+            }
+            "J" => {
+                if let Some([c]) = self.nums::<1>(op) {
+                    self.gs.line_cap = match c as i32 {
+                        1 => LineCap::Round,
+                        2 => LineCap::Square,
+                        _ => LineCap::Butt,
+                    };
+                }
+            }
+            "j" => {
+                if let Some([j]) = self.nums::<1>(op) {
+                    self.gs.line_join = match j as i32 {
+                        1 => LineJoin::Round,
+                        2 => LineJoin::Bevel,
+                        _ => LineJoin::Miter,
+                    };
+                }
+            }
+            "M" => {
+                if let Some([m]) = self.nums::<1>(op) {
+                    self.gs.miter_limit = m;
+                }
+            }
+            "d" => {
+                let arr = op
+                    .operands
+                    .first()
+                    .and_then(|o| o.as_array().ok())
+                    .map(|a| a.iter().filter_map(op_num).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                let phase = op.operands.get(1).and_then(op_num).unwrap_or(0.0);
+                self.gs.dash = if arr.is_empty() || arr.iter().all(|v| *v <= 0.0) {
+                    None
+                } else {
+                    Some((arr.iter().map(|v| v.max(0.0)).collect(), phase))
+                };
+            }
+            "ri" | "i" => {}
+            "gs" => {
+                if let Some(name) = op.operands.first().and_then(|o| o.as_name().ok()) {
+                    match frame.resources.lookup(&self.res, b"ExtGState", name) {
+                        Some(obj) => self.ext_gstate(obj, frame),
+                        None => self.warn(Some(o), "unknown ExtGState resource"),
+                    }
+                }
+            }
+            // --- path construction ---
+            "m" => {
+                if let Some([x, y]) = self.nums::<2>(op) {
+                    self.path.move_to(x, y);
+                }
+            }
+            "l" => {
+                if let Some([x, y]) = self.nums::<2>(op) {
+                    self.path.line_to(x, y);
+                }
+            }
+            "c" => {
+                if let Some([x1, y1, x2, y2, x3, y3]) = self.nums::<6>(op) {
+                    self.path.cubic_to(x1, y1, x2, y2, x3, y3);
+                }
+            }
+            "v" => {
+                if let Some([x2, y2, x3, y3]) = self.nums::<4>(op) {
+                    let p = self.path.last_point().unwrap_or_default();
+                    self.path.cubic_to(p.x, p.y, x2, y2, x3, y3);
+                }
+            }
+            "y" => {
+                if let Some([x1, y1, x3, y3]) = self.nums::<4>(op) {
+                    self.path.cubic_to(x1, y1, x3, y3, x3, y3);
+                }
+            }
+            "h" => self.path.close(),
+            "re" => {
+                if let Some([x, y, w, h]) = self.nums::<4>(op) {
+                    self.path.move_to(x, y);
+                    self.path.line_to(x + w, y);
+                    self.path.line_to(x + w, y + h);
+                    self.path.line_to(x, y + h);
+                    self.path.close();
+                }
+            }
+            // --- path painting ---
+            "S" => self.finish_path(None, true, false),
+            "s" => self.finish_path(None, true, true),
+            "f" | "F" => self.finish_path(Some(FillRule::Winding), false, false),
+            "f*" => self.finish_path(Some(FillRule::EvenOdd), false, false),
+            "B" => self.finish_path(Some(FillRule::Winding), true, false),
+            "B*" => self.finish_path(Some(FillRule::EvenOdd), true, false),
+            "b" => self.finish_path(Some(FillRule::Winding), true, true),
+            "b*" => self.finish_path(Some(FillRule::EvenOdd), true, true),
+            "n" => self.finish_path(None, false, false),
+            "W" => self.pending_clip = Some(FillRule::Winding),
+            "W*" => self.pending_clip = Some(FillRule::EvenOdd),
+            // --- colour ---
+            "g" => self.set_device(op, false, ColorSpace::Gray),
+            "G" => self.set_device(op, true, ColorSpace::Gray),
+            "rg" => self.set_device(op, false, ColorSpace::Rgb),
+            "RG" => self.set_device(op, true, ColorSpace::Rgb),
+            "k" => self.set_device(op, false, ColorSpace::Cmyk),
+            "K" => self.set_device(op, true, ColorSpace::Cmyk),
+            "cs" => self.set_colorspace(op, false, frame),
+            "CS" => self.set_colorspace(op, true, frame),
+            "sc" | "scn" => self.set_color(op, false, frame),
+            "SC" | "SCN" => self.set_color(op, true, frame),
+            // --- shading, XObjects, inline images ---
+            "sh" => {
+                if let Some(name) = op.operands.first().and_then(|o| o.as_name().ok()) {
+                    match frame.resources.lookup(&self.res, b"Shading", name) {
+                        Some(obj) => self.paint_shading(obj, frame),
+                        None => self.warn(Some(o), "unknown shading resource"),
+                    }
+                }
+            }
+            "Do" => {
+                if let Some(name) = op.operands.first().and_then(|o| o.as_name().ok()) {
+                    match frame.resources.lookup(&self.res, b"XObject", name) {
+                        Some(obj) => self.do_xobject(obj, frame),
+                        None => self.warn(Some(o), "unknown XObject resource"),
+                    }
+                }
+            }
+            "BI" => {
+                if let Some(Object::Stream(s)) = op.operands.first() {
+                    self.draw_inline_image(s, frame);
+                }
+            }
+            // --- text ---
+            "BT" | "ET" | "Tc" | "Tw" | "Tz" | "TL" | "Tf" | "Tr" | "Ts" | "Td" | "TD" | "Tm"
+            | "T*" | "Tj" | "TJ" | "'" | "\"" => self.text_op(op, frame),
+            "d0" | "d1" => self.glyph_metrics_op(op),
+            // --- marked content and compatibility ---
+            "BMC" => self.marked.push(false),
+            "BDC" => {
+                let hidden = self.marked_content_hidden(op, frame);
+                if hidden {
+                    self.hidden += 1;
+                }
+                self.marked.push(hidden);
+            }
+            "EMC" => {
+                if self.marked.pop() == Some(true) {
+                    self.hidden -= 1;
+                }
+            }
+            "MP" | "DP" | "BX" | "EX" => {}
+            other => self.warn(Some(other), "unsupported operator ignored"),
+        }
+    }
+
+    fn marked_content_hidden(&self, op: &Operation, frame: Frame<'a>) -> bool {
+        if self.ocg_off.is_empty() {
+            return false;
+        }
+        let is_oc = op.operands.first().and_then(|o| o.as_name().ok()) == Some(b"OC");
+        if !is_oc {
+            return false;
+        }
+        let Some(props) = op.operands.get(1) else {
+            return false;
+        };
+        let target = match props {
+            Object::Name(n) => frame.resources.lookup(&self.res, b"Properties", n),
+            other => Some(other),
+        };
+        target.is_some_and(|t| self.oc_hidden(t))
+    }
+
+    /// Whether an optional-content group or membership dictionary is off.
+    pub(crate) fn oc_hidden(&self, obj: &Object) -> bool {
+        if self.ocg_off.is_empty() {
+            return false;
+        }
+        if let Object::Reference(id) = obj
+            && self.ocg_off.contains(id)
+        {
+            return true;
+        }
+        let Some(dict) = self.res.dict(obj) else {
+            return false;
+        };
+        if self.res.name(dict.get(b"Type").unwrap_or(&Object::Null)) != Some(b"OCMD") {
+            return false;
+        }
+        let ids: Vec<ObjectId> = match dict.get(b"OCGs").ok() {
+            Some(Object::Reference(id)) => vec![*id],
+            Some(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
+            _ => return false,
+        };
+        if ids.is_empty() {
+            return false;
+        }
+        let policy = dict
+            .get(b"P")
+            .ok()
+            .and_then(|o| self.res.name(o))
+            .unwrap_or(b"AnyOn");
+        let on = |id: &ObjectId| !self.ocg_off.contains(id);
+        let visible = match policy {
+            b"AllOn" => ids.iter().all(on),
+            b"AnyOff" => ids.iter().any(|i| !on(i)),
+            b"AllOff" => ids.iter().all(|i| !on(i)),
+            _ => ids.iter().any(on),
+        };
+        !visible
+    }
+
+    fn ext_gstate(&mut self, obj: &'a Object, frame: Frame<'a>) {
+        let Some(dict) = self.res.dict(obj) else {
+            return;
+        };
+        let res = self.res;
+        for (key, value) in dict.iter() {
+            match key.as_slice() {
+                b"LW" => {
+                    if let Some(v) = num(&res, value) {
+                        self.gs.line_width = v;
+                    }
+                }
+                b"LC" => {
+                    if let Some(v) = res.int(value) {
+                        self.gs.line_cap = match v {
+                            1 => LineCap::Round,
+                            2 => LineCap::Square,
+                            _ => LineCap::Butt,
+                        };
+                    }
+                }
+                b"LJ" => {
+                    if let Some(v) = res.int(value) {
+                        self.gs.line_join = match v {
+                            1 => LineJoin::Round,
+                            2 => LineJoin::Bevel,
+                            _ => LineJoin::Miter,
+                        };
+                    }
+                }
+                b"ML" => {
+                    if let Some(v) = num(&res, value) {
+                        self.gs.miter_limit = v;
+                    }
+                }
+                b"D" => {
+                    if let Some(arr) = res.resolve(value).and_then(|o| o.as_array().ok())
+                        && let Some(d) = arr.first().and_then(|o| num_array(&res, o))
+                    {
+                        let phase = arr.get(1).and_then(|o| num(&res, o)).unwrap_or(0.0);
+                        self.gs.dash = if d.is_empty() || d.iter().all(|v| *v <= 0.0) {
+                            None
+                        } else {
+                            Some((d, phase))
+                        };
+                    }
+                }
+                b"CA" => {
+                    if let Some(v) = num(&res, value) {
+                        self.gs.stroke_alpha = v.clamp(0.0, 1.0);
+                    }
+                }
+                b"ca" => {
+                    if let Some(v) = num(&res, value) {
+                        self.gs.fill_alpha = v.clamp(0.0, 1.0);
+                    }
+                }
+                b"BM" => {
+                    let name = match res.resolve(value) {
+                        Some(Object::Name(n)) => Some(n.as_slice()),
+                        Some(Object::Array(a)) => a.first().and_then(|o| res.name(o)),
+                        _ => None,
+                    };
+                    if let Some(n) = name {
+                        self.gs.blend = blend_mode(n);
+                    }
+                }
+                b"SMask" => self.set_soft_mask(value, frame),
+                b"Font" => self.ext_gstate_font(value),
+                _ => {}
+            }
+        }
+    }
+
+    fn set_soft_mask(&mut self, value: &'a Object, frame: Frame<'a>) {
+        let res = self.res;
+        let Some(resolved) = res.resolve(value) else {
+            return;
+        };
+        if let Object::Name(n) = resolved {
+            if n.as_slice() == b"None" {
+                self.gs.soft_mask = None;
+            }
+            return;
+        }
+        let Some(dict) = res.dict(resolved) else {
+            return;
+        };
+        let luminosity = dict.get(b"S").ok().and_then(|o| res.name(o)) != Some(b"Alpha");
+        let Some(group_obj) = dict.get(b"G").ok() else {
+            return;
+        };
+        let backdrop = dict
+            .get(b"BC")
+            .ok()
+            .and_then(|o| num_array(&res, o))
+            .unwrap_or_default();
+        if self.depth >= MAX_DEPTH {
+            self.warn(Some("gs"), "soft mask nesting too deep");
+            return;
+        }
+        let Some(mut layer) = Pixmap::new(self.target.width(), self.target.height()) else {
+            return;
+        };
+        if luminosity {
+            // The backdrop colour (default black) fills the area outside the
+            // group; it is given in the group's colour space.
+            let group_cs = res
+                .stream(group_obj)
+                .and_then(|s| s.dict.get(b"Group").ok())
+                .and_then(|g| res.dict(g))
+                .and_then(|g| g.get(b"CS").ok())
+                .and_then(|cs| ColorSpace::parse(&res, &frame.resources, cs))
+                .unwrap_or_else(|| ColorSpace::device_for(backdrop.len()));
+            let [r, g, b] = if backdrop.is_empty() {
+                [0.0, 0.0, 0.0]
+            } else {
+                group_cs.to_rgb(&backdrop).unwrap_or([0.0, 0.0, 0.0])
+            };
+            if let Some(c) = Color::from_rgba(r, g, b, 1.0) {
+                layer.fill(c);
+            }
+        }
+        let saved_target = std::mem::replace(&mut self.target, layer);
+        let saved_gs = self.gs.clone();
+        let saved_stack = std::mem::take(&mut self.stack);
+        // The mask group is drawn with a fresh graphics state, except the CTM.
+        let mut fresh = GState::new(self.gs.ctm);
+        fresh.text = self.gs.text.clone();
+        self.gs = fresh;
+        let saved_text = std::mem::take(&mut self.text);
+        self.depth += 1;
+        self.draw_form(group_obj, frame, true);
+        self.depth -= 1;
+        self.text = saved_text;
+        self.gs = saved_gs;
+        self.stack = saved_stack;
+        let layer = std::mem::replace(&mut self.target, saved_target);
+        let kind = if luminosity {
+            MaskType::Luminance
+        } else {
+            MaskType::Alpha
+        };
+        let mask = Mask::from_pixmap(layer.as_ref(), kind);
+        self.gs.soft_mask = Some(Arc::new(mask));
+    }
+
+    fn pattern_paint(&mut self, obj: &'a Object, frame: Frame<'a>, tint: [f32; 3]) -> PaintSrc {
+        let res = self.res;
+        let Some(dict) = res.dict(obj) else {
+            return PaintSrc::Solid(Some([0.5, 0.5, 0.5]));
+        };
+        let kind = dict.get(b"PatternType").ok().and_then(|o| res.int(o));
+        let transform = frame.base.pre_concat(matrix_of(&res, dict));
+        match kind {
+            Some(2) => {
+                let Some(sh_obj) = dict.get(b"Shading").ok() else {
+                    return PaintSrc::Solid(Some([0.5, 0.5, 0.5]));
+                };
+                match shading::parse(&res, &frame.resources, sh_obj, 1.0) {
+                    Some(parsed) => {
+                        if parsed.approximate {
+                            self.warn(
+                                Some("scn"),
+                                "mesh/function shading approximated by a solid colour",
+                            );
+                        }
+                        PaintSrc::Shader(Arc::new(DeviceShader {
+                            kind: ShaderKind::Gradient(parsed.shader),
+                            transform,
+                        }))
+                    }
+                    None => {
+                        self.warn(Some("scn"), "unsupported shading pattern");
+                        PaintSrc::Solid(Some([0.5, 0.5, 0.5]))
+                    }
+                }
+            }
+            Some(1) => self.tiling_pattern(obj, transform, frame, tint),
+            _ => {
+                self.warn(Some("scn"), "unknown pattern type");
+                PaintSrc::Solid(Some([0.5, 0.5, 0.5]))
+            }
+        }
+    }
+
+    fn tiling_pattern(
+        &mut self,
+        obj: &'a Object,
+        transform: Transform,
+        frame: Frame<'a>,
+        tint: [f32; 3],
+    ) -> PaintSrc {
+        let res = self.res;
+        let fallback = PaintSrc::Solid(Some([0.5, 0.5, 0.5]));
+        let Some(stream) = res.stream(obj) else {
+            return fallback;
+        };
+        let dict = &stream.dict;
+        let bbox = dict
+            .get(b"BBox")
+            .ok()
+            .and_then(|o| num_array(&res, o))
+            .filter(|v| v.len() == 4);
+        let xstep = dict.get(b"XStep").ok().and_then(|o| num(&res, o));
+        let ystep = dict.get(b"YStep").ok().and_then(|o| num(&res, o));
+        let (Some(bbox), Some(xstep), Some(ystep)) = (bbox, xstep, ystep) else {
+            self.warn(Some("scn"), "malformed tiling pattern");
+            return fallback;
+        };
+        if xstep == 0.0 || ystep == 0.0 || self.depth >= MAX_DEPTH {
+            return fallback;
+        }
+        let uncolored = dict.get(b"PaintType").ok().and_then(|o| res.int(o)) == Some(2);
+        // Pixels per pattern unit, from the device transform.
+        let det = (transform.sx * transform.sy - transform.kx * transform.ky).abs();
+        let mut scale = det.sqrt().max(1e-3);
+        let (xs, ys) = (xstep.abs(), ystep.abs());
+        let longest = xs.max(ys) * scale;
+        if longest > MAX_TILE_SIDE {
+            scale *= MAX_TILE_SIDE / longest;
+        }
+        let w = (xs * scale).ceil().max(1.0) as u32;
+        let h = (ys * scale).ceil().max(1.0) as u32;
+        let Some(tile) = Pixmap::new(w, h) else {
+            return fallback;
+        };
+        let x0 = bbox[0].min(bbox[2]);
+        let y0 = bbox[1].min(bbox[3]);
+        // Cell content is drawn with pattern space scaled into tile pixels.
+        let sx = w as f32 / xs;
+        let sy = h as f32 / ys;
+        let cell_ctm = Transform::from_row(sx, 0.0, 0.0, sy, -x0 * sx, -y0 * sy);
+        let data = res.stream_data(stream).unwrap_or_default();
+        let resources = Resources {
+            dict: dict.get(b"Resources").ok().and_then(|o| res.dict(o)),
+        };
+        let resources = if resources.dict.is_some() {
+            resources
+        } else {
+            frame.resources
+        };
+
+        let saved_target = std::mem::replace(&mut self.target, tile);
+        let saved_gs = std::mem::replace(&mut self.gs, GState::new(cell_ctm));
+        let saved_stack = std::mem::take(&mut self.stack);
+        let saved_hidden = std::mem::replace(&mut self.hidden, 0);
+        if uncolored {
+            self.gs.fill = PaintSrc::Solid(Some(tint));
+            self.gs.stroke = PaintSrc::Solid(Some(tint));
+        }
+        if let Some(p) = rect_path(bbox[0], bbox[1], bbox[2], bbox[3]) {
+            self.clip_path(&p, FillRule::Winding, cell_ctm);
+        }
+        let saved_text = std::mem::take(&mut self.text);
+        self.depth += 1;
+        self.run(
+            &data,
+            Frame {
+                resources,
+                base: cell_ctm,
+            },
+        );
+        self.depth -= 1;
+        self.text = saved_text;
+        self.hidden = saved_hidden;
+        self.stack = saved_stack;
+        self.gs = saved_gs;
+        let tile = std::mem::replace(&mut self.target, saved_target);
+        // Tile pixels → pattern space → device.
+        let tile_to_pattern = Transform::from_row(1.0 / sx, 0.0, 0.0, 1.0 / sy, x0, y0);
+        PaintSrc::Shader(Arc::new(DeviceShader {
+            kind: ShaderKind::Tile(tile),
+            transform: transform.pre_concat(tile_to_pattern),
+        }))
+    }
+
+    fn paint_shading(&mut self, obj: &Object, frame: Frame<'a>) {
+        if self.is_hidden() {
+            return;
+        }
+        let res = self.res;
+        let Some(parsed) = shading::parse(&res, &frame.resources, obj, 1.0) else {
+            self.warn(Some("sh"), "unsupported shading");
+            return;
+        };
+        if parsed.approximate {
+            self.warn(
+                Some("sh"),
+                "mesh/function shading approximated by a solid colour",
+            );
+        }
+        let ctm = self.gs.ctm;
+        let src = PaintSrc::Shader(Arc::new(DeviceShader {
+            kind: ShaderKind::Gradient(parsed.shader),
+            transform: ctm,
+        }));
+        let Some(paint) = self.paint_for(&src, self.gs.fill_alpha, ctm) else {
+            return;
+        };
+        let mask = self.mask();
+        let path = match parsed.bbox {
+            Some(b) => rect_path(b[0], b[1], b[2], b[3]).map(|p| (p, ctm)),
+            None => {
+                // Cover the whole target: map the device rectangle back into
+                // user space so the path is drawn with the CTM.
+                let inv = ctm.invert();
+                let (w, h) = (self.target.width() as f32, self.target.height() as f32);
+                inv.and_then(|_| rect_path(0.0, 0.0, w, h))
+                    .and_then(|p| p.transform(inv?))
+                    .map(|p| (p, ctm))
+            }
+        };
+        if let Some((p, ts)) = path {
+            self.target
+                .fill_path(&p, &paint, FillRule::Winding, ts, mask.as_deref());
+        }
+    }
+
+    fn do_xobject(&mut self, obj: &'a Object, frame: Frame<'a>) {
+        let res = self.res;
+        let Some(stream) = res.stream(obj) else {
+            self.warn(Some("Do"), "XObject is not a stream");
+            return;
+        };
+        match stream.dict.get(b"Subtype").ok().and_then(|o| res.name(o)) {
+            Some(b"Form") => {
+                if let Some(oc) = stream.dict.get(b"OC").ok()
+                    && self.oc_hidden(oc)
+                {
+                    return;
+                }
+                self.draw_form(obj, frame, false);
+            }
+            Some(b"Image") => {
+                if self.is_hidden() {
+                    return;
+                }
+                if let Some(oc) = stream.dict.get(b"OC").ok()
+                    && self.oc_hidden(oc)
+                {
+                    return;
+                }
+                let id = match obj {
+                    Object::Reference(id) => Some(*id),
+                    _ => None,
+                };
+                self.draw_image_xobject(stream, id, frame);
+            }
+            Some(b"PS") => {}
+            _ => self.warn(Some("Do"), "unknown XObject subtype"),
+        }
+    }
+
+    /// Draw a Form XObject (also used for soft-mask groups).
+    pub(crate) fn draw_form(&mut self, obj: &'a Object, frame: Frame<'a>, is_mask: bool) {
+        let res = self.res;
+        let Some(stream) = res.stream(obj) else {
+            return;
+        };
+        let id = match obj {
+            Object::Reference(id) => Some(*id),
+            _ => None,
+        };
+        if self.depth >= MAX_DEPTH || id.is_some_and(|i| self.active_forms.contains(&i)) {
+            self.warn(Some("Do"), "Form XObject recursion stopped");
+            return;
+        }
+        let dict = &stream.dict;
+        let data = match res.stream_data(stream) {
+            Some(d) => d,
+            None => return,
+        };
+        let resources = match dict.get(b"Resources").ok().and_then(|o| res.dict(o)) {
+            Some(d) => Resources { dict: Some(d) },
+            None => frame.resources,
+        };
+        let group = dict.get(b"Group").ok().and_then(|o| res.dict(o));
+        // A transparency group with group-level alpha, blending or a soft
+        // mask is composited as one layer.
+        let needs_layer = !is_mask
+            && group.is_some()
+            && (self.gs.fill_alpha < 1.0
+                || self.gs.blend != BlendMode::SourceOver
+                || self.gs.soft_mask.is_some());
+
+        self.stack.push(self.gs.clone());
+        let stack_len = self.stack.len();
+        self.gs.ctm = self.gs.ctm.pre_concat(matrix_of(&res, dict));
+        if let Some(b) = dict
+            .get(b"BBox")
+            .ok()
+            .and_then(|o| num_array(&res, o))
+            .filter(|v| v.len() == 4)
+            && let Some(p) = rect_path(b[0], b[1], b[2], b[3])
+        {
+            let ctm = self.gs.ctm;
+            self.clip_path(&p, FillRule::Winding, ctm);
+        }
+        let inner = Frame {
+            resources,
+            base: self.gs.ctm,
+        };
+        if let Some(i) = id {
+            self.active_forms.push(i);
+        }
+        self.depth += 1;
+        if needs_layer {
+            let (alpha, blend, smask) =
+                (self.gs.fill_alpha, self.gs.blend, self.gs.soft_mask.take());
+            self.gs.fill_alpha = 1.0;
+            self.gs.stroke_alpha = 1.0;
+            self.gs.blend = BlendMode::SourceOver;
+            if let Some(layer) = Pixmap::new(self.target.width(), self.target.height()) {
+                let saved = std::mem::replace(&mut self.target, layer);
+                self.run(&data, inner);
+                let layer = std::mem::replace(&mut self.target, saved);
+                let paint = PixmapPaint {
+                    opacity: alpha,
+                    blend_mode: blend,
+                    quality: FilterQuality::Nearest,
+                };
+                self.target.draw_pixmap(
+                    0,
+                    0,
+                    layer.as_ref(),
+                    &paint,
+                    Transform::identity(),
+                    smask.as_deref(),
+                );
+            }
+        } else {
+            self.run(&data, inner);
+        }
+        self.depth -= 1;
+        if id.is_some() {
+            self.active_forms.pop();
+        }
+        self.stack.truncate(stack_len);
+        if let Some(gs) = self.stack.pop() {
+            self.gs = gs;
+        }
+    }
+}
+
+/// Object ids of optional-content groups that are off in the default
+/// configuration.
+fn optional_content_off(res: &Res) -> HashSet<ObjectId> {
+    let mut off = HashSet::new();
+    let Some(root) = res.doc.trailer.get(b"Root").ok().and_then(|o| res.dict(o)) else {
+        return off;
+    };
+    let Some(d) = root
+        .get(b"OCProperties")
+        .ok()
+        .and_then(|o| res.dict(o))
+        .and_then(|p| p.get(b"D").ok())
+        .and_then(|o| res.dict(o))
+    else {
+        return off;
+    };
+    let base_off = d.get(b"BaseState").ok().and_then(|o| res.name(o)) == Some(b"OFF");
+    let list = |key: &[u8]| -> Vec<ObjectId> {
+        d.get(key)
+            .ok()
+            .and_then(|o| res.resolve(o))
+            .and_then(|o| o.as_array().ok())
+            .map(|a| a.iter().filter_map(|o| o.as_reference().ok()).collect())
+            .unwrap_or_default()
+    };
+    if base_off {
+        let all: Vec<ObjectId> = root
+            .get(b"OCProperties")
+            .ok()
+            .and_then(|o| res.dict(o))
+            .and_then(|p| p.get(b"OCGs").ok())
+            .and_then(|o| res.resolve(o))
+            .and_then(|o| o.as_array().ok())
+            .map(|a| a.iter().filter_map(|o| o.as_reference().ok()).collect())
+            .unwrap_or_default();
+        let on: HashSet<ObjectId> = list(b"ON").into_iter().collect();
+        off.extend(all.into_iter().filter(|id| !on.contains(id)));
+    } else {
+        off.extend(list(b"OFF"));
+    }
+    off
+}

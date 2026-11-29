@@ -1823,17 +1823,17 @@ pub(crate) fn extract_text_runs_from_page(
 }
 
 #[derive(Clone, Copy)]
-struct PageGeometry {
-    crop_box: [f32; 4],
-    user_unit: f32,
-    rotate: i32,
+pub(crate) struct PageGeometry {
+    pub(crate) crop_box: [f32; 4],
+    pub(crate) user_unit: f32,
+    pub(crate) rotate: i32,
 }
 
 /// Resolve the page-space geometry that viewers use for layout. Content streams
 /// are authored in default user space; extraction exposes page-local points so
 /// CropBox origins, physical UserUnit scaling, and page rotation do not leak
 /// into layout-region inference.
-fn page_geometry(doc: &lopdf::Document, page_id: ObjectId) -> PageGeometry {
+pub(crate) fn page_geometry(doc: &lopdf::Document, page_id: ObjectId) -> PageGeometry {
     let mut current_id = page_id;
     let mut media_box = None;
     let mut crop_box = None;
@@ -3135,7 +3135,7 @@ fn apply_differences(enc_dict: &Dictionary, mut map: BTreeMap<u16, char>) -> BTr
 // ---------------------------------------------------------------------------
 
 #[rustfmt::skip]
-const WIN_ANSI_ENCODING: [Option<char>; 256] = [
+pub(crate) const WIN_ANSI_ENCODING: [Option<char>; 256] = [
     // 0x00-0x1F: control (undefined)
     None, None, None, None, None, None, None, None,
     None, None, None, None, None, None, None, None,
@@ -3214,7 +3214,7 @@ const WIN_ANSI_ENCODING: [Option<char>; 256] = [
 ];
 
 #[rustfmt::skip]
-const MAC_ROMAN_ENCODING: [Option<char>; 256] = [
+pub(crate) const MAC_ROMAN_ENCODING: [Option<char>; 256] = [
     // 0x00-0x1F
     None, None, None, None, None, None, None, None,
     None, None, None, None, None, None, None, None,
@@ -3293,7 +3293,7 @@ const MAC_ROMAN_ENCODING: [Option<char>; 256] = [
 ];
 
 #[rustfmt::skip]
-const STANDARD_ENCODING: [Option<char>; 256] = [
+pub(crate) const STANDARD_ENCODING: [Option<char>; 256] = [
     // 0x00-0x1F
     None, None, None, None, None, None, None, None,
     None, None, None, None, None, None, None, None,
@@ -3371,7 +3371,7 @@ const STANDARD_ENCODING: [Option<char>; 256] = [
 // AGL subset: glyph name → char (binary-search via sorted table)
 // ---------------------------------------------------------------------------
 
-fn glyph_name_to_char(name: &[u8]) -> Option<char> {
+pub(crate) fn glyph_name_to_char(name: &[u8]) -> Option<char> {
     let s = std::str::from_utf8(name).ok()?;
 
     // First try AGL static table lookup.

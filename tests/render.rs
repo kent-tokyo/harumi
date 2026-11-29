@@ -1,0 +1,481 @@
+//! Page rasterisation (`render` feature).
+#![cfg(feature = "render")]
+
+use harumi::{Document, RenderOptions, RenderRegion};
+use lopdf::{Dictionary, Object, Stream, dictionary};
+
+/// One-page PDF with `content`, a 200×100 pt MediaBox and `extra` page keys.
+fn pdf(content: &str, resources: Dictionary, extra: Dictionary) -> Vec<u8> {
+    pdf_with(content, |_| resources, extra)
+}
+
+/// Like [`pdf`], but builds the resources with access to the document so
+/// streams can be added as indirect objects.
+fn pdf_with(
+    content: &str,
+    resources: impl FnOnce(&mut lopdf::Document) -> Dictionary,
+    extra: Dictionary,
+) -> Vec<u8> {
+    let mut doc = lopdf::Document::with_version("1.7");
+    let resources = resources(&mut doc);
+    let pages_id = doc.new_object_id();
+    let content = doc.add_object(Stream::new(Dictionary::new(), content.as_bytes().to_vec()));
+    let mut page = dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+        "Contents" => content,
+        "Resources" => resources,
+    };
+    for (k, v) in extra.into_iter() {
+        page.set(k, v);
+    }
+    let page_id = doc.add_object(page);
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1,
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+fn px(page: &harumi::RenderedPage, x: u32, y: u32) -> [u8; 4] {
+    let i = y as usize * page.stride + x as usize * 4;
+    page.data[i..i + 4].try_into().unwrap()
+}
+
+#[test]
+fn renders_filled_rectangles_in_device_orientation() {
+    // Red box at the bottom-left, blue at the top-right of a 200x100 page.
+    let bytes = pdf(
+        "1 0 0 rg 0 0 50 50 re f 0 0 1 rg 150 50 50 50 re f",
+        Dictionary::new(),
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!((out.width, out.height, out.stride), (200, 100, 800));
+    assert_eq!(px(&out, 10, 90), [255, 0, 0, 255]);
+    assert_eq!(px(&out, 190, 10), [0, 0, 255, 255]);
+    assert_eq!(px(&out, 100, 50), [255, 255, 255, 255]);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn scale_and_fit_change_raster_size() {
+    let bytes = pdf("0 g 0 0 10 10 re f", Dictionary::new(), Dictionary::new());
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc
+        .render_page(1, &RenderOptions::new().with_scale(2.0))
+        .unwrap();
+    assert_eq!((out.width, out.height), (400, 200));
+    assert_eq!(px(&out, 5, 195), [0, 0, 0, 255]);
+    let fit = RenderOptions::new().with_fit(100, 100);
+    assert_eq!(doc.render_size(1, &fit).unwrap(), (100, 50));
+}
+
+#[test]
+fn region_matches_the_same_pixels_of_a_full_render() {
+    let bytes = pdf(
+        "0 0.5 0 rg 20 20 m 180 30 l 100 90 l h f 1 0 0 RG 3 w 0 0 m 200 100 l S",
+        Dictionary::new(),
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let full = doc.render_page(1, &RenderOptions::new()).unwrap();
+    let tile = doc
+        .render_page(
+            1,
+            &RenderOptions::new().with_region(RenderRegion::new(60, 30, 80, 40)),
+        )
+        .unwrap();
+    assert_eq!((tile.width, tile.height), (80, 40));
+    assert_eq!((tile.page_width, tile.page_height), (200, 100));
+    for y in 0..40 {
+        for x in 0..80 {
+            assert_eq!(px(&tile, x, y), px(&full, x + 60, y + 30), "at {x},{y}");
+        }
+    }
+    let outside = RenderOptions::new().with_region(RenderRegion::new(150, 0, 80, 10));
+    assert!(doc.render_page(1, &outside).is_err());
+}
+
+#[test]
+fn rotate_and_cropbox_are_honoured() {
+    let extra = dictionary! {
+        "Rotate" => 90,
+        "CropBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+    };
+    // Red square at the crop box's bottom-left corner.
+    let bytes = pdf("1 0 0 rg 0 0 20 20 re f", Dictionary::new(), extra);
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!((out.width, out.height), (100, 100));
+    // Rotated 90° clockwise, the bottom-left corner ends up top-left.
+    assert_eq!(px(&out, 5, 5), [255, 0, 0, 255]);
+    assert_eq!(px(&out, 95, 95), [255, 255, 255, 255]);
+}
+
+#[test]
+fn clip_and_transparency() {
+    let half = dictionary! { "Type" => "ExtGState", "ca" => 0.5 };
+    let resources = dictionary! { "ExtGState" => dictionary! { "H" => half } };
+    let bytes = pdf(
+        "q 0 0 100 100 re W n 0 0 1 rg 0 0 200 100 re f Q q /H gs 1 0 0 rg 100 0 100 100 re f Q",
+        resources,
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 50, 50), [0, 0, 255, 255]);
+    let p = px(&out, 150, 50);
+    assert_eq!(p[0], 255);
+    assert!((120..=136).contains(&p[1]), "{p:?}");
+}
+
+#[test]
+fn transparent_background_is_straight_alpha() {
+    let half = dictionary! { "Type" => "ExtGState", "ca" => 0.5 };
+    let resources = dictionary! { "ExtGState" => dictionary! { "H" => half } };
+    let bytes = pdf(
+        "/H gs 1 0 0 rg 0 0 200 100 re f",
+        resources,
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc
+        .render_page(1, &RenderOptions::new().with_background(None))
+        .unwrap();
+    let p = px(&out, 10, 10);
+    assert_eq!(p[0], 255);
+    assert!((126..=130).contains(&p[3]), "{p:?}");
+}
+
+#[test]
+fn form_xobject_and_unknown_operator_warning() {
+    let form = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+        },
+        b"0 1 0 rg 0 0 100 100 re f".to_vec(),
+    );
+    let bytes = pdf_with(
+        "q 2 0 0 2 0 0 cm /F Do Q 1 2 3 bogus",
+        |doc| {
+            let id = doc.add_object(form);
+            dictionary! { "XObject" => dictionary! { "F" => id } }
+        },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // The form is clipped to its 10x10 BBox, scaled 2x.
+    assert_eq!(px(&out, 5, 95), [0, 255, 0, 255]);
+    assert_eq!(px(&out, 30, 95), [255, 255, 255, 255]);
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.operator.as_deref() == Some("bogus"))
+    );
+}
+
+#[test]
+fn bad_inputs_are_errors() {
+    let bytes = pdf("", Dictionary::new(), Dictionary::new());
+    let doc = Document::from_bytes(&bytes).unwrap();
+    assert!(doc.render_page(2, &RenderOptions::new()).is_err());
+    assert!(
+        doc.render_page(1, &RenderOptions::new().with_scale(0.0))
+            .is_err()
+    );
+    assert!(
+        doc.render_page(1, &RenderOptions::new().with_scale(1000.0))
+            .is_err()
+    );
+}
+
+#[test]
+fn hidden_optional_content_is_not_drawn() {
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let ocg =
+        doc.add_object(dictionary! { "Type" => "OCG", "Name" => Object::string_literal("L") });
+    let content = doc.add_object(Stream::new(
+        Dictionary::new(),
+        b"/OC /L1 BDC 1 0 0 rg 0 0 200 100 re f EMC".to_vec(),
+    ));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+        "Contents" => content,
+        "Resources" => dictionary! { "Properties" => dictionary! { "L1" => ocg } },
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(
+            dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 },
+        ),
+    );
+    let catalog = doc.add_object(dictionary! {
+        "Type" => "Catalog", "Pages" => pages_id,
+        "OCProperties" => dictionary! {
+            "OCGs" => vec![ocg.into()],
+            "D" => dictionary! { "OFF" => vec![ocg.into()] },
+        },
+    });
+    doc.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 100, 50), [255, 255, 255, 255]);
+}
+
+const NOTO: &[u8] = include_bytes!("fixtures/NotoSansJP-Regular.ttf");
+
+/// Count pixels in `rect` (x0, y0, x1, y1) darker than mid grey.
+fn dark_pixels(page: &harumi::RenderedPage, rect: [u32; 4]) -> usize {
+    let mut n = 0;
+    for y in rect[1]..rect[3] {
+        for x in rect[0]..rect[2] {
+            if px(page, x, y)[0] < 128 {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+#[test]
+fn embedded_cjk_text_is_drawn() {
+    let mut doc = Document::new((200.0, 100.0)).unwrap();
+    let font = doc.embed_font(NOTO).unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_text("日本語テキスト", font, [10.0, 50.0], 20.0, [0.0, 0.0, 0.0])
+        .unwrap();
+    let bytes = doc.save_to_bytes().unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Glyphs sit between the baseline (y = 50 pt → row 50) and the cap height.
+    let ink = dark_pixels(&out, [10, 30, 150, 52]);
+    assert!(ink > 100, "only {ink} dark pixels");
+    assert_eq!(dark_pixels(&out, [0, 60, 200, 100]), 0);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn invisible_ocr_text_is_not_drawn() {
+    let mut doc = Document::new((200.0, 100.0)).unwrap();
+    let font = doc.embed_font(NOTO).unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_invisible_text("見えない", font, [10.0, 50.0], 20.0)
+        .unwrap();
+    let bytes = doc.save_to_bytes().unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(dark_pixels(&out, [0, 0, 200, 100]), 0);
+}
+
+#[test]
+fn non_embedded_font_uses_the_fallback() {
+    let font = dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        "Encoding" => "WinAnsiEncoding",
+    };
+    let bytes = pdf(
+        "BT /F1 30 Tf 10 40 Td (Hello) Tj ET",
+        dictionary! { "Font" => dictionary! { "F1" => font } },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    // Without fallback fonts the text is skipped and reported.
+    let bare = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(dark_pixels(&bare, [0, 0, 200, 100]), 0);
+    assert!(
+        bare.warnings
+            .iter()
+            .any(|w| w.message.contains("not embedded"))
+    );
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::SansSerif, NOTO.to_vec());
+    let out = doc
+        .render_page(1, &RenderOptions::new().with_fallback_fonts(fonts))
+        .unwrap();
+    assert!(dark_pixels(&out, [10, 35, 120, 62]) > 200);
+}
+
+#[test]
+fn text_clip_mode_restricts_later_painting() {
+    let mut doc = Document::new((200.0, 100.0)).unwrap();
+    let font = doc.embed_font(NOTO).unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_text("■", font, [10.0, 20.0], 60.0, [1.0, 1.0, 1.0])
+        .unwrap();
+    let mut bytes = doc.save_to_bytes().unwrap();
+    // Switch the white text to clip mode and paint black over the page.
+    let mut lo = lopdf::Document::load_mem(&bytes).unwrap();
+    let page_id = lo.get_pages()[&1];
+    let content = lo.get_page_content(page_id);
+    // Keep the clip alive after ET by dropping the stream's closing Q.
+    let text = String::from_utf8_lossy(&content)
+        .replace("0 Tr", "7 Tr")
+        .replace("ET\nQ", "ET");
+    let patched = format!("{text} 0 g 0 0 200 100 re f Q");
+    lo.change_page_content(page_id, patched.into_bytes())
+        .unwrap();
+    bytes.clear();
+    lo.save_to(&mut bytes).unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Black only inside the glyph.
+    assert!(dark_pixels(&out, [10, 20, 70, 80]) > 1000);
+    assert_eq!(dark_pixels(&out, [120, 0, 200, 100]), 0);
+}
+
+fn image(dict: Dictionary, data: Vec<u8>) -> Stream {
+    let mut d = dictionary! { "Type" => "XObject", "Subtype" => "Image" };
+    for (k, v) in dict.into_iter() {
+        d.set(k, v);
+    }
+    Stream::new(d, data)
+}
+
+/// Draws `/Im` over the left 100x100 pt square of the page.
+fn image_page(img: Stream, smask: Option<Stream>) -> Vec<u8> {
+    pdf_with(
+        "q 100 0 0 100 0 0 cm /Im Do Q",
+        |doc| {
+            let mut img = img;
+            if let Some(m) = smask {
+                let id = doc.add_object(m);
+                img.dict.set("SMask", id);
+            }
+            let id = doc.add_object(img);
+            dictionary! { "XObject" => dictionary! { "Im" => id } }
+        },
+        Dictionary::new(),
+    )
+}
+
+#[test]
+fn rgb_image_is_drawn_top_row_first() {
+    // 2x2: red, green / blue, black.
+    let img = image(
+        dictionary! {
+            "Width" => 2, "Height" => 2, "ColorSpace" => "DeviceRGB",
+            "BitsPerComponent" => 8,
+        },
+        vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0],
+    );
+    let doc = Document::from_bytes(&image_page(img, None)).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 25, 25), [255, 0, 0, 255]);
+    assert_eq!(px(&out, 75, 25), [0, 255, 0, 255]);
+    assert_eq!(px(&out, 25, 75), [0, 0, 255, 255]);
+    assert_eq!(px(&out, 75, 75), [0, 0, 0, 255]);
+    assert_eq!(px(&out, 150, 50), [255, 255, 255, 255]);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn indexed_decode_and_smask() {
+    // 1-bit indexed image, inverted by /Decode, half-covered by an SMask.
+    let img = image(
+        dictionary! {
+            "Width" => 2, "Height" => 1, "BitsPerComponent" => 1,
+            "ColorSpace" => vec![
+                "Indexed".into(), "DeviceRGB".into(), 1.into(),
+                Object::string_literal(vec![255u8, 0, 0, 0, 0, 255]),
+            ],
+            "Decode" => vec![1.into(), 0.into()],
+        },
+        vec![0b0100_0000],
+    );
+    let smask = image(
+        dictionary! {
+            "Width" => 2, "Height" => 1, "ColorSpace" => "DeviceGray",
+            "BitsPerComponent" => 8,
+        },
+        vec![255, 0],
+    );
+    let doc = Document::from_bytes(&image_page(img, Some(smask))).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Sample 0 decodes to index 1 (blue); sample 1 is masked out.
+    assert_eq!(px(&out, 25, 50), [0, 0, 255, 255]);
+    assert_eq!(px(&out, 75, 50), [255, 255, 255, 255]);
+}
+
+#[test]
+fn stencil_mask_and_inline_image() {
+    let content = b"q 1 0 0 rg 100 0 0 100 0 0 cm BI /W 2 /H 1 /IM true /BPC 1 ID \x80 EI Q \
+q 100 0 0 100 100 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x00 EI Q";
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let c = doc.add_object(Stream::new(Dictionary::new(), content.to_vec()));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+        "Contents" => c, "Resources" => Dictionary::new(),
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1,
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Stencil: sample 1 (bit set) is unpainted, sample 0 paints red.
+    assert_eq!(px(&out, 25, 50), [255, 255, 255, 255]);
+    assert_eq!(px(&out, 75, 50), [255, 0, 0, 255]);
+    // Inline 1x1 grey image (black).
+    assert_eq!(px(&out, 150, 50), [0, 0, 0, 255]);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn jpx_uses_the_pluggable_decoder_or_a_placeholder() {
+    use harumi::{DecodedImage, ImageDecoder, ImageFilter, ImageRequest};
+    use std::sync::Arc;
+
+    struct Green;
+    impl ImageDecoder for Green {
+        fn decode(&self, req: &ImageRequest) -> Option<DecodedImage> {
+            (req.filter == ImageFilter::Jpx).then(|| DecodedImage::new(1, 1, 3, vec![0, 255, 0]))
+        }
+    }
+    let img = image(
+        dictionary! {
+            "Width" => 1, "Height" => 1, "Filter" => "JPXDecode",
+        },
+        b"not really jpeg 2000".to_vec(),
+    );
+    let bytes = image_page(img, None);
+    let doc = Document::from_bytes(&bytes).unwrap();
+
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    let p = px(&out, 50, 50);
+    assert!(
+        p[0] == p[1] && p[1] == p[2] && p[0] < 250,
+        "placeholder {p:?}"
+    );
+    assert!(!out.warnings.is_empty());
+
+    let opts = RenderOptions::new().with_image_decoder(Arc::new(Green));
+    let out = doc.render_page(1, &opts).unwrap();
+    assert_eq!(px(&out, 50, 50), [0, 255, 0, 255]);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}

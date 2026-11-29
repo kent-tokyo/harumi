@@ -34,6 +34,9 @@ rand = { version = "0.8", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 roxmltree = { version = "0.20", optional = true }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
+jpeg-decoder = { version = "0.3", default-features = false, optional = true }
+fax = { version = "0.3", optional = true }
 
 [features]
 default = []
@@ -45,6 +48,7 @@ html = ["flow"]
 digital-signature = ["dep:sha2", "dep:rsa", "dep:pkcs1", "dep:pkcs8", "dep:x509-cert", "dep:der", "dep:cms", "dep:spki", "dep:rand"]
 json = ["dep:serde", "dep:serde_json"]
 svg = ["draw", "dep:roxmltree"]
+render = ["dep:tiny-skia", "dep:jpeg-decoder", "dep:fax"]
 
 # getrandom is needed for AES-256 key generation. Backend differs per target family.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -66,4 +70,4 @@ rcgen = "0.12"
 tokio = { version = "1", features = ["full"] }
 
 [package.metadata.docs.rs]
-features = ["draw", "image", "ocr", "flow", "html", "digital-signature", "json", "svg"]
+features = ["draw", "image", "ocr", "flow", "html", "digital-signature", "json", "svg", "render"]

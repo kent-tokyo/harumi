@@ -69,6 +69,7 @@
 //! | `flow`              | `FlowDocument` auto-pagination builder + headers/footers | none |
 //! | `html`              | HTML→PDF renderer; enables `flow` | none (internal tokenizer) |
 //! | `digital-signature` | Create and verify PKCS#7/CMS signatures | RustCrypto crates |
+//! | `render`            | Page rasterisation to RGBA8 (`render_page`) | `tiny-skia` |
 
 mod chunk;
 mod content;
@@ -81,6 +82,14 @@ mod resubset;
 
 #[cfg(feature = "svg")]
 mod svg;
+
+#[cfg(feature = "render")]
+mod render;
+#[cfg(feature = "render")]
+pub use render::{
+    DecodedImage, FallbackFamily, FontFallbacks, ImageDecoder, ImageFilter, ImageRequest,
+    MAX_RENDER_PIXELS, MAX_RENDER_SIDE, RenderOptions, RenderRegion, RenderWarning, RenderedPage,
+};
 
 #[cfg(feature = "image")]
 mod extract_image;
