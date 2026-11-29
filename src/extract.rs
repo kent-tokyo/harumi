@@ -3845,6 +3845,135 @@ static AGL_TABLE: &[(&str, char)] = &[
 // ToUnicode CMap parser — handles beginbfchar and beginbfrange
 // ---------------------------------------------------------------------------
 
+/// Re-flow a ToUnicode CMap so that every `bfchar` pair and `bfrange` entry
+/// sits on its own line, as the line-based parsers below expect.
+///
+/// Producers differ in layout: some put several entries on one line, others
+/// write tokens with no whitespace between them (`<21><21><0054>`).
+fn normalize_cmap_lines(text: &str) -> String {
+    #[derive(PartialEq)]
+    enum Tok {
+        Hex(String),
+        Open,
+        Close,
+        Word(String),
+    }
+    let bytes = text.as_bytes();
+    let mut toks = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        match c {
+            b'%' => {
+                while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b'\r' {
+                    i += 1;
+                }
+            }
+            b'<' if bytes.get(i + 1) == Some(&b'<') => {
+                toks.push(Tok::Word("<<".into()));
+                i += 2;
+            }
+            b'>' if bytes.get(i + 1) == Some(&b'>') => {
+                toks.push(Tok::Word(">>".into()));
+                i += 2;
+            }
+            b'<' => {
+                let start = i + 1;
+                let end = text[start..].find('>').map_or(bytes.len(), |e| start + e);
+                let hex: String = text[start..end]
+                    .chars()
+                    .filter(|c| !c.is_ascii_whitespace())
+                    .collect();
+                toks.push(Tok::Hex(hex));
+                i = end + 1;
+            }
+            b'[' => {
+                toks.push(Tok::Open);
+                i += 1;
+            }
+            b']' => {
+                toks.push(Tok::Close);
+                i += 1;
+            }
+            _ if c.is_ascii_whitespace() => i += 1,
+            _ => {
+                let start = i;
+                while i < bytes.len()
+                    && !bytes[i].is_ascii_whitespace()
+                    && !matches!(bytes[i], b'<' | b'>' | b'[' | b']' | b'%')
+                {
+                    i += 1;
+                }
+                if i == start {
+                    i += 1;
+                    continue;
+                }
+                toks.push(Tok::Word(text[start..i].to_string()));
+            }
+        }
+    }
+
+    let mut out = String::with_capacity(text.len());
+    let mut section: Option<&str> = None;
+    let mut entry: Vec<String> = Vec::new();
+    let mut in_array = false;
+    for tok in toks {
+        match tok {
+            Tok::Word(w) if w == "beginbfchar" || w == "beginbfrange" => {
+                section = Some(if w == "beginbfchar" { "char" } else { "range" });
+                entry.clear();
+                in_array = false;
+                out.push_str(&w);
+                out.push('\n');
+            }
+            Tok::Word(w) if w == "endbfchar" || w == "endbfrange" => {
+                section = None;
+                entry.clear();
+                in_array = false;
+                out.push_str(&w);
+                out.push('\n');
+            }
+            Tok::Word(w) => {
+                if section.is_none() {
+                    out.push_str(&w);
+                    out.push('\n');
+                }
+            }
+            Tok::Hex(h) => {
+                if section.is_none() {
+                    continue;
+                }
+                entry.push(format!("<{h}>"));
+                let done = match section {
+                    Some("char") => entry.len() == 2,
+                    _ => !in_array && entry.len() == 3,
+                };
+                if done {
+                    out.push_str(&entry.join(" "));
+                    out.push('\n');
+                    entry.clear();
+                }
+            }
+            Tok::Open => {
+                if section == Some("range") && entry.len() == 2 {
+                    in_array = true;
+                    entry.push("[".into());
+                }
+            }
+            Tok::Close => {
+                if in_array {
+                    let lo_hi = entry[..2].join(" ");
+                    let items = entry[3..].join(" ");
+                    out.push_str(&format!("{lo_hi} [ {items} ]\n"));
+                    entry.clear();
+                    in_array = false;
+                }
+            }
+        }
+    }
+    out
+}
+
 fn parse_to_unicode_cmap(bytes: &[u8]) -> BTreeMap<u16, char> {
     let mut map = BTreeMap::new();
     let text = match std::str::from_utf8(bytes) {
@@ -3859,6 +3988,7 @@ fn parse_to_unicode_cmap(bytes: &[u8]) -> BTreeMap<u16, char> {
     }
     let mut section = Section::None;
 
+    let text = normalize_cmap_lines(text);
     for line in text.lines() {
         let line = line.trim();
         if line.ends_with("beginbfchar") {
@@ -3892,6 +4022,7 @@ fn parse_to_unicode_cmap_text(bytes: &[u8]) -> BTreeMap<u16, String> {
         return map;
     };
     let mut section = None;
+    let text = normalize_cmap_lines(text);
     for line in text.lines().map(str::trim) {
         if line.ends_with("beginbfchar") {
             section = Some("char");
@@ -5319,7 +5450,7 @@ fn decode_chars_to_fragment(
                 total_advance += aw as f32 / 1000.0;
                 total_vertical_advance += font_info.vertical_advance(gid) as f32 / 1000.0;
                 let Some(mapped) = mapped else { continue };
-                text.push_str(&mapped);
+                push_expanding_ligatures(&mut text, &mapped);
             }
         }
         _ => {
@@ -5335,7 +5466,7 @@ fn decode_chars_to_fragment(
                 let Some(mapped) = mapped else {
                     continue;
                 };
-                text.push_str(&mapped);
+                push_expanding_ligatures(&mut text, &mapped);
             }
         }
     }
@@ -5402,6 +5533,30 @@ fn decode_chars_to_fragment(
         tm_lm_x,
         tm_lm_y,
     })
+}
+
+/// Expand a Latin typographic ligature (U+FB00..U+FB06) to its letters.
+pub(crate) fn ligature_expansion(ch: char) -> Option<&'static str> {
+    Some(match ch {
+        '\u{FB00}' => "ff",
+        '\u{FB01}' => "fi",
+        '\u{FB02}' => "fl",
+        '\u{FB03}' => "ffi",
+        '\u{FB04}' => "ffl",
+        '\u{FB05}' | '\u{FB06}' => "st",
+        _ => return None,
+    })
+}
+
+/// Append decoded glyph text, expanding Latin ligatures so that extracted
+/// text is searchable as plain letters ("ﬁle" becomes "file").
+pub(crate) fn push_expanding_ligatures(out: &mut String, mapped: &str) {
+    for ch in mapped.chars() {
+        match ligature_expansion(ch) {
+            Some(s) => out.push_str(s),
+            None => out.push(ch),
+        }
+    }
 }
 
 fn text_rotation_degrees(ctm: [f32; 6], tm_matrix: [f32; 4]) -> f32 {

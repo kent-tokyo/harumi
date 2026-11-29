@@ -231,6 +231,13 @@ pub(crate) fn op_items(op: &Op, fi: Option<&FontInfo>) -> Vec<Item> {
 }
 
 fn decode_code(fi: &FontInfo, code: u16) -> Option<String> {
+    let raw = decode_code_raw(fi, code)?;
+    let mut out = String::with_capacity(raw.len());
+    crate::extract::push_expanding_ligatures(&mut out, &raw);
+    Some(out)
+}
+
+fn decode_code_raw(fi: &FontInfo, code: u16) -> Option<String> {
     if let Some(s) = fi.to_unicode_text.get(&code)
         && !s.is_empty()
     {

@@ -41,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text extraction now writes Latin ligature glyphs (U+FB00 to U+FB06, such as
+  `ﬁ` and `ﬂ`) as their letters, so extracted text is searchable as typed.
+  Text replacement matches them the same way (`"file"` finds `ﬁle`).
+- ToUnicode CMaps written without whitespace between tokens
+  (`<21><21><0054>`) or with several entries on one line are now parsed.
+  Text in such fonts was previously extracted as its raw character codes.
 - Text extraction decodes Adobe-Japan1 CID fonts that have no `/ToUnicode`
   (common for non-embedded MS-Gothic/Ryumin): `Identity-H/V`, `H/V`, `EUC-H/V`
   and `90ms-RKSJ-H/V`, using tables generated from Adobe's CMap resources
