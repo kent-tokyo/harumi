@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.0] — 2026-11-29
+
 ### Added
 
 - New `render` feature (off by default): `Document::render_page` rasterises a

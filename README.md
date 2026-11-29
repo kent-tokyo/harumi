@@ -109,7 +109,7 @@ harumi-mcp
   previews and readers; use Pdfium or Poppler when you need their exact output.
 - Always inspect complex edited output with a renderer.
 
-Current releases: **harumi v1.24.0**, **harumi-ai v0.11.0**.
+Current releases: **harumi v1.25.0**, **harumi-ai v0.11.0**.
 See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), and the
 [documentation index](docs/README.md) for priorities and history.
 
