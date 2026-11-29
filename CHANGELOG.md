@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   feature) report the `FallbackFamily` values the renderer would need for
   non-embedded fonts, by inspecting font dictionaries only, so a viewer can
   fetch just those fonts before rendering (#151).
+- `scripts/check-real-pdf-roundtrip.sh` and `tools/real-pdf-roundtrip`: a
+  reproducible extract → replace → re-extract → render evaluation on a pinned
+  public corpus (`docs/fixtures/real-pdf-corpus.json`), with the first report in
+  `docs/fixtures/real-pdf-roundtrip.json`.
+- `scripts/check-real-pdf-extract-compare.sh` and `tools/real-pdf-extract-compare`:
+  same-corpus text extraction comparison against `pdf_oxide` 0.3.78 and `unpdf`
+  0.55.1 with a Poppler reference (`docs/fixtures/real-pdf-extract-compare.json`).
 
 ### Performance
 
@@ -34,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text extraction decodes Adobe-Japan1 CID fonts that have no `/ToUnicode`
+  (common for non-embedded MS-Gothic/Ryumin): `Identity-H/V`, `H/V`, `EUC-H/V`
+  and `90ms-RKSJ-H/V`, using tables generated from Adobe's CMap resources
+  (BSD-3-Clause, `src/cjk_cid/`). Identity and JIS fonts can now also be
+  matched by text replacement.
+- `replace_text_preserve_font` now rewrites matches inside Form XObjects. It
+  already counted them, so it could report a match but change nothing.
+- Text extraction keeps the advance of glyphs that have no Unicode mapping, so
+  the text after them (and fragment widths) is positioned correctly.
 - Nested outlines written with `add_outline_item` lost a sibling that
   followed another item's children (for example a second chapter after a
   section): its `/Prev` / `/Next` links were not set.

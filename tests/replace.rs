@@ -651,22 +651,10 @@ fn replace_text_resubset_with_wrap_single_line_fits() {
     assert!(all.contains("OK"), "expected 'OK' in output: {}", all);
 }
 
-// ---------------------------------------------------------------------------
-// P1: replace_text inside Form XObjects (Chrome/Skia style PDFs)
-// ---------------------------------------------------------------------------
-
-/// Build a synthetic Chrome/Skia style PDF:
-///   - /Resources (with /XObject) on the parent /Pages node, NOT on the page.
-///   - A Form XObject with its own /Resources/Font containing a CID font.
-///   - Content stream: `<00480069> Tj` (GID 0x0048→'H', 0x0069→'i') using Identity-H.
-/// Then calls `replace_text("Hi", "Bye", font)` on page 1 and verifies the replacement.
-#[test]
-fn replace_text_in_form_xobject_inherited_resources() {
+/// One page whose only text (`Hi`, Identity-H CID font with ToUnicode) lives in
+/// a Form XObject referenced from the parent `/Pages` resources.
+fn form_xobject_hi_pdf() -> Vec<u8> {
     use lopdf::{Object, Stream, StringFormat};
-
-    let noto = FONT;
-
-    // ---------- Build the synthetic lopdf Document ----------
 
     let cmap_bytes = b"/CIDInit /ProcSet findresource begin\n\
          12 dict begin\n\
@@ -789,6 +777,44 @@ fn replace_text_in_form_xobject_inherited_resources() {
     // Save and reload via harumi so we exercise the public Document API.
     let mut raw = Vec::new();
     ldoc.save_to(&mut raw).unwrap();
+    raw
+}
+
+/// Existing-font replacement must rewrite text inside Form XObjects too: the
+/// match count includes them, so skipping them reported a match but changed
+/// nothing.
+#[test]
+fn replace_text_preserve_font_in_form_xobject() {
+    let raw = form_xobject_hi_pdf();
+    let mut doc = Document::from_bytes(&raw).unwrap();
+    let count = doc
+        .page(1)
+        .unwrap()
+        .replace_text_preserve_font("Hi", "iH")
+        .unwrap();
+    assert_eq!(count, 1);
+    let out = doc.save_to_bytes().unwrap();
+    let after = Document::from_bytes(&out).unwrap().extract_text(1).unwrap();
+    assert!(after.contains("iH"), "form text not rewritten: {after:?}");
+    assert!(!after.contains("Hi"), "old text still present: {after:?}");
+}
+
+// ---------------------------------------------------------------------------
+// P1: replace_text inside Form XObjects (Chrome/Skia style PDFs)
+// ---------------------------------------------------------------------------
+
+/// Build a synthetic Chrome/Skia style PDF:
+///   - /Resources (with /XObject) on the parent /Pages node, NOT on the page.
+///   - A Form XObject with its own /Resources/Font containing a CID font.
+///   - Content stream: `<00480069> Tj` (GID 0x0048→'H', 0x0069→'i') using Identity-H.
+/// Then calls `replace_text("Hi", "Bye", font)` on page 1 and verifies the replacement.
+#[test]
+fn replace_text_in_form_xobject_inherited_resources() {
+    let noto = FONT;
+
+    // ---------- Build the synthetic lopdf Document ----------
+
+    let raw = form_xobject_hi_pdf();
 
     let mut doc = Document::from_bytes(&raw).unwrap();
 

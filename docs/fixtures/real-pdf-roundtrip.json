@@ -1,0 +1,2381 @@
+{
+  "tool": "real-pdf-roundtrip",
+  "version": 1,
+  "harumi_version": "0.1.0",
+  "corpus_dir": "docs/fixtures/real-pdf-corpus.json (downloaded)",
+  "settings": {
+    "max_pages_per_doc": 3,
+    "max_targets_per_page": 3,
+    "render_scale": 1.0,
+    "drift_tolerance_pt": 0.05,
+    "pixel_tolerance": 32
+  },
+  "extraction_summary": {
+    "documents": 16,
+    "load_errors": 0,
+    "pages": 23,
+    "pages_without_text": 3,
+    "pages_with_cjk_text": 9,
+    "pages_with_vertical_text": 1
+  },
+  "summary": {
+    "embedded_font": {
+      "targets": 32,
+      "matched": 28,
+      "new_text_extracted": 28,
+      "missing_chars": 0,
+      "untouched_fragments": 3512,
+      "untouched_lost": 0,
+      "untouched_moved": 0,
+      "max_untouched_drift_pt": 0.0047912598,
+      "pages_with_object_loss": 0,
+      "errors": 0,
+      "pixels_changed_outside_targets_max": 0.0016849127608621279
+    },
+    "preserve_font": {
+      "targets": 32,
+      "matched": 28,
+      "new_text_extracted": 28,
+      "missing_chars": 0,
+      "untouched_fragments": 3512,
+      "untouched_lost": 0,
+      "untouched_moved": 0,
+      "max_untouched_drift_pt": 0.0047912598,
+      "pages_with_object_loss": 0,
+      "errors": 0,
+      "pixels_changed_outside_targets_max": 0.00031645569620253165
+    }
+  },
+  "render_summary": {
+    "pages": 23,
+    "failed": 0,
+    "pages_with_warnings": 12,
+    "warnings_by_kind": {
+      "non-embedded font drawn with a fallback font": 12
+    },
+    "median_ms": 0.5825210000000001,
+    "p95_ms": 25.41788
+  },
+  "documents": [
+    {
+      "file": "ArabicCIDTrueType.pdf",
+      "bytes": 39370,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 20,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 2.393529,
+            "width": 595,
+            "height": 842,
+            "warnings": []
+          },
+          "targets": [],
+          "strategies": []
+        }
+      ]
+    },
+    {
+      "file": "ShowText-ShadingPattern.pdf",
+      "bytes": 4671,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 4,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 4.134428,
+            "width": 612,
+            "height": 792,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [],
+          "strategies": []
+        }
+      ]
+    },
+    {
+      "file": "TAMReview.pdf",
+      "bytes": 674629,
+      "page_count": 23,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 33,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 19.971673999999997,
+            "width": 595,
+            "height": 842,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "ISSN",
+              "preserve_new": "NSSI",
+              "embedded_new": "Haru",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "Mohamm",
+              "preserve_new": "mmahoM",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "Abstra",
+              "preserve_new": "artsbA",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "ISSN",
+                  "new": "NSSI",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Mohamm",
+                  "new": "mmahoM",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Abstra",
+                  "new": "artsbA",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 30,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 6,
+                "xobjects": 2,
+                "annotations": 1
+              },
+              "objects_after": {
+                "fonts": 6,
+                "xobjects": 2,
+                "annotations": 1
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 10.61664,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "ISSN",
+                  "new": "Haru",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Mohamm",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Abstra",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 30,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 6,
+                "xobjects": 2,
+                "annotations": 1
+              },
+              "objects_after": {
+                "fonts": 7,
+                "xobjects": 2,
+                "annotations": 1
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 10.394351,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "fragments": 135,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 16.251064999999997,
+            "width": 596,
+            "height": 842,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "Sprout",
+              "preserve_new": "tuorpS",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "Overvi",
+              "preserve_new": "ivrevO",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "ftheTe",
+              "preserve_new": "eTehtf",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Sprout",
+                  "new": "tuorpS",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Overvi",
+                  "new": "ivrevO",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "ftheTe",
+                  "new": "eTehtf",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 128,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0047912598,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 3,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 3,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 16.936159,
+                "width": 596,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Sprout",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Overvi",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "ftheTe",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 128,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0047912598,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 3,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 3,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 16.72927,
+                "width": 596,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        },
+        {
+          "page": 3,
+          "fragments": 143,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 18.395291,
+            "width": 596,
+            "height": 842,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "Sprout",
+              "preserve_new": "tuorpS",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "Actual",
+              "preserve_new": "lautcA",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "stem",
+              "preserve_new": "mets",
+              "embedded_new": "Haru",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Sprout",
+                  "new": "tuorpS",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Actual",
+                  "new": "lautcA",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "stem",
+                  "new": "mets",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 139,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 3,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 3,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 18.032033,
+                "width": 596,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Sprout",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Actual",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "stem",
+                  "new": "Haru",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 139,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 3,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 3,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 21.334873,
+                "width": 596,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "issue13343.pdf",
+      "bytes": 2323,
+      "page_count": 2,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 1,
+          "cjk_fragments": 1,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.058175,
+            "width": 200,
+            "height": 50,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "要約",
+              "preserve_new": "約要",
+              "embedded_new": "検証",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "要約",
+                  "new": "約要",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.01812,
+                "width": 200,
+                "height": 50,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": null
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "要約",
+                  "new": "検証",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.024632,
+                "width": 200,
+                "height": 50,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": null
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "fragments": 1,
+          "cjk_fragments": 1,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.015588000000000001,
+            "width": 200,
+            "height": 50,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "指定国・",
+              "preserve_new": "・国定指",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "指定国・",
+                  "new": "・国定指",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.014846,
+                "width": 200,
+                "height": 50,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": null
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "指定国・",
+                  "new": "検証置換",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.024664,
+                "width": 200,
+                "height": 50,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "issue1985.pdf",
+      "bytes": 9884,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 0,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 3.2944609999999996,
+            "width": 20,
+            "height": 21,
+            "warnings": []
+          },
+          "targets": [],
+          "strategies": []
+        }
+      ]
+    },
+    {
+      "file": "issue5704.pdf",
+      "bytes": 17915,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 1,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.40874299999999997,
+            "width": 200,
+            "height": 50,
+            "warnings": []
+          },
+          "targets": [],
+          "strategies": []
+        }
+      ]
+    },
+    {
+      "file": "issue6286.pdf",
+      "bytes": 1909445,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 1,
+          "cjk_fragments": 1,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 12.00085,
+            "width": 612,
+            "height": 792,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "好酸球",
+              "preserve_new": "球酸好",
+              "embedded_new": "検証置",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "好酸球",
+                  "new": "球酸好",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 12.103684999999999,
+                "width": 612,
+                "height": 792,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "好酸球",
+                  "new": "検証置",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 3,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 11.747202999999999,
+                "width": 612,
+                "height": 792,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "issue7180.pdf",
+      "bytes": 10391,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 4,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.347508,
+            "width": 200,
+            "height": 50,
+            "warnings": []
+          },
+          "targets": [
+            {
+              "old": "FLORA",
+              "preserve_new": "AROLF",
+              "embedded_new": "Harum",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "CALIFO",
+              "preserve_new": "OFILAC",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "FLORA",
+                  "new": "AROLF",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "CALIFO",
+                  "new": "OFILAC",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 2,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.307683,
+                "width": 200,
+                "height": 50,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "FLORA",
+                  "new": "Harum",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "CALIFO",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 2,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.356511,
+                "width": 200,
+                "height": 50,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "issue9534_reduced.pdf",
+      "bytes": 32585,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 5,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.5086080000000001,
+            "width": 320,
+            "height": 80,
+            "warnings": []
+          },
+          "targets": [
+            {
+              "old": "Cina",
+              "preserve_new": "aniC",
+              "embedded_new": "Haru",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "Grande",
+              "preserve_new": "ednarG",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Cina",
+                  "new": "aniC",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Grande",
+                  "new": "ednarG",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 1,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.506503,
+                "width": 320,
+                "height": 80,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": null
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Cina",
+                  "new": "Haru",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Grande",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 1,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.455814,
+                "width": 320,
+                "height": 80,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "noembed-eucjp.pdf",
+      "bytes": 1472,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 1,
+          "cjk_fragments": 1,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.25538,
+            "width": 595,
+            "height": 842,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "えういあ",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.318418,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "検証置換",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.19379600000000002,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "noembed-identity-2.pdf",
+      "bytes": 2147,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 1,
+          "cjk_fragments": 1,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.189338,
+            "width": 595,
+            "height": 842,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "Abstra",
+              "preserve_new": "artsbA",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Abstra",
+                  "new": "artsbA",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.147337,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Abstra",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.382085,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "noembed-identity.pdf",
+      "bytes": 3054,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 4,
+          "cjk_fragments": 1,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.5825210000000001,
+            "width": 595,
+            "height": 842,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "えういあ",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 3,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.349005,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "検証置換",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 3,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 3,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.43576,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "noembed-jis7.pdf",
+      "bytes": 15306,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 4,
+          "cjk_fragments": 1,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.640597,
+            "width": 595,
+            "height": 842,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "えういあ",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 3,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.396675,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "検証置換",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 3,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 3,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.557401,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "noembed-sjis.pdf",
+      "bytes": 1472,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 1,
+          "cjk_fragments": 1,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.174153,
+            "width": 595,
+            "height": 842,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "えういあ",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.153675,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "検証置換",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.15905499999999997,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "tracemonkey.pdf",
+      "bytes": 1016315,
+      "page_count": 14,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 937,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 25.41788,
+            "width": 612,
+            "height": 792,
+            "warnings": []
+          },
+          "targets": [
+            {
+              "old": "Specia",
+              "preserve_new": "aicepS",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "Langua",
+              "preserve_new": "augnaL",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "Andrea",
+              "preserve_new": "aerdnA",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Specia",
+                  "new": "aicepS",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Langua",
+                  "new": "augnaL",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Andrea",
+                  "new": "aerdnA",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 934,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 12,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 12,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 20.397969,
+                "width": 612,
+                "height": 792,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Specia",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Langua",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "Andrea",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 934,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 12,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 13,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 20.393711,
+                "width": 612,
+                "height": 792,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "fragments": 1321,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 26.256795,
+            "width": 612,
+            "height": 792,
+            "warnings": []
+          },
+          "targets": [
+            {
+              "old": "Hence",
+              "preserve_new": "ecneH",
+              "embedded_new": "Harum",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "typing",
+              "preserve_new": "gnipyt",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "will",
+              "preserve_new": "lliw",
+              "embedded_new": "Haru",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Hence",
+                  "new": "ecneH",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "typing",
+                  "new": "gnipyt",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "will",
+                  "new": "lliw",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 1312,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 5,
+                "xobjects": 1,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 5,
+                "xobjects": 1,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 29.059071999999997,
+                "width": 612,
+                "height": 792,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Hence",
+                  "new": "Harum",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "typing",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "will",
+                  "new": "Haru",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 1312,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 5,
+                "xobjects": 1,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 6,
+                "xobjects": 1,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 26.855635,
+                "width": 612,
+                "height": 792,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0008562970282933938
+            }
+          ]
+        },
+        {
+          "page": 3,
+          "fragments": 963,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 17.877187,
+            "width": 612,
+            "height": 792,
+            "warnings": []
+          },
+          "targets": [
+            {
+              "old": "conver",
+              "preserve_new": "revnoc",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "double",
+              "preserve_new": "elbuod",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            },
+            {
+              "old": "tempor",
+              "preserve_new": "ropmet",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "conver",
+                  "new": "revnoc",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "double",
+                  "new": "elbuod",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "tempor",
+                  "new": "ropmet",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 960,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 6,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 6,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 18.425095,
+                "width": 612,
+                "height": 792,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.00031645569620253165
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "conver",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "double",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "tempor",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 960,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 6,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 7,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 19.996737,
+                "width": 612,
+                "height": 792,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0016849127608621279
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "vertical.pdf",
+      "bytes": 6905,
+      "page_count": 3,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 2,
+          "cjk_fragments": 2,
+          "vertical_fragments": 2,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.518432,
+            "width": 250,
+            "height": 322,
+            "warnings": []
+          },
+          "targets": [
+            {
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": true
+            },
+            {
+              "old": "日本語",
+              "preserve_new": "語本日",
+              "embedded_new": "検証置",
+              "cjk": true,
+              "vertical": true
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "えういあ",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "日本語",
+                  "new": "語本日",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.211962,
+                "width": 250,
+                "height": 322,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "検証置換",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "日本語",
+                  "new": "検証置",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.288241,
+                "width": 250,
+                "height": 322,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "fragments": 0,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.036149999999999995,
+            "width": 250,
+            "height": 322,
+            "warnings": []
+          },
+          "targets": [],
+          "strategies": []
+        },
+        {
+          "page": 3,
+          "fragments": 0,
+          "cjk_fragments": 0,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.029542,
+            "width": 250,
+            "height": 322,
+            "warnings": []
+          },
+          "targets": [],
+          "strategies": []
+        }
+      ]
+    }
+  ]
+}

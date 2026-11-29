@@ -241,6 +241,9 @@ pub(crate) struct FontInfo {
     pub(crate) vertical: bool,
     pub(crate) vertical_default: i32,
     pub(crate) vertical_runs: Vec<VerticalWidthRun>,
+    /// Maps character codes to CIDs before width lookup when the encoding is
+    /// a predefined non-identity CMap (Adobe-Japan1 `H`/`V`).
+    pub(crate) code_to_cid: Option<crate::cjk_cid::Japan1Codes>,
 }
 
 pub(crate) struct WidthRun {
@@ -254,7 +257,23 @@ pub(crate) struct VerticalWidthRun {
 }
 
 impl FontInfo {
+    /// Mixed one/two-byte predefined CMap, when the font uses one.
+    pub(crate) fn mixed_cmap(&self) -> Option<crate::cjk_cid::MixedCMap> {
+        match self.code_to_cid {
+            Some(crate::cjk_cid::Japan1Codes::Mixed(m)) => Some(m),
+            _ => None,
+        }
+    }
+
+    fn cid_for_code(&self, code: u16) -> u16 {
+        match self.code_to_cid {
+            Some(map) => map.cid(code).unwrap_or(code),
+            None => code,
+        }
+    }
+
     pub(crate) fn advance_width(&self, gid: u16) -> u32 {
+        let gid = self.cid_for_code(gid);
         for run in &self.w_runs {
             if gid >= run.start_gid {
                 let idx = (gid - run.start_gid) as usize;
@@ -267,6 +286,7 @@ impl FontInfo {
     }
 
     pub(crate) fn vertical_advance(&self, gid: u16) -> i32 {
+        let gid = self.cid_for_code(gid);
         for run in &self.vertical_runs {
             if gid >= run.start_gid {
                 let idx = (gid - run.start_gid) as usize;
@@ -2842,9 +2862,8 @@ fn collect_type0_font(
             .map(|(&gid, &ch)| (gid, ch.to_string()))
             .collect()
     });
-    // When ToUnicode is absent and the encoding is Identity-H/V, fall back to treating
-    // the 2-byte character code directly as a Unicode scalar (best-effort).
-    let identity_fallback = to_unicode.is_empty() && is_identity_cmap(fd);
+    let mut to_unicode = to_unicode;
+    let mut to_unicode_text = to_unicode_text;
 
     let desc_obj = resolve_object(doc, fd.get(b"DescendantFonts").ok()?)?;
     let Object::Array(desc_arr) = desc_obj else {
@@ -2854,6 +2873,43 @@ fn collect_type0_font(
     let Ok(cid_dict) = cid_obj.as_dict() else {
         return None;
     };
+
+    // Without ToUnicode, an Adobe-Japan1 font (typically non-embedded
+    // MS-Gothic/Ryumin) can still be decoded through the collection's
+    // CID -> Unicode table.
+    let encoding_name = match fd.get(b"Encoding").ok() {
+        Some(Object::Name(n)) => Some(n.as_slice()),
+        _ => None,
+    };
+    let mut code_to_cid = None;
+    if to_unicode.is_empty() && cid_ordering(doc, cid_dict).as_deref() == Some("Japan1") {
+        use crate::cjk_cid::{Japan1Codes, MixedCMap};
+        let codes = match encoding_name {
+            None | Some(b"Identity-H" | b"Identity-V") => Some(Japan1Codes::Identity),
+            Some(b"H" | b"V") => Some(Japan1Codes::Jis),
+            Some(name) => MixedCMap::from_encoding_name(name).map(Japan1Codes::Mixed),
+        };
+        match codes {
+            // Mixed one/two-byte codes do not fit the fixed two-byte code
+            // tables; text extraction decodes them on the fly instead.
+            Some(Japan1Codes::Mixed(_)) => code_to_cid = codes,
+            Some(codes) => {
+                fill_japan1_to_unicode(codes, &mut to_unicode);
+                to_unicode_text = to_unicode
+                    .iter()
+                    .map(|(&code, &ch)| (code, ch.to_string()))
+                    .collect();
+                if codes == Japan1Codes::Jis {
+                    code_to_cid = Some(codes);
+                }
+            }
+            None => {}
+        }
+    }
+
+    // When ToUnicode is absent and the encoding is Identity-H/V, fall back to treating
+    // the 2-byte character code directly as a Unicode scalar (best-effort).
+    let identity_fallback = to_unicode.is_empty() && is_identity_cmap(fd);
 
     let dw = cid_dict
         .get(b"DW")
@@ -2874,10 +2930,7 @@ fn collect_type0_font(
         })
         .map(parse_w_array)
         .unwrap_or_default();
-    let vertical = matches!(
-        fd.get(b"Encoding").ok(),
-        Some(Object::Name(name)) if name.as_slice() == b"Identity-V"
-    );
+    let vertical = encoding_name.is_some_and(|n| n.ends_with(b"-V") || n == b"V");
     let vertical_default = cid_dict
         .get(b"DW2")
         .ok()
@@ -2909,7 +2962,48 @@ fn collect_type0_font(
         vertical,
         vertical_default,
         vertical_runs,
+        code_to_cid,
     })
+}
+
+/// `/CIDSystemInfo /Ordering` of a descendant CIDFont.
+fn cid_ordering(doc: &lopdf::Document, cid_dict: &Dictionary) -> Option<String> {
+    let info = resolve_object(doc, cid_dict.get(b"CIDSystemInfo").ok()?)?;
+    let ordering = resolve_object(doc, info.as_dict().ok()?.get(b"Ordering").ok()?)?;
+    match ordering {
+        Object::String(bytes, _) => Some(String::from_utf8_lossy(bytes).into_owned()),
+        Object::Name(bytes) => Some(String::from_utf8_lossy(bytes).into_owned()),
+        _ => None,
+    }
+}
+
+/// Fills `to_unicode` for every code that maps to an Adobe-Japan1 CID with a
+/// known Unicode value.
+fn fill_japan1_to_unicode(
+    codes: crate::cjk_cid::Japan1Codes,
+    to_unicode: &mut BTreeMap<u16, char>,
+) {
+    use crate::cjk_cid::{Japan1Codes, japan1_cid_count, japan1_cid_to_char, jis_to_cid};
+    match codes {
+        Japan1Codes::Identity => {
+            for cid in 1..japan1_cid_count() {
+                if let Some(ch) = japan1_cid_to_char(cid) {
+                    to_unicode.insert(cid, ch);
+                }
+            }
+        }
+        Japan1Codes::Mixed(_) => {}
+        Japan1Codes::Jis => {
+            for hi in 0x21u16..=0x7E {
+                for lo in 0x21u16..=0x7E {
+                    let code = (hi << 8) | lo;
+                    if let Some(ch) = jis_to_cid(code).and_then(japan1_cid_to_char) {
+                        to_unicode.insert(code, ch);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Resolves the indirect-object form accepted for PDF dictionary values while
@@ -2967,6 +3061,7 @@ fn collect_simple_font(
         vertical: false,
         vertical_default: -880,
         vertical_runs: Vec::new(),
+        code_to_cid: None,
     }
 }
 
@@ -4973,6 +5068,11 @@ fn parse_content_stream(
                                 + char_spacing * tm_x_scale * horizontal_scale * n_chars
                                 + word_spacing * tm_x_scale * horizontal_scale * n_spaces;
                             out.push(frag);
+                        } else {
+                            let (adv, codes) =
+                                unmapped_string_advance(&char_bytes, &font_name, fonts);
+                            x += adv * tf_font_size * tm_x_scale * horizontal_scale
+                                + char_spacing * tm_x_scale * horizontal_scale * codes as f32;
                         }
                     }
                     stack.clear();
@@ -5050,6 +5150,14 @@ fn parse_content_stream(
                                                 * horizontal_scale
                                                 * n_spaces;
                                         out.push(frag);
+                                    } else {
+                                        let (adv, codes) =
+                                            unmapped_string_advance(b, &font_name, fonts);
+                                        cur_x += adv * tf_font_size * tm_x_scale * horizontal_scale
+                                            + char_spacing
+                                                * tm_x_scale
+                                                * horizontal_scale
+                                                * codes as f32;
                                     }
                                 }
                                 Token::Number(kern) => {
@@ -5098,6 +5206,46 @@ fn parse_content_stream(
     state.text_rise = text_rise;
 }
 
+/// Horizontal advance, in text-space units (1/1000 em already divided out),
+/// of a string whose codes all lack a Unicode mapping.  Such strings yield no
+/// fragment, but their glyphs are drawn and move the text cursor.
+fn unmapped_string_advance(
+    char_bytes: &[u8],
+    font_name: &[u8],
+    fonts: &HashMap<Vec<u8>, FontInfo>,
+) -> (f32, usize) {
+    let Some(fi) = fonts.get(font_name) else {
+        return (0.0, 0);
+    };
+    if fi.vertical {
+        return (0.0, 0);
+    }
+    if let Some(mixed) = fi.mixed_cmap() {
+        let codes = mixed.split(char_bytes);
+        let sum = codes
+            .iter()
+            .map(|&c| fi.advance_width(c) as f32)
+            .sum::<f32>();
+        return (sum / 1000.0, codes.len());
+    }
+    if fi.bytes_per_char == 2 {
+        if !char_bytes.len().is_multiple_of(2) {
+            return (0.0, 0);
+        }
+        let sum = char_bytes
+            .chunks(2)
+            .map(|c| fi.advance_width(u16::from_be_bytes([c[0], c[1]])) as f32)
+            .sum::<f32>();
+        (sum / 1000.0, char_bytes.len() / 2)
+    } else {
+        let sum = char_bytes
+            .iter()
+            .map(|&b| fi.advance_width(b as u16) as f32)
+            .sum::<f32>();
+        (sum / 1000.0, char_bytes.len())
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // All args are logically required; a ctx struct would add ceremony
 fn decode_chars_to_fragment(
     char_bytes: &[u8],
@@ -5134,7 +5282,17 @@ fn decode_chars_to_fragment(
     let mut total_advance = 0.0f32;
     let mut total_vertical_advance = 0.0f32;
 
+    if let Some(mixed) = font_info.mixed_cmap() {
+        for code in mixed.split(char_bytes) {
+            total_advance += font_info.advance_width(code) as f32 / 1000.0;
+            total_vertical_advance += font_info.vertical_advance(code) as f32 / 1000.0;
+            if let Some(ch) = mixed.cid(code).and_then(crate::cjk_cid::japan1_cid_to_char) {
+                text.push(ch);
+            }
+        }
+    }
     match font_info.bytes_per_char {
+        _ if font_info.mixed_cmap().is_some() => {}
         2 => {
             if !char_bytes.len().is_multiple_of(2) {
                 return None;
@@ -5155,11 +5313,13 @@ fn decode_chars_to_fragment(
                             None
                         }
                     });
-                let Some(mapped) = mapped else { continue };
-                text.push_str(&mapped);
+                // Unmapped glyphs are still drawn: keep their advance so the
+                // fragment width and the following text positions stay correct.
                 let aw = font_info.advance_width(gid);
                 total_advance += aw as f32 / 1000.0;
                 total_vertical_advance += font_info.vertical_advance(gid) as f32 / 1000.0;
+                let Some(mapped) = mapped else { continue };
+                text.push_str(&mapped);
             }
         }
         _ => {
@@ -5170,12 +5330,12 @@ fn decode_chars_to_fragment(
                     .get(&code)
                     .cloned()
                     .or_else(|| font_info.to_unicode.get(&code).map(|ch| ch.to_string()));
+                let aw = font_info.advance_width(code);
+                total_advance += aw as f32 / 1000.0;
                 let Some(mapped) = mapped else {
                     continue;
                 };
                 text.push_str(&mapped);
-                let aw = font_info.advance_width(code);
-                total_advance += aw as f32 / 1000.0;
             }
         }
     }

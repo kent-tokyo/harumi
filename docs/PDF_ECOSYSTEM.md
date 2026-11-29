@@ -46,6 +46,8 @@ differences are diagnostic; they are not pixel-parity evidence across renderers.
 | Poppler rendering | [`scripts/check-poppler-render-fixture.sh`](../scripts/check-poppler-render-fixture.sh) |
 | Pdfium probe | [`scripts/check-pdfium-render-fixture.sh`](../scripts/check-pdfium-render-fixture.sh), [`docs/fixtures/pdfium-render.json`](fixtures/pdfium-render.json) |
 | Render comparison | [`scripts/compare-render-artifacts.py`](../scripts/compare-render-artifacts.py), [`docs/fixtures/render-compatibility.json`](fixtures/render-compatibility.json) |
+| Real-PDF round trip | [`scripts/check-real-pdf-roundtrip.sh`](../scripts/check-real-pdf-roundtrip.sh), [`docs/fixtures/real-pdf-corpus.json`](fixtures/real-pdf-corpus.json), [`docs/fixtures/real-pdf-roundtrip.json`](fixtures/real-pdf-roundtrip.json) |
+| Same-corpus extraction | [`scripts/check-real-pdf-extract-compare.sh`](../scripts/check-real-pdf-extract-compare.sh), [`docs/fixtures/real-pdf-extract-compare.json`](fixtures/real-pdf-extract-compare.json) |
 | Flow benchmark | [`scripts/check-flow-benchmark.sh`](../scripts/check-flow-benchmark.sh), [`docs/fixtures/flow-benchmark.json`](fixtures/flow-benchmark.json) |
 
 When updating a result, record the input, version, host, build profile, repetitions,
@@ -61,6 +63,78 @@ source; prose summaries should not introduce stronger claims.
 - Page-scoped extraction, JSON/Markdown handoff, and structure audits
 - WASM dependency checks and post-save Poppler smoke tests
 - Optional Pure Rust page rendering (text, images, paths, shadings) compared against Poppler on synthetic fixtures
+
+## Real-PDF round trip
+
+`scripts/check-real-pdf-roundtrip.sh` downloads a SHA-256-pinned public corpus
+(16 files from the pdf.js test suite, 7 of them Japanese) or uses `CORPUS_DIR`,
+then for up to 3 pages per file: extracts text runs, replaces up to 3 targets with
+two strategies (existing font, embedded Noto Sans JP), saves, reloads, re-extracts
+and renders before and after. It records match and extraction rates, missing
+characters, untouched text that moved or disappeared, font/XObject/annotation
+counts, render warnings, render time, and the share of changed pixels outside the
+replaced lines.
+
+Current run (23 pages):
+
+| Metric | Existing font | Embedded font |
+|---|---:|---:|
+| Targets matched | 28/32 | 28/32 |
+| New text re-extracted | 28/28 | 28/28 |
+| Untouched fragments moved > 0.05 pt | 0/3,512 | 0/3,512 |
+| Untouched fragments lost | 0 | 0 |
+| Pages losing fonts/XObjects/annotations | 0 | 0 |
+
+Extraction: 3 of 23 pages returned no text and 9 returned CJK text; all 7
+Japanese files now extract Japanese. Render: 0 failures; 12 pages warned only about
+non-embedded fonts drawn with a fallback.
+
+Fixed after the first run:
+
+- Japanese CID fonts without `/ToUnicode` (non-embedded MS-Gothic/Ryumin with
+  `Identity-H/V`, `H/V`, `EUC-H`, `90ms-RKSJ-H`) extracted no Japanese text; they
+  now decode through bundled Adobe-Japan1 tables (CJK pages with text: 1 → 9).
+- Existing-font replacement reported a match inside a Form XObject but rewrote
+  only the page stream (4/23 targets were not re-extracted).
+- Extraction ignored the advance of glyphs without a Unicode mapping, so text
+  after a custom-encoded space was placed too far left (5.24 pt on one line; the
+  replacement itself was correct and matched Poppler).
+
+Open:
+
+- Replacement does not yet match text in fonts with mixed one/two-byte CMaps
+  (`EUC-H`, `90ms-RKSJ-H`) or in `issue13343.pdf` (4 of 32 targets).
+
+This is a small diagnostic corpus, not a general accuracy claim.
+
+## Same-corpus extraction comparison
+
+`scripts/check-real-pdf-extract-compare.sh` extracts every page of the same 16
+PDFs with harumi, `pdf_oxide` 0.3.78 and `unpdf` 0.55.1 (5 in-process runs each,
+median), and compares each output with Poppler `pdftotext` 24.02 as a multiset
+of non-whitespace characters, so reading order and spacing are not scored.
+
+| Backend | Char recall | Char precision | Errors | Total median time |
+|---|---:|---:|---:|---:|
+| harumi | 0.607 | 0.947 | 0 | 56 ms |
+| pdf_oxide 0.3.78 | 0.612 | 0.954 | 0 | 208 ms |
+| unpdf 0.55.1 | 0.610 | 0.977 | 0 | 233 ms |
+
+Reading the numbers:
+
+- All three miss the same ~49k characters in `TAMReview.pdf`, which Poppler
+  decodes from glyph names; recall is otherwise close to Poppler for all three.
+- harumi is about 4x faster on this corpus. Its remaining recall gap is mostly
+  ligatures: it keeps `ﬁ`/`ﬂ` where Poppler and pdf_oxide emit `fi`/`fl`.
+- Poppler without `poppler-data` returns nothing for the six non-embedded Japanese
+  files, so they are compared by the `preview` field in the report. harumi and
+  pdf_oxide extract all six; unpdf misses `noembed-eucjp.pdf` and the Japanese
+  in `noembed-jis7.pdf`.
+- Weak spots seen in the previews: harumi emits Arabic presentation forms in
+  visual order (pdf_oxide and unpdf emit logical order), reads the vertical
+  sample left column first, and inserts fewer spaces between runs.
+
+Same host, same inputs; a small corpus, so treat it as a diagnostic.
 
 ## Open boundaries
 

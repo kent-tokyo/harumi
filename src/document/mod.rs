@@ -357,6 +357,7 @@ impl Document {
 
     /// Enables the ordered page-id cache so repeated `page`/`page_count`/
     /// `insert_blank_page` calls avoid re-walking the page tree.
+    #[cfg_attr(not(feature = "flow"), allow(dead_code))]
     pub(crate) fn enable_page_id_cache(&mut self) {
         self.page_id_cache = Some(self.inner.get_pages().into_values().collect());
     }
@@ -3496,6 +3497,28 @@ impl Document {
                     &preserve_ops,
                     None,
                 )?;
+                // Matches are also counted inside Form XObjects, so rewrite
+                // those with each form's own fonts as well.
+                let xobj_rewrites = crate::replace::rewrite_form_xobject_streams_preserve_font(
+                    &self.inner,
+                    item.page_id,
+                    &preserve_ops,
+                )?;
+                for (xobj_id, content) in xobj_rewrites {
+                    if let Ok(stream) = self
+                        .inner
+                        .get_object_mut(xobj_id)
+                        .and_then(|o| o.as_stream_mut())
+                    {
+                        stream.dict.remove(b"Filter");
+                        stream.dict.remove(b"DecodeParms");
+                        stream
+                            .dict
+                            .set("Length", Object::Integer(content.len() as i64));
+                        stream.content = content;
+                        stream.allows_compression = false;
+                    }
+                }
                 let new_stream_id = self
                     .inner
                     .add_object(Object::Stream(Stream::new(Dictionary::new(), new_content)));

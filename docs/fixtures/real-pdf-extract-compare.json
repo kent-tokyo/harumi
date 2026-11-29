@@ -1,0 +1,549 @@
+{
+  "tool": "real-pdf-extract-compare",
+  "version": 1,
+  "reference": "poppler pdftotext (non-whitespace character multiset)",
+  "runs_per_measurement": 5,
+  "backends": {
+    "harumi": {
+      "version": "workspace",
+      "documents": 16,
+      "errors": 0,
+      "reference_chars": 126680,
+      "matched_chars": 76929,
+      "extracted_chars": 81265,
+      "char_recall": 0.6072702873381749,
+      "char_precision": 0.9466436965483296,
+      "reference_cjk_chars": 3,
+      "matched_cjk_chars": 3,
+      "cjk_recall": 1.0,
+      "total_median_ms": 55.911134
+    },
+    "pdf_oxide": {
+      "version": "0.3.78",
+      "documents": 16,
+      "errors": 0,
+      "reference_chars": 126680,
+      "matched_chars": 77556,
+      "extracted_chars": 81302,
+      "char_recall": 0.6122197663403852,
+      "char_precision": 0.9539248726968587,
+      "reference_cjk_chars": 3,
+      "matched_cjk_chars": 3,
+      "cjk_recall": 1.0,
+      "total_median_ms": 216.48364499999997
+    },
+    "unpdf": {
+      "version": "0.55.1",
+      "documents": 16,
+      "errors": 0,
+      "reference_chars": 126680,
+      "matched_chars": 77235,
+      "extracted_chars": 79079,
+      "char_recall": 0.6096858225449953,
+      "char_precision": 0.9766815463017995,
+      "reference_cjk_chars": 3,
+      "matched_cjk_chars": 3,
+      "cjk_recall": 1.0,
+      "total_median_ms": 232.60469999999998
+    }
+  },
+  "documents": [
+    {
+      "file": "ArabicCIDTrueType.pdf",
+      "reference_chars": 76,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 68,
+          "matched_chars": 68,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.367909,
+          "preview": "ﺔﻴﺑﺮﻌﻟا طﻮﻄﳋا عاﻮﻧاﺔﻴﺑﺮﻌﻟا طﻮﻄﳋا عاﻮﻧاﺔﻴﺑﺮﻌﻟا طﻮﻄﳋا عاﻮﻧاﺔﻴﺑ"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 68,
+          "matched_chars": 28,
+          "matched_cjk_chars": 0,
+          "median_ms": 1.3138850000000002,
+          "preview": "انواع اﳋطوط العربية انواع اﳋطوط العربية انواع اﳋطوط العربية "
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 72,
+          "matched_chars": 24,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.757989,
+          "preview": "انواع الخطوط العربية انواع الخطوط العربية انواع الخطوط العرب"
+        }
+      }
+    },
+    {
+      "file": "ShowText-ShadingPattern.pdf",
+      "reference_chars": 133,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 141,
+          "matched_chars": 133,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.149312,
+          "preview": "2 Arial Arial Arial Arial Arial Arial Arial1 Helvetica Helve"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 141,
+          "matched_chars": 133,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.451417,
+          "preview": "1 Helvetica Helvetica Helvetica Helvetica Helvetica 2 Arial "
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 141,
+          "matched_chars": 133,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.188855,
+          "preview": "1 Helvetica Helvetica Helvetica Helvetica Helvetica 2 Arial "
+        }
+      }
+    },
+    {
+      "file": "TAMReview.pdf",
+      "reference_chars": 57172,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 11688,
+          "matched_chars": 8106,
+          "matched_cjk_chars": 0,
+          "median_ms": 12.542957000000001,
+          "preview": "Working Papers on Information SystemsISSN 1535-6078Overview "
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 11688,
+          "matched_chars": 8106,
+          "matched_cjk_chars": 0,
+          "median_ms": 54.840395,
+          "preview": "Working Papers on Information Systems ISSN 1535-6078 Overvie"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 9493,
+          "matched_chars": 8106,
+          "matched_cjk_chars": 0,
+          "median_ms": 77.971401,
+          "preview": "Working Papers on Information Systems ISSN 1535-6078 Overvie"
+        }
+      }
+    },
+    {
+      "file": "issue13343.pdf",
+      "reference_chars": 0,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 20,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.044795,
+          "preview": "(57)【要約】 (81)指定国・地域 AP"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 20,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.203173,
+          "preview": "(57)【要約】 (81)指定国・地域 AP"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 20,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.092448,
+          "preview": "(57)【要約】 (81)指定国・地域 AP"
+        }
+      }
+    },
+    {
+      "file": "issue1985.pdf",
+      "reference_chars": 0,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 0,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.13736,
+          "preview": ""
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 0,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.127878,
+          "preview": ""
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 0,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.091519,
+          "preview": ""
+        }
+      }
+    },
+    {
+      "file": "issue5704.pdf",
+      "reference_chars": 6,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 6,
+          "matched_chars": 6,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.037982,
+          "preview": "Ø°Ø°Ø°"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 3,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 6.167172,
+          "preview": "ذذذ"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 6,
+          "matched_chars": 6,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.058615,
+          "preview": "Ø°Ø°Ø°"
+        }
+      }
+    },
+    {
+      "file": "issue6286.pdf",
+      "reference_chars": 21,
+      "reference_cjk_chars": 3,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 21,
+          "matched_chars": 21,
+          "matched_cjk_chars": 3,
+          "median_ms": 4.605039,
+          "preview": "Example text: 好酸球%(Eos)"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 42,
+          "matched_chars": 21,
+          "matched_cjk_chars": 3,
+          "median_ms": 4.649686,
+          "preview": "Example text: 好酸球%(Eos) Example text: 好酸球%(Eos)"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 42,
+          "matched_chars": 21,
+          "matched_cjk_chars": 3,
+          "median_ms": 10.39762,
+          "preview": "Example text: 好酸球%(Eos) Example text: 好酸球%(Eos)"
+        }
+      }
+    },
+    {
+      "file": "issue7180.pdf",
+      "reference_chars": 18,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 18,
+          "matched_chars": 18,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.098709,
+          "preview": "AFLORAOFCALIFORNIA"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 18,
+          "matched_chars": 18,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.40367400000000003,
+          "preview": "A FLORA OF CALIFORNIA"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 18,
+          "matched_chars": 18,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.235171,
+          "preview": "A FLORA OF CALIFORNIA"
+        }
+      }
+    },
+    {
+      "file": "issue9534_reduced.pdf",
+      "reference_chars": 13,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 13,
+          "matched_chars": 13,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.0852,
+          "preview": "Cina, il Grande"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 13,
+          "matched_chars": 13,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.196374,
+          "preview": "Cina, il Grande"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 13,
+          "matched_chars": 13,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.26979400000000003,
+          "preview": "Cina, il Grande"
+        }
+      }
+    },
+    {
+      "file": "noembed-eucjp.pdf",
+      "reference_chars": 0,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 5,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.023901,
+          "preview": "あいうえお"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 5,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.09267199999999999,
+          "preview": "あいうえお"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 0,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.041631999999999995,
+          "preview": ""
+        }
+      }
+    },
+    {
+      "file": "noembed-identity-2.pdf",
+      "reference_chars": 0,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 12,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 1.77653,
+          "preview": "あAbstract012"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 12,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.154527,
+          "preview": "あAbstract÷øù"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 9,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.063417,
+          "preview": "あAbstract"
+        }
+      }
+    },
+    {
+      "file": "noembed-identity.pdf",
+      "reference_chars": 7,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 12,
+          "matched_chars": 7,
+          "matched_cjk_chars": 0,
+          "median_ms": 1.794249,
+          "preview": "ABCあいうえお1231"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 12,
+          "matched_chars": 7,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.25003200000000003,
+          "preview": "ABC あいうえお123 1"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 11,
+          "matched_chars": 6,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.158542,
+          "preview": "ABC あいうえお 123"
+        }
+      }
+    },
+    {
+      "file": "noembed-jis7.pdf",
+      "reference_chars": 7,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 12,
+          "matched_chars": 7,
+          "matched_cjk_chars": 0,
+          "median_ms": 1.317692,
+          "preview": "ABCあいうえお1231"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 12,
+          "matched_chars": 7,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.33812000000000003,
+          "preview": "ABC あいうえお123 1"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 6,
+          "matched_chars": 6,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.190282,
+          "preview": "ABC 123"
+        }
+      }
+    },
+    {
+      "file": "noembed-sjis.pdf",
+      "reference_chars": 0,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 5,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.029313,
+          "preview": "あいうえお"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 5,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.07195,
+          "preview": "あいうえお"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 5,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.053851,
+          "preview": "あいうえお"
+        }
+      }
+    },
+    {
+      "file": "tracemonkey.pdf",
+      "reference_chars": 69227,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 69236,
+          "matched_chars": 68550,
+          "matched_cjk_chars": 0,
+          "median_ms": 30.933301,
+          "preview": "Trace-basedJust-in-TimeTypeSpecializationforDynamicLanguages"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 69255,
+          "matched_chars": 69223,
+          "matched_cjk_chars": 0,
+          "median_ms": 146.88526299999998,
+          "preview": "Trace-based Just-in-Time Type Specialization for Dynamic Lan"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 69235,
+          "matched_chars": 68902,
+          "matched_cjk_chars": 0,
+          "median_ms": 141.84633699999998,
+          "preview": "Trace-based Just-in-Time Type Specialization for Dynamic Lan"
+        }
+      }
+    },
+    {
+      "file": "vertical.pdf",
+      "reference_chars": 0,
+      "reference_cjk_chars": 0,
+      "results": {
+        "harumi": {
+          "error": null,
+          "extracted_chars": 8,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 1.9668849999999998,
+          "preview": "あいうえお日本語"
+        },
+        "pdf_oxide": {
+          "error": null,
+          "extracted_chars": 8,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.33742700000000003,
+          "preview": "日本語 あいうえお"
+        },
+        "unpdf": {
+          "error": null,
+          "extracted_chars": 8,
+          "matched_chars": 0,
+          "matched_cjk_chars": 0,
+          "median_ms": 0.18722699999999998,
+          "preview": "日本語あいうえお"
+        }
+      }
+    }
+  ],
+  "reference_version": "pdftotext version 24.02.0"
+}
