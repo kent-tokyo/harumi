@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- New `render` feature (off by default): `Document::render_page` rasterises a
+  page to straight RGBA8 with tiny-skia, in pure Rust and on WASM.
+  `RenderOptions` sets the scale or a fit box, the background, a region (tile)
+  and anti-aliasing; `Document::render_size` gives the raster size for tiling.
+  This release covers the graphics state, paths, clipping, Device/ICC/Lab/
+  Indexed/Separation/DeviceN colour, axial and radial shadings, tiling
+  patterns, Form XObjects, transparency groups, soft masks, optional content,
+  the CropBox, `/Rotate` and `/UserUnit`. Unsupported operators are reported in
+  `RenderedPage::warnings` without stopping the page (#143).
+
 ## [1.24.0] — 2026-11-29
 
 ### Added

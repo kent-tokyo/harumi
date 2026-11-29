@@ -82,6 +82,9 @@ jobs:
       - name: Build (wasm32, draw+ocr+flow features)
         if: ${{ !cancelled() }}
         run: cargo build --target wasm32-unknown-unknown --features draw,ocr,flow
+      - name: Build (wasm32, render feature)
+        if: ${{ !cancelled() }}
+        run: cargo build --target wasm32-unknown-unknown --features render
       - name: Test (Node.js runner, no browser needed)
         if: ${{ !cancelled() }}
         run: wasm-pack test --node -- --test wasm_smoke
@@ -131,6 +134,9 @@ jobs:
       - name: SVG visual render contract
         if: ${{ !cancelled() }}
         run: bash scripts/check-svg-render-fixture.sh
+      - name: Page rendering vs Poppler (render feature)
+        if: ${{ !cancelled() }}
+        run: bash scripts/check-render-fixture.sh
       - name: Pdfium runner compile contract
         if: ${{ !cancelled() }}
         run: PDFIUM_COMPILE_ONLY=1 bash scripts/check-pdfium-render-fixture.sh
@@ -155,6 +161,13 @@ jobs:
           name: report-generation-poppler
           path: /tmp/harumi-report-generation-fixture
           if-no-files-found: error
+      - name: Upload page rendering artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: render-vs-poppler
+          path: /tmp/harumi-render-fixture
+          if-no-files-found: ignore
       - name: Upload SVG render artifacts
         if: always()
         uses: actions/upload-artifact@v7

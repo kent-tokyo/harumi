@@ -33,6 +33,7 @@ pub struct PageHandle<'doc> {
     pub(super) page_id: ObjectId,
 }
 
+#[cfg(feature = "draw")]
 fn validate_dash_pattern(array: &[f32], phase: f32, label: &str) -> Result<()> {
     if array.is_empty()
         || array
