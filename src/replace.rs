@@ -5,7 +5,10 @@ use crate::extract::{
     decode_hex_bytes, is_pdf_delimiter, is_pdf_whitespace, page_content_streams,
     parse_literal_string, resolve_dict,
 };
-use crate::font::{FontHandle, face::Face};
+use crate::font::FontHandle;
+
+#[path = "replace_engine.rs"]
+mod engine;
 
 pub(crate) struct TextReplaceOp {
     pub font: FontHandle,
@@ -221,57 +224,18 @@ fn count_matches_in_raw_streams(
 
     for &bytes in streams {
         let ops = parse_ops(bytes);
-        let segments = collect_char_segments(&ops, fonts);
-
-        for seg in &segments {
-            let text: String = seg.chars.iter().map(|e| e.ch).collect();
-
-            // SECURITY: Prevent ReDoS (algorithmic complexity attack).
-            // Naive substring search is O(n*m); limit to prevent excessive CPU.
-            const MAX_SEARCH_COMPLEXITY: usize = 100_000_000;
-            let search_complexity = text.len().saturating_mul(old_text.len());
-            if search_complexity > MAX_SEARCH_COMPLEXITY {
-                return Err(crate::Error::InvalidInput(format!(
-                    "text search complexity too high ({}*{} > {}); text or pattern too long",
-                    text.len(),
-                    old_text.len(),
-                    MAX_SEARCH_COMPLEXITY
-                )));
-            }
-
-            let mut pos = 0usize;
-            while let Some(byte_idx) = text[pos..].find(old_text) {
-                if let Some(new) = new_text {
-                    validate_chars_in_font(new, &seg.font_name, fonts)?;
-                }
-                total += 1;
-                pos += byte_idx + old_text.len();
-            }
+        // SECURITY: Prevent excessive CPU on huge inputs (naive search is O(n*m)).
+        const MAX_SEARCH_COMPLEXITY: usize = 100_000_000;
+        let search_complexity = bytes.len().saturating_mul(old_text.len());
+        if search_complexity > MAX_SEARCH_COMPLEXITY {
+            return Err(crate::Error::InvalidInput(format!(
+                "text search complexity too high ({}*{} > {}); text or pattern too long",
+                bytes.len(),
+                old_text.len(),
+                MAX_SEARCH_COMPLEXITY
+            )));
         }
-
-        // Cross-Tf pass: count matches that span a font boundary.
-        // Same-font matches are already counted above; the `first_font != last_font`
-        // guard prevents double-counting.
-        if plen > 0 {
-            let cross_segs = collect_cross_tf_segments(&ops, fonts);
-            for seg in &cross_segs {
-                let text_chars: Vec<char> = seg.chars.iter().map(|e| e.ch).collect();
-                let mut pos = 0usize;
-                while pos + plen <= text_chars.len() {
-                    if text_chars[pos..pos + plen] == pattern_chars[..] {
-                        let char_end = pos + plen;
-                        let first_font = &seg.chars[pos].font_name;
-                        let last_font = &seg.chars[char_end - 1].font_name;
-                        if first_font != last_font {
-                            total += 1;
-                        }
-                        pos = char_end;
-                    } else {
-                        pos += 1;
-                    }
-                }
-            }
-        }
+        total += engine::count_line_matches(&ops, fonts, old_text, new_text)?;
 
         // Cross-BT pass: count matches spanning multiple BT/ET blocks.
         // Chrome/Skia Type3 PDFs place one character per BT/Tj/ET block, so
@@ -497,24 +461,6 @@ pub(crate) fn rewrite_form_xobject_streams(
     results
 }
 
-/// Rewrite all content streams for a page using the font already embedded in the PDF.
-/// Returns the rewritten bytes, or `Err` if a character in any `new_text` is absent from
-/// the font's ToUnicode mapping.
-/// Emit a single Tj operator with optional width compensation via Td.
-///
-/// Helper to reduce duplication in Tj/Td emission patterns.
-/// Emits: `<hex_str> Tj` followed by `delta 0 Td` if delta is significant.
-fn emit_tj_with_width_delta(out: &mut Vec<u8>, text_hex: &[u8], width_delta: f32) {
-    out.extend_from_slice(&encode_str_hex(text_hex));
-    out.extend_from_slice(b" Tj\n");
-    // SECURITY: Clamp width_delta to prevent NaN/Infinity in PDF output.
-    let clamped_delta = width_delta.clamp(-1_000_000.0, 1_000_000.0);
-    if clamped_delta.is_finite() && clamped_delta.abs() > 0.01 {
-        push_number(out, clamped_delta);
-        out.extend_from_slice(b" 0 Td\n");
-    }
-}
-
 pub(crate) fn rewrite_page_streams_preserve_font(
     doc: &lopdf::Document,
     page_id: lopdf::ObjectId,
@@ -548,301 +494,12 @@ fn rewrite_stream_preserve_font(
     if replacements.is_empty() {
         return Ok(bytes.to_vec());
     }
-
     let ops = parse_ops(bytes);
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut last_copied = 0usize;
-
-    // Pre-compute cross-op matches.
-    let cross_op = find_cross_op_matches_preserve(&ops, replacements, existing_fonts);
-    let mut op_role: HashMap<usize, (usize, u8)> = HashMap::new();
-    for (co_idx, co) in cross_op.iter().enumerate() {
-        op_role.insert(co.first_op, (co_idx, 0));
-        for mid in co.first_op + 1..co.last_op {
-            op_role.insert(mid, (co_idx, 1));
-        }
-        op_role.insert(co.last_op, (co_idx, 2));
-    }
-
-    let mut in_bt = false;
-    let mut cur_font: Vec<u8> = Vec::new();
-    let mut cur_size: f32 = 12.0;
-
-    for (op_idx, op) in ops.iter().enumerate() {
-        match op.keyword.as_slice() {
-            b"BT" => {
-                in_bt = true;
-                cur_font.clear();
-            }
-            b"ET" => {
-                in_bt = false;
-            }
-            b"Tf" if in_bt => {
-                if let (Some(Operand::Name(name)), Some(Operand::Num(size))) =
-                    (op.operands.first(), op.operands.get(1))
-                {
-                    cur_font = name.clone();
-                    cur_size = *size;
-                }
-            }
-            // Suppress horizontal Td/TD ops that fall inside a cross-op match region.
-            b"Td" | b"TD" if in_bt => {
-                if let Some(&(_co_idx, _role)) = op_role.get(&op_idx) {
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    last_copied = op.end;
-                }
-            }
-            b"Tj" if in_bt => {
-                // Cross-op match.
-                if let Some(&(co_idx, role)) = op_role.get(&op_idx) {
-                    let co = &cross_op[co_idx];
-                    let r = &replacements[co.replacement_idx];
-                    let fi = match existing_fonts.get(&co.font_name) {
-                        Some(fi) => fi,
-                        None => {
-                            last_copied = op.end;
-                            continue;
-                        }
-                    };
-                    let char_to_gid: HashMap<char, u16> =
-                        fi.to_unicode.iter().map(|(&gid, &ch)| (ch, gid)).collect();
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    match role {
-                        0 => {
-                            emit_quote_prefix(&mut out, op.quote_prefix);
-                            if !co.prefix_raw.is_empty() {
-                                out.extend_from_slice(&encode_str_hex(&co.prefix_raw));
-                                out.extend_from_slice(b" Tj\n");
-                            }
-                            let new_bytes =
-                                encode_chars_as_bytes(&r.new_text, &char_to_gid, fi.bytes_per_char);
-                            out.extend_from_slice(&encode_str_hex(&new_bytes));
-                            out.extend_from_slice(b" Tj\n");
-                        }
-                        1 => {
-                            emit_quote_prefix(&mut out, op.quote_prefix);
-                        }
-                        _ => {
-                            emit_quote_prefix(&mut out, op.quote_prefix);
-                            if !co.suffix_raw.is_empty() {
-                                out.extend_from_slice(&encode_str_hex(&co.suffix_raw));
-                                out.extend_from_slice(b" Tj\n");
-                            }
-                            let new_bytes =
-                                encode_chars_as_bytes(&r.new_text, &char_to_gid, fi.bytes_per_char);
-                            let orig_w = co.orig_width * co.font_size;
-                            let new_w =
-                                orig_width(&new_bytes, &co.font_name, co.font_size, existing_fonts);
-                            let delta = orig_w - new_w;
-                            if delta.abs() > 0.01 {
-                                push_number(&mut out, delta);
-                                out.extend_from_slice(b" 0 Td\n");
-                            }
-                        }
-                    }
-                    last_copied = op.end;
-                    continue;
-                }
-                // Single-op match.
-                let str_bytes = match op.operands.first() {
-                    Some(Operand::Str(b)) => b.clone(),
-                    _ => continue,
-                };
-                let decoded = decode_str(&str_bytes, &cur_font, existing_fonts);
-                if let Some(r) = replacements.iter().find(|r| r.old_text == decoded) {
-                    let fi = match existing_fonts.get(&cur_font) {
-                        Some(fi) => fi,
-                        None => continue,
-                    };
-                    let char_to_gid: HashMap<char, u16> =
-                        fi.to_unicode.iter().map(|(&gid, &ch)| (ch, gid)).collect();
-                    let font_name_str = String::from_utf8_lossy(&cur_font).into_owned();
-                    for ch in r.new_text.chars() {
-                        if !char_to_gid.contains_key(&ch) {
-                            return Err(crate::Error::FontCharNotMapped {
-                                ch,
-                                font_name: font_name_str.clone(),
-                            });
-                        }
-                    }
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    emit_quote_prefix(&mut out, op.quote_prefix);
-
-                    // Check if wrapping is requested for this replacement.
-                    if let Some(wp) = wrap_params_by_old_text.and_then(|m| m.get(&r.old_text)) {
-                        // Parse TTF font and wrap the replacement text.
-                        let face = match Face::parse(&wp.font_bytes, 0) {
-                            Ok(f) => f,
-                            Err(_) => {
-                                // If font parsing fails, fall back to single-line replacement.
-                                let new_bytes = encode_chars_as_bytes(
-                                    &r.new_text,
-                                    &char_to_gid,
-                                    fi.bytes_per_char,
-                                );
-                                let orig_w =
-                                    orig_width(&str_bytes, &cur_font, cur_size, existing_fonts);
-                                let new_w =
-                                    orig_width(&new_bytes, &cur_font, cur_size, existing_fonts);
-                                let delta = orig_w - new_w;
-                                emit_tj_with_width_delta(&mut out, &new_bytes, delta);
-                                last_copied = op.end;
-                                continue;
-                            }
-                        };
-
-                        let lines =
-                            crate::wrap_paragraph(&r.new_text, &face, cur_size, wp.max_width);
-                        let orig_w = orig_width(&str_bytes, &cur_font, cur_size, existing_fonts);
-
-                        // Emit each line as a separate Tj operator with Td between them.
-                        for (i, line) in lines.iter().enumerate() {
-                            let line_bytes =
-                                encode_chars_as_bytes(line, &char_to_gid, fi.bytes_per_char);
-                            out.extend_from_slice(&encode_str_hex(&line_bytes));
-                            out.extend_from_slice(b" Tj\n");
-
-                            // Move down after each line except the last.
-                            if i < lines.len() - 1 {
-                                out.extend_from_slice(b"0 ");
-                                push_number(&mut out, -wp.line_height);
-                                out.extend_from_slice(b" Td\n");
-                            }
-                        }
-
-                        // Apply width compensation only to the final line.
-                        // DESIGN: The horizontal space consumed by wrapped text is determined by the
-                        // last line's width (lines prior to the last are on separate rows and don't
-                        // affect the text cursor position for content following this replacement).
-                        // We compare the original (unwrapped) text width against the final line width
-                        // and emit a Td offset to adjust horizontal position after the replacement.
-                        // This ensures that text following the replacement is positioned correctly
-                        // relative to where the original single-line text would have ended.
-                        if let Some(last_line) = lines.last() {
-                            let last_bytes =
-                                encode_chars_as_bytes(last_line, &char_to_gid, fi.bytes_per_char);
-                            let last_w =
-                                orig_width(&last_bytes, &cur_font, cur_size, existing_fonts);
-                            let delta = orig_w - last_w;
-                            if delta.abs() > 0.01 {
-                                push_number(&mut out, delta);
-                                out.extend_from_slice(b" 0 Td\n");
-                            }
-                        }
-                    } else {
-                        // Single-line replacement (no wrapping).
-                        let new_bytes =
-                            encode_chars_as_bytes(&r.new_text, &char_to_gid, fi.bytes_per_char);
-                        let orig_w = orig_width(&str_bytes, &cur_font, cur_size, existing_fonts);
-                        let new_w = orig_width(&new_bytes, &cur_font, cur_size, existing_fonts);
-                        let delta = orig_w - new_w;
-                        emit_tj_with_width_delta(&mut out, &new_bytes, delta);
-                    }
-
-                    last_copied = op.end;
-                }
-            }
-            b"TJ" if in_bt => {
-                if let Some(&(co_idx, role)) = op_role.get(&op_idx) {
-                    let co = &cross_op[co_idx];
-                    let r = &replacements[co.replacement_idx];
-                    let fi = match existing_fonts.get(&co.font_name) {
-                        Some(fi) => fi,
-                        None => {
-                            last_copied = op.end;
-                            continue;
-                        }
-                    };
-                    let char_to_gid: HashMap<char, u16> =
-                        fi.to_unicode.iter().map(|(&gid, &ch)| (ch, gid)).collect();
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    match role {
-                        0 => {
-                            if !co.prefix_raw.is_empty() {
-                                out.extend_from_slice(&encode_str_hex(&co.prefix_raw));
-                                out.extend_from_slice(b" Tj\n");
-                            }
-                            let new_bytes =
-                                encode_chars_as_bytes(&r.new_text, &char_to_gid, fi.bytes_per_char);
-                            out.extend_from_slice(&encode_str_hex(&new_bytes));
-                            out.extend_from_slice(b" Tj\n");
-                        }
-                        1 => {}
-                        _ => {
-                            if !co.suffix_raw.is_empty() {
-                                out.extend_from_slice(&encode_str_hex(&co.suffix_raw));
-                                out.extend_from_slice(b" Tj\n");
-                            }
-                            let new_bytes =
-                                encode_chars_as_bytes(&r.new_text, &char_to_gid, fi.bytes_per_char);
-                            let orig_w = co.orig_width * co.font_size;
-                            let new_w =
-                                orig_width(&new_bytes, &co.font_name, co.font_size, existing_fonts);
-                            let delta = orig_w - new_w;
-                            if delta.abs() > 0.01 {
-                                push_number(&mut out, delta);
-                                out.extend_from_slice(b" 0 Td\n");
-                            }
-                        }
-                    }
-                    last_copied = op.end;
-                    continue;
-                }
-                // Single-op TJ match.
-                let arr = match op.operands.first() {
-                    Some(Operand::Array(a)) => a.clone(),
-                    _ => continue,
-                };
-                let any_match = arr.iter().any(|elem| {
-                    if let ArrElem::Str(b) = elem {
-                        let decoded = decode_str(b, &cur_font, existing_fonts);
-                        replacements.iter().any(|r| r.old_text == decoded)
-                    } else {
-                        false
-                    }
-                });
-                if any_match {
-                    let fi = match existing_fonts.get(&cur_font) {
-                        Some(fi) => fi,
-                        None => continue,
-                    };
-                    let char_to_gid: HashMap<char, u16> =
-                        fi.to_unicode.iter().map(|(&gid, &ch)| (ch, gid)).collect();
-                    let font_name_str = String::from_utf8_lossy(&cur_font).into_owned();
-                    for elem in &arr {
-                        if let ArrElem::Str(b) = elem {
-                            let decoded = decode_str(b, &cur_font, existing_fonts);
-                            if let Some(r) = replacements.iter().find(|r| r.old_text == decoded) {
-                                for ch in r.new_text.chars() {
-                                    if !char_to_gid.contains_key(&ch) {
-                                        return Err(crate::Error::FontCharNotMapped {
-                                            ch,
-                                            font_name: font_name_str.clone(),
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    let fragment = emit_tj_array_preserve(
-                        &arr,
-                        replacements,
-                        &cur_font,
-                        cur_size,
-                        existing_fonts,
-                        fi,
-                        &char_to_gid,
-                    );
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    out.extend_from_slice(&fragment);
-                    last_copied = op.end;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    out.extend_from_slice(&bytes[last_copied..]);
+    let mode = engine::Mode::Preserve {
+        reps: replacements,
+        wrap: wrap_params_by_old_text,
+    };
+    let (out, _) = engine::rewrite(bytes, &ops, &mode, existing_fonts)?;
     Ok(out)
 }
 
@@ -852,7 +509,8 @@ fn rewrite_stream_preserve_font(
 
 /// Returns `(rewritten_bytes, fonts_used)`.
 /// `fonts_used` contains the `new_pdf_font_name` values of replacements that were actually applied.
-/// Supports replacements that span multiple consecutive Tj/TJ operators (cross-operator matching).
+/// Matches may start/end anywhere inside a `Tj`/`TJ` and span several operators,
+/// font switches and BT/ET blocks (see [`engine`]).
 pub(crate) fn rewrite_content_stream(
     bytes: &[u8],
     replacements: &[ResolvedReplacement],
@@ -861,330 +519,82 @@ pub(crate) fn rewrite_content_stream(
     if replacements.is_empty() {
         return (bytes.to_vec(), std::collections::HashSet::new());
     }
-
-    let ops = parse_ops(bytes);
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + bytes.len() / 4);
-    let mut last_copied = 0usize;
-    let mut fonts_used: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
-
-    // Pre-compute cross-op matches (first_op != last_op).
-    let cross_op = find_cross_op_matches(&ops, replacements, existing_fonts);
-    // Map each op_idx to (cross_op index, role: 0=first 1=middle 2=last).
-    let mut op_role: HashMap<usize, (usize, u8)> = HashMap::new();
-    for (co_idx, co) in cross_op.iter().enumerate() {
-        op_role.insert(co.first_op, (co_idx, 0));
-        for mid in co.first_op + 1..co.last_op {
-            op_role.insert(mid, (co_idx, 1));
+    // Pass 1: matches spanning BT/ET blocks (Chrome/Skia Type3 pattern).
+    let (bytes, mut fonts_used) = rewrite_cross_bt(bytes, replacements, existing_fonts);
+    // Pass 2: intra-BT line matches.  Text emitted by pass 1 uses the new font,
+    // which is not in `existing_fonts`, so it cannot be matched again.
+    let ops = parse_ops(&bytes);
+    let mode = engine::Mode::NewFont(replacements);
+    match engine::rewrite(&bytes, &ops, &mode, existing_fonts) {
+        Ok((out, used)) => {
+            fonts_used.extend(used);
+            (out, fonts_used)
         }
-        op_role.insert(co.last_op, (co_idx, 2));
+        Err(_) => (bytes, fonts_used),
     }
+}
 
-    // Pre-compute Tz scale for each cross-op match.
-    // Tz compresses/expands the replacement text so it occupies the same horizontal
-    // space as the original.  Only applied when 70% ≤ scale ≤ 130% to avoid
-    // illegible compression; outside that range we fall back to Td compensation.
-    // Skipped when font_size_override is set (we want the natural width of the override size).
-    let co_tz_scale: Vec<Option<f32>> = cross_op
-        .iter()
-        .map(|co| {
-            let r = &replacements[co.replacement_idx];
-            if r.has_size_or_spacing_override() {
-                return None;
-            }
-            let orig_w = co.orig_width * co.font_size;
-            let new_w = new_width(r, co.font_size);
-            if new_w > 0.0 {
-                let s = orig_w / new_w * 100.0;
-                if (70.0..=130.0).contains(&s) {
-                    Some(s)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    // Pre-compute cross-BT matches (spans BT/ET boundaries — Chrome/Skia Type3 pattern
-    // where each character lives in its own BT/Tj/ET block).
+/// Rewrite matches that span multiple BT/ET blocks.  Each match is condensed
+/// into the first block; the remaining blocks of the match are dropped.
+fn rewrite_cross_bt(
+    bytes: &[u8],
+    replacements: &[ResolvedReplacement],
+    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
+) -> (Vec<u8>, std::collections::HashSet<Vec<u8>>) {
+    let mut fonts_used = std::collections::HashSet::new();
+    let ops = parse_ops(bytes);
     let cross_bt = find_cross_bt_matches(&ops, replacements, existing_fonts);
+    if cross_bt.is_empty() {
+        return (bytes.to_vec(), fonts_used);
+    }
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut last_copied = 0usize;
     let mut first_bt_to_cbt: HashMap<usize, usize> = HashMap::new();
     for (cbt_idx, cbt) in cross_bt.iter().enumerate() {
         first_bt_to_cbt.insert(cbt.first_bt_op, cbt_idx);
     }
-
-    let mut in_bt = false;
-    let mut cur_font: Vec<u8> = Vec::new();
-    let mut cur_size: f32 = 12.0;
-    // Op index of the last ET of an active cross-BT suppression region (inclusive).
     let mut skip_bt_end: Option<usize> = None;
-
     for (op_idx, op) in ops.iter().enumerate() {
-        // Skip ops within an active cross-BT suppression region.
         if let Some(skip_end) = skip_bt_end {
             if op_idx <= skip_end {
                 continue;
             }
             skip_bt_end = None;
         }
-        // Check if this BT opens a cross-BT match.
-        if op.keyword.as_slice() == b"BT"
-            && let Some(&cbt_idx) = first_bt_to_cbt.get(&op_idx)
-        {
-            let cbt = &cross_bt[cbt_idx];
-            let r = &replacements[cbt.replacement_idx];
-            // Copy everything up to (but not including) this BT.
-            out.extend_from_slice(&bytes[last_copied..op.start]);
-            // Copy the block setup: BT through (not including) the anchor Tj.
-            out.extend_from_slice(&bytes[op.start..ops[cbt.anchor_tj_op].start]);
-            // Emit prefix chars (if the anchor Tj has chars before the match).
-            if !cbt.prefix_raw.is_empty() {
-                out.extend_from_slice(&encode_str_hex(&cbt.prefix_raw));
-                out.extend_from_slice(b" Tj\n");
-            }
-            // Emit replacement: font switch + text + restore font + width comp.
-            let display_fs = r.display_size(cbt.font_size);
-            let orig_w = cbt.orig_width * cbt.font_size;
-            let new_w = effective_new_width(r, display_fs);
-            let delta = orig_w - new_w;
-            out.extend_from_slice(&emit_replacement(r, &cbt.font_name, cbt.font_size, delta));
-            // Emit suffix chars (if the last Tj has chars after the match).
-            if !cbt.suffix_raw.is_empty() {
-                out.extend_from_slice(&encode_str_hex(&cbt.suffix_raw));
-                out.extend_from_slice(b" Tj\n");
-            }
-            out.extend_from_slice(b"ET\n");
-            fonts_used.insert(r.new_pdf_font_name.clone());
-            last_copied = ops[cbt.last_et_op].end;
-            skip_bt_end = Some(cbt.last_et_op);
+        if op.keyword.as_slice() != b"BT" {
             continue;
         }
-        match op.keyword.as_slice() {
-            b"BT" => {
-                in_bt = true;
-                cur_font.clear();
-            }
-            b"ET" => {
-                in_bt = false;
-            }
-            b"Tf" if in_bt => {
-                if let (Some(Operand::Name(name)), Some(Operand::Num(size))) =
-                    (op.operands.first(), op.operands.get(1))
-                {
-                    cur_font = name.clone();
-                    cur_size = *size;
-                }
-                // Suppress intermediate Tf ops inside a cross-Tf match region.
-                if let Some(&(_co_idx, role)) = op_role.get(&op_idx)
-                    && role == 1
-                {
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    last_copied = op.end;
-                }
-            }
-            // Suppress horizontal Td/TD ops that fall inside a cross-op match region.
-            // These are per-character advance operators common in Japanese PDFs.
-            b"Td" | b"TD" if in_bt => {
-                if let Some(&(_co_idx, _role)) = op_role.get(&op_idx) {
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    last_copied = op.end;
-                }
-            }
-            // Suppress Tm (absolute position reset) inside a cross-op match region.
-            // Japanese PDFs use per-character Tm for individual character placement on
-            // the same visual line; suppressing them keeps the replacement at the first
-            // character's position and prevents spurious cursor repositioning.
-            b"Tm" if in_bt && op_role.contains_key(&op_idx) => {
-                out.extend_from_slice(&bytes[last_copied..op.start]);
-                last_copied = op.end;
-            }
-            // Suppress text-state ops inside a cross-op match region.
-            // Tc/Tw/Tz/TL/Ts affect spacing/scaling of the original glyphs; since
-            // the replacement emits entirely new glyphs in a new font, suppressing
-            // them has no visual impact on the replacement text.
-            b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Ts" if in_bt && op_role.contains_key(&op_idx) => {
-                out.extend_from_slice(&bytes[last_copied..op.start]);
-                last_copied = op.end;
-            }
-            b"Tj" if in_bt => {
-                // Cross-op match handling takes priority.
-                if let Some(&(co_idx, role)) = op_role.get(&op_idx) {
-                    let co = &cross_op[co_idx];
-                    let r = &replacements[co.replacement_idx];
-                    let tz = co_tz_scale[co_idx];
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    match role {
-                        0 => {
-                            emit_quote_prefix(&mut out, op.quote_prefix);
-                            // First op: emit prefix + replacement (no suffix/comp yet).
-                            if !co.prefix_raw.is_empty() {
-                                out.extend_from_slice(&encode_str_hex(&co.prefix_raw));
-                                out.extend_from_slice(b" Tj\n");
-                            }
-                            emit_cross_op_replacement(&mut out, r, co, tz);
-                            fonts_used.insert(r.new_pdf_font_name.clone());
-                        }
-                        1 => {
-                            emit_quote_prefix(&mut out, op.quote_prefix);
-                        }
-                        _ => {
-                            emit_quote_prefix(&mut out, op.quote_prefix);
-                            // Last op: emit suffix + width compensation (Td only if no Tz).
-                            if !co.suffix_raw.is_empty() {
-                                out.extend_from_slice(&encode_str_hex(&co.suffix_raw));
-                                out.extend_from_slice(b" Tj\n");
-                            }
-                            if tz.is_none() {
-                                let display_fs = r.display_size(co.font_size);
-                                let orig_w = co.orig_width * co.font_size;
-                                let new_w = effective_new_width(r, display_fs);
-                                let delta = orig_w - new_w;
-                                if delta.abs() > 0.01 {
-                                    push_number(&mut out, delta);
-                                    out.extend_from_slice(b" 0 Td\n");
-                                }
-                            }
-                        }
-                    }
-                    last_copied = op.end;
-                    continue;
-                }
-                // Single-op match (existing logic).
-                let str_bytes = match op.operands.first() {
-                    Some(Operand::Str(b)) => b,
-                    _ => continue,
-                };
-                let decoded = decode_str(str_bytes, &cur_font, existing_fonts);
-                if let Some(r) = find_replacement(&decoded, replacements) {
-                    let display_fs = r.display_size(cur_size);
-                    let orig_w = orig_width(str_bytes, &cur_font, cur_size, existing_fonts);
-                    let new_w = effective_new_width(r, display_fs);
-                    let delta = orig_w - new_w;
-                    let fragment = emit_replacement(r, &cur_font, cur_size, delta);
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    emit_quote_prefix(&mut out, op.quote_prefix);
-                    out.extend_from_slice(&fragment);
-                    last_copied = op.end;
-                    fonts_used.insert(r.new_pdf_font_name.clone());
-                }
-            }
-            b"TJ" if in_bt => {
-                if let Some(&(co_idx, role)) = op_role.get(&op_idx) {
-                    let co = &cross_op[co_idx];
-                    let r = &replacements[co.replacement_idx];
-                    let tz = co_tz_scale[co_idx];
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    match role {
-                        0 => {
-                            emit_quote_prefix(&mut out, op.quote_prefix);
-                            if !co.prefix_raw.is_empty() {
-                                out.extend_from_slice(&encode_str_hex(&co.prefix_raw));
-                                out.extend_from_slice(b" Tj\n");
-                            }
-                            emit_cross_op_replacement(&mut out, r, co, tz);
-                            fonts_used.insert(r.new_pdf_font_name.clone());
-                        }
-                        1 => {
-                            emit_quote_prefix(&mut out, op.quote_prefix);
-                        }
-                        _ => {
-                            emit_quote_prefix(&mut out, op.quote_prefix);
-                            if !co.suffix_raw.is_empty() {
-                                out.extend_from_slice(&encode_str_hex(&co.suffix_raw));
-                                out.extend_from_slice(b" Tj\n");
-                            }
-                            if tz.is_none() {
-                                let display_fs = r.display_size(co.font_size);
-                                let orig_w = co.orig_width * co.font_size;
-                                let new_w = effective_new_width(r, display_fs);
-                                let delta = orig_w - new_w;
-                                if delta.abs() > 0.01 {
-                                    push_number(&mut out, delta);
-                                    out.extend_from_slice(b" 0 Td\n");
-                                }
-                            }
-                        }
-                    }
-                    last_copied = op.end;
-                    continue;
-                }
-                // Single-op TJ match.
-                let arr = match op.operands.first() {
-                    Some(Operand::Array(a)) => a,
-                    _ => continue,
-                };
-                let any_match = arr.iter().any(|elem| {
-                    if let ArrElem::Str(b) = elem {
-                        let decoded = decode_str(b, &cur_font, existing_fonts);
-                        find_replacement(&decoded, replacements).is_some()
-                    } else {
-                        false
-                    }
-                });
-                if any_match {
-                    let (fragment, used) = emit_tj_array(
-                        &arr.clone(),
-                        replacements,
-                        &cur_font,
-                        cur_size,
-                        existing_fonts,
-                    );
-                    out.extend_from_slice(&bytes[last_copied..op.start]);
-                    emit_quote_prefix(&mut out, op.quote_prefix);
-                    out.extend_from_slice(&fragment);
-                    last_copied = op.end;
-                    fonts_used.extend(used);
-                }
-            }
-            _ => {}
+        let Some(&cbt_idx) = first_bt_to_cbt.get(&op_idx) else {
+            continue;
+        };
+        let cbt = &cross_bt[cbt_idx];
+        let r = &replacements[cbt.replacement_idx];
+        out.extend_from_slice(&bytes[last_copied..op.start]);
+        out.extend_from_slice(&bytes[op.start..ops[cbt.anchor_tj_op].start]);
+        if !cbt.prefix_raw.is_empty() {
+            out.extend_from_slice(&encode_str_hex(&cbt.prefix_raw));
+            out.extend_from_slice(b" Tj\n");
         }
+        let display_fs = r.display_size(cbt.font_size);
+        let orig_w = cbt.orig_width * cbt.font_size;
+        let new_w = effective_new_width(r, display_fs);
+        out.extend_from_slice(&emit_replacement(
+            r,
+            &cbt.font_name,
+            cbt.font_size,
+            orig_w - new_w,
+        ));
+        if !cbt.suffix_raw.is_empty() {
+            out.extend_from_slice(&encode_str_hex(&cbt.suffix_raw));
+            out.extend_from_slice(b" Tj\n");
+        }
+        out.extend_from_slice(b"ET\n");
+        fonts_used.insert(r.new_pdf_font_name.clone());
+        last_copied = ops[cbt.last_et_op].end;
+        skip_bt_end = Some(cbt.last_et_op);
     }
-
     out.extend_from_slice(&bytes[last_copied..]);
     (out, fonts_used)
-}
-
-/// Emit the font-switch + replacement-text part of a cross-operator replacement.
-/// (Does NOT emit prefix, suffix, or width compensation — those are handled by the caller.)
-///
-/// If `tz_scale` is `Some(s)`, emits `s Tz` before the text and `100 Tz` after so the
-/// replacement occupies exactly the same horizontal space as the original.  The caller
-/// must then skip the normal `Td` width-compensation step.
-fn emit_cross_op_replacement(
-    out: &mut Vec<u8>,
-    r: &ResolvedReplacement,
-    co: &CrossOpMatch,
-    tz_scale: Option<f32>,
-) {
-    let display_size = r.display_size(co.font_size);
-    let tc = r.tc(co.font_size);
-    if tc.abs() > 0.0001 {
-        push_number(out, tc);
-        out.extend_from_slice(b" Tc\n");
-    }
-    if let Some(scale) = tz_scale {
-        push_number(out, scale);
-        out.extend_from_slice(b" Tz\n");
-    }
-    out.push(b'/');
-    out.extend_from_slice(&r.new_pdf_font_name);
-    out.push(b' ');
-    push_number(out, display_size);
-    out.extend_from_slice(b" Tf\n");
-    out.extend_from_slice(&gids_hex(r));
-    out.extend_from_slice(b" Tj\n");
-    if tc.abs() > 0.0001 {
-        out.extend_from_slice(b"0 Tc\n");
-    }
-    out.push(b'/');
-    out.extend_from_slice(&co.font_name);
-    out.push(b' ');
-    push_number(out, co.font_size); // restore at stream size
-    out.extend_from_slice(b" Tf\n");
-    if tz_scale.is_some() {
-        out.extend_from_slice(b"100 Tz\n");
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1225,121 +635,19 @@ fn emit_replacement(
     out.push(b' ');
     push_number(&mut out, stream_font_size);
     out.extend_from_slice(b" Tf\n");
-    // Width compensation
-    if width_delta.abs() > 0.01 {
-        push_number(&mut out, width_delta);
-        out.extend_from_slice(b" 0 Td\n");
+    // Width compensation: a TJ kerning number moves the *current* position.
+    // (`Td` would be relative to the line start and misplace what follows.)
+    if width_delta.abs() > 0.01 && stream_font_size.abs() > 1e-6 && width_delta.is_finite() {
+        out.push(b'[');
+        push_number(&mut out, -width_delta / stream_font_size * 1000.0);
+        out.extend_from_slice(b"] TJ\n");
     }
     out
-}
-
-/// Rewrite a TJ array, replacing matching string elements.
-/// Returns `(rewritten_bytes, fonts_used)`.
-fn emit_tj_array(
-    arr: &[ArrElem],
-    replacements: &[ResolvedReplacement],
-    orig_font_name: &[u8],
-    font_size: f32,
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
-) -> (Vec<u8>, std::collections::HashSet<Vec<u8>>) {
-    let mut out = Vec::new();
-    let mut fonts_used: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
-    // pending_kern: accumulated position delta (in PDF points) to emit as Td before the next string
-    let mut pending_kern: f32 = 0.0;
-
-    for elem in arr {
-        match elem {
-            ArrElem::Num(k) => {
-                // TJ kern: positive k → shift left (tighten); Td delta = -k/1000 * fs
-                pending_kern += -k / 1000.0 * font_size;
-            }
-            ArrElem::Str(bytes) => {
-                let decoded = decode_str(bytes, orig_font_name, existing_fonts);
-
-                // Emit accumulated kerning as Td before this string
-                if pending_kern.abs() > 0.01 {
-                    push_number(&mut out, pending_kern);
-                    out.extend_from_slice(b" 0 Td\n");
-                    pending_kern = 0.0;
-                }
-
-                if let Some(r) = find_replacement(&decoded, replacements) {
-                    let display_fs = r.display_size(font_size);
-                    let tc = r.tc(font_size);
-                    let orig_w = orig_width(bytes, orig_font_name, font_size, existing_fonts);
-                    let new_natural_w = new_width(r, display_fs);
-                    let char_count = r.new_text.chars().count() as f32;
-                    let effective_new_w = new_natural_w + tc * char_count;
-                    // Set character spacing
-                    if tc.abs() > 0.0001 {
-                        push_number(&mut out, tc);
-                        out.extend_from_slice(b" Tc\n");
-                    }
-                    // Font switch + replacement
-                    out.push(b'/');
-                    out.extend_from_slice(&r.new_pdf_font_name);
-                    out.push(b' ');
-                    push_number(&mut out, display_fs);
-                    out.extend_from_slice(b" Tf\n");
-                    out.extend_from_slice(&gids_hex(r));
-                    out.extend_from_slice(b" Tj\n");
-                    // Restore character spacing
-                    if tc.abs() > 0.0001 {
-                        out.extend_from_slice(b"0 Tc\n");
-                    }
-                    // Restore original font at stream size
-                    out.push(b'/');
-                    out.extend_from_slice(orig_font_name);
-                    out.push(b' ');
-                    push_number(&mut out, font_size);
-                    out.extend_from_slice(b" Tf\n");
-                    // Accumulate effective width delta for next Td
-                    pending_kern = orig_w - effective_new_w;
-                    fonts_used.insert(r.new_pdf_font_name.clone());
-                } else {
-                    // Re-encode original bytes as hex Tj
-                    out.extend_from_slice(&encode_str_hex(bytes));
-                    out.extend_from_slice(b" Tj\n");
-                }
-            }
-        }
-    }
-
-    // Emit any trailing kern
-    if pending_kern.abs() > 0.01 {
-        push_number(&mut out, pending_kern);
-        out.extend_from_slice(b" 0 Td\n");
-    }
-
-    (out, fonts_used)
 }
 
 // ---------------------------------------------------------------------------
 // Width helpers
 // ---------------------------------------------------------------------------
-
-fn orig_width(
-    bytes: &[u8],
-    font_name: &[u8],
-    font_size: f32,
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
-) -> f32 {
-    let Some(fi) = existing_fonts.get(font_name) else {
-        return 0.0;
-    };
-    let mut total = 0.0f32;
-    if fi.bytes_per_char == 2 && bytes.len().is_multiple_of(2) {
-        for chunk in bytes.chunks(2) {
-            let gid = u16::from_be_bytes([chunk[0], chunk[1]]);
-            total += fi.advance_width(gid) as f32 / 1000.0 * font_size;
-        }
-    } else {
-        for &b in bytes {
-            total += fi.advance_width(b as u16) as f32 / 1000.0 * font_size;
-        }
-    }
-    total
-}
 
 fn new_width(r: &ResolvedReplacement, font_size: f32) -> f32 {
     let upm = r.units_per_em as f32;
@@ -1370,44 +678,6 @@ fn effective_new_width(r: &ResolvedReplacement, font_size: f32) -> f32 {
 // Encode helpers
 // ---------------------------------------------------------------------------
 
-fn decode_str(
-    bytes: &[u8],
-    font_name: &[u8],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
-) -> String {
-    let Some(fi) = existing_fonts.get(font_name) else {
-        return String::new();
-    };
-    let mut text = String::new();
-    if fi.bytes_per_char == 2 {
-        if bytes.len().is_multiple_of(2) {
-            for chunk in bytes.chunks(2) {
-                let gid = u16::from_be_bytes([chunk[0], chunk[1]]);
-                if let Some(&ch) = fi.to_unicode.get(&gid) {
-                    text.push(ch);
-                }
-            }
-        }
-    } else {
-        for &b in bytes {
-            if let Some(&ch) = fi.to_unicode.get(&(b as u16)) {
-                text.push(ch);
-            }
-        }
-    }
-    text
-}
-
-fn find_replacement<'a>(
-    text: &str,
-    replacements: &'a [ResolvedReplacement],
-) -> Option<&'a ResolvedReplacement> {
-    if text.is_empty() {
-        return None;
-    }
-    replacements.iter().find(|r| r.old_text == text)
-}
-
 fn gids_hex(r: &ResolvedReplacement) -> Vec<u8> {
     let mut out = vec![b'<'];
     for ch in r.new_text.chars() {
@@ -1436,71 +706,6 @@ fn hex_nibble(n: u8) -> u8 {
     b"0123456789ABCDEF"[n as usize]
 }
 
-fn encode_chars_as_bytes(
-    text: &str,
-    char_to_gid: &HashMap<char, u16>,
-    bytes_per_char: u8,
-) -> Vec<u8> {
-    let mut out = Vec::new();
-    for ch in text.chars() {
-        let gid = char_to_gid.get(&ch).copied().unwrap_or(0);
-        if bytes_per_char == 2 {
-            out.extend_from_slice(&gid.to_be_bytes());
-        } else {
-            out.push(gid as u8);
-        }
-    }
-    out
-}
-
-fn emit_tj_array_preserve(
-    arr: &[ArrElem],
-    replacements: &[TextReplacePreserveOp],
-    font_name: &[u8],
-    font_size: f32,
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
-    fi: &FontInfo,
-    char_to_gid: &HashMap<char, u16>,
-) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut pending_kern: f32 = 0.0;
-
-    for elem in arr {
-        match elem {
-            ArrElem::Num(k) => {
-                pending_kern += -k / 1000.0 * font_size;
-            }
-            ArrElem::Str(bytes) => {
-                let decoded = decode_str(bytes, font_name, existing_fonts);
-                if pending_kern.abs() > 0.01 {
-                    push_number(&mut out, pending_kern);
-                    out.extend_from_slice(b" 0 Td\n");
-                    pending_kern = 0.0;
-                }
-                if let Some(r) = replacements.iter().find(|r| r.old_text == decoded) {
-                    let new_bytes =
-                        encode_chars_as_bytes(&r.new_text, char_to_gid, fi.bytes_per_char);
-                    let orig_w = orig_width(bytes, font_name, font_size, existing_fonts);
-                    let new_w = orig_width(&new_bytes, font_name, font_size, existing_fonts);
-                    out.extend_from_slice(&encode_str_hex(&new_bytes));
-                    out.extend_from_slice(b" Tj\n");
-                    pending_kern += orig_w - new_w;
-                } else {
-                    out.extend_from_slice(&encode_str_hex(bytes));
-                    out.extend_from_slice(b" Tj\n");
-                }
-            }
-        }
-    }
-
-    if pending_kern.abs() > 0.01 {
-        push_number(&mut out, pending_kern);
-        out.extend_from_slice(b" 0 Td\n");
-    }
-
-    out
-}
-
 pub(crate) fn push_number(out: &mut Vec<u8>, v: f32) {
     let v = if v.is_finite() { v } else { 0.0 };
     if v.fract() == 0.0 && v.abs() < 1e9 {
@@ -1523,6 +728,7 @@ pub(crate) fn push_number(out: &mut Vec<u8>, v: f32) {
 // ---------------------------------------------------------------------------
 
 /// A single decoded character with its location in the content stream.
+#[allow(dead_code)] // diagnostics read only `ch`; other fields aid debugging
 pub(crate) struct CharEntry {
     pub ch: char,
     pub op_idx: usize,
@@ -1531,27 +737,11 @@ pub(crate) struct CharEntry {
 }
 
 /// A text segment within a BT/ET block sharing the same font and size.
+#[allow(dead_code)]
 pub(crate) struct CharSegment {
     pub chars: Vec<CharEntry>,
     pub font_name: Vec<u8>,
     pub font_size: f32,
-}
-
-/// A replacement match (with new font) that spans multiple consecutive Tj/TJ operators.
-/// A replacement match that spans multiple consecutive Tj/TJ operators.
-/// Used by both the font-switching and font-preserving replacement paths.
-struct CrossOpMatch {
-    replacement_idx: usize,
-    first_op: usize,
-    last_op: usize,
-    /// Raw bytes of chars in `first_op` that come before the match start.
-    prefix_raw: Vec<u8>,
-    /// Raw bytes of chars in `last_op` that come after the match end.
-    suffix_raw: Vec<u8>,
-    /// Sum of `advance_width(gid) / 1000` for each matched char (unscaled).
-    orig_width: f32,
-    font_size: f32,
-    font_name: Vec<u8>,
 }
 
 /// A replacement match that spans multiple BT/ET blocks (Chrome/Skia Type3 pattern:
@@ -2063,247 +1253,6 @@ fn collect_cross_tf_segments(
     segments
 }
 
-/// Find all matches of each replacement that span multiple Tj/TJ operators
-/// (single-op matches are handled by the existing per-op logic).
-/// Core loop shared by `find_cross_op_matches` and `find_cross_op_matches_preserve`.
-/// `old_texts` is a parallel slice of the old-text patterns, one per replacement entry.
-fn find_cross_op_matches_inner(
-    ops: &[Op],
-    old_texts: &[&str],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
-) -> Vec<CrossOpMatch> {
-    let mut result = Vec::new();
-    let segments = collect_char_segments(ops, existing_fonts);
-
-    for seg in &segments {
-        let text_chars: Vec<char> = seg.chars.iter().map(|e| e.ch).collect();
-        let fi = match existing_fonts.get(&seg.font_name) {
-            Some(fi) => fi,
-            None => continue,
-        };
-
-        for (r_idx, &old_text) in old_texts.iter().enumerate() {
-            let pattern_chars: Vec<char> = old_text.chars().collect();
-            let plen = pattern_chars.len();
-            if plen == 0 {
-                continue;
-            }
-
-            let mut pos = 0usize;
-            while pos + plen <= text_chars.len() {
-                if text_chars[pos..pos + plen] == pattern_chars[..] {
-                    let char_end = pos + plen;
-                    let first_op = seg.chars[pos].op_idx;
-                    let last_op = seg.chars[char_end - 1].op_idx;
-
-                    if first_op != last_op {
-                        // Accept cross-op matches where all intermediate ops are Tj/TJ,
-                        // horizontal-only Td/TD (ty == 0), horizontal Tm (same y — safe
-                        // because collect_char_segments now flushes on vertical Tm), or
-                        // text-state ops that do not alter text position (Tc/Tw/Tz/TL/Ts).
-                        let all_text =
-                            ops[first_op + 1..last_op]
-                                .iter()
-                                .all(|o| match o.keyword.as_slice() {
-                                    b"Tj" | b"TJ" => true,
-                                    b"Tm" => true, // horizontal only (vertical flushed segment)
-                                    b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Ts" => true,
-                                    b"Td" | b"TD" => {
-                                        match (o.operands.first(), o.operands.get(1)) {
-                                            (Some(Operand::Num(_)), Some(Operand::Num(ty))) => {
-                                                ty.abs() < 0.01
-                                            }
-                                            _ => false,
-                                        }
-                                    }
-                                    _ => false,
-                                });
-
-                        if all_text {
-                            let prefix_raw: Vec<u8> = seg.chars[..pos]
-                                .iter()
-                                .filter(|e| e.op_idx == first_op)
-                                .flat_map(|e| e.raw_bytes.iter().copied())
-                                .collect();
-
-                            let suffix_raw: Vec<u8> = seg.chars[char_end..]
-                                .iter()
-                                .filter(|e| e.op_idx == last_op)
-                                .flat_map(|e| e.raw_bytes.iter().copied())
-                                .collect();
-
-                            let orig_width: f32 = seg.chars[pos..char_end]
-                                .iter()
-                                .map(|e| {
-                                    let gid = if fi.bytes_per_char == 2 && e.raw_bytes.len() == 2 {
-                                        u16::from_be_bytes([e.raw_bytes[0], e.raw_bytes[1]])
-                                    } else if !e.raw_bytes.is_empty() {
-                                        e.raw_bytes[0] as u16
-                                    } else {
-                                        0
-                                    };
-                                    fi.advance_width(gid) as f32 / 1000.0
-                                })
-                                .sum();
-
-                            result.push(CrossOpMatch {
-                                replacement_idx: r_idx,
-                                first_op,
-                                last_op,
-                                prefix_raw,
-                                suffix_raw,
-                                orig_width,
-                                font_size: seg.font_size,
-                                font_name: seg.font_name.clone(),
-                            });
-                        }
-                    }
-                    pos = char_end;
-                } else {
-                    pos += 1;
-                }
-            }
-        }
-    }
-    result
-}
-
-/// Find cross-Tf matches: like `find_cross_op_matches_inner` but uses merged cross-Tf segments
-/// and allows Tf operators in the intermediate-op whitelist.
-/// Only emits matches where the op range spans at least one Tf (same-font cases are
-/// already handled by `find_cross_op_matches_inner` and must not be double-counted).
-fn find_cross_tf_matches_inner(
-    ops: &[Op],
-    old_texts: &[&str],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
-) -> Vec<CrossOpMatch> {
-    let mut result = Vec::new();
-    let segments = collect_cross_tf_segments(ops, existing_fonts);
-
-    for seg in &segments {
-        let text_chars: Vec<char> = seg.chars.iter().map(|e| e.ch).collect();
-        // Use segment font as fallback for width calculation when per-char font is missing.
-        let fi_fallback = existing_fonts.get(&seg.font_name);
-
-        for (r_idx, &old_text) in old_texts.iter().enumerate() {
-            let pattern_chars: Vec<char> = old_text.chars().collect();
-            let plen = pattern_chars.len();
-            if plen == 0 {
-                continue;
-            }
-
-            let mut pos = 0usize;
-            while pos + plen <= text_chars.len() {
-                if text_chars[pos..pos + plen] == pattern_chars[..] {
-                    let char_end = pos + plen;
-                    let first_op = seg.chars[pos].op_idx;
-                    let last_op = seg.chars[char_end - 1].op_idx;
-
-                    if first_op != last_op {
-                        // Only claim matches that genuinely cross a Tf boundary.
-                        // Same-font cross-op matches are handled by find_cross_op_matches_inner.
-                        let has_tf = ops[first_op..=last_op].iter().any(|o| o.keyword == b"Tf");
-                        if !has_tf {
-                            pos = char_end;
-                            continue;
-                        }
-
-                        let all_text =
-                            ops[first_op + 1..last_op]
-                                .iter()
-                                .all(|o| match o.keyword.as_slice() {
-                                    b"Tj" | b"TJ" => true,
-                                    b"Tf" => true,
-                                    b"Tm" => true, // horizontal only (vertical flushed segment)
-                                    b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Ts" => true,
-                                    b"Td" | b"TD" => {
-                                        match (o.operands.first(), o.operands.get(1)) {
-                                            (Some(Operand::Num(_)), Some(Operand::Num(ty))) => {
-                                                ty.abs() < 0.01
-                                            }
-                                            _ => false,
-                                        }
-                                    }
-                                    _ => false,
-                                });
-
-                        if all_text {
-                            let prefix_raw: Vec<u8> = seg.chars[..pos]
-                                .iter()
-                                .filter(|e| e.op_idx == first_op)
-                                .flat_map(|e| e.raw_bytes.iter().copied())
-                                .collect();
-
-                            let suffix_raw: Vec<u8> = seg.chars[char_end..]
-                                .iter()
-                                .filter(|e| e.op_idx == last_op)
-                                .flat_map(|e| e.raw_bytes.iter().copied())
-                                .collect();
-
-                            // Use per-char font for accurate width; fall back to segment font.
-                            let orig_width: f32 = seg.chars[pos..char_end]
-                                .iter()
-                                .map(|e| {
-                                    let fi = existing_fonts
-                                        .get(&e.font_name)
-                                        .or(fi_fallback)
-                                        .expect("font must exist");
-                                    let gid = if fi.bytes_per_char == 2 && e.raw_bytes.len() == 2 {
-                                        u16::from_be_bytes([e.raw_bytes[0], e.raw_bytes[1]])
-                                    } else if !e.raw_bytes.is_empty() {
-                                        e.raw_bytes[0] as u16
-                                    } else {
-                                        0
-                                    };
-                                    fi.advance_width(gid) as f32 / 1000.0
-                                })
-                                .sum();
-
-                            // Restore to the font active at the last matched character.
-                            let restore_font = seg.chars[char_end - 1].font_name.clone();
-
-                            result.push(CrossOpMatch {
-                                replacement_idx: r_idx,
-                                first_op,
-                                last_op,
-                                prefix_raw,
-                                suffix_raw,
-                                orig_width,
-                                font_size: seg.font_size,
-                                font_name: restore_font,
-                            });
-                        }
-                    }
-                    pos = char_end;
-                } else {
-                    pos += 1;
-                }
-            }
-        }
-    }
-    result
-}
-
-fn find_cross_op_matches(
-    ops: &[Op],
-    replacements: &[ResolvedReplacement],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
-) -> Vec<CrossOpMatch> {
-    let old_texts: Vec<&str> = replacements.iter().map(|r| r.old_text.as_str()).collect();
-    let mut result = find_cross_op_matches_inner(ops, &old_texts, existing_fonts);
-    result.extend(find_cross_tf_matches_inner(ops, &old_texts, existing_fonts));
-    result
-}
-
-fn find_cross_op_matches_preserve(
-    ops: &[Op],
-    replacements: &[TextReplacePreserveOp],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
-) -> Vec<CrossOpMatch> {
-    let old_texts: Vec<&str> = replacements.iter().map(|r| r.old_text.as_str()).collect();
-    find_cross_op_matches_inner(ops, &old_texts, existing_fonts)
-}
-
 // ---------------------------------------------------------------------------
 // Byte-offset-aware PDF operation parser
 // ---------------------------------------------------------------------------
@@ -2723,15 +1672,6 @@ mod tests {
     }
 
     #[test]
-    fn decode_str_cid() {
-        let fi = make_font(&[(0x0041, 'A'), (0x0042, 'B')], 2);
-        let mut fonts: HashMap<Vec<u8>, FontInfo> = HashMap::new();
-        fonts.insert(b"F0".to_vec(), fi);
-        let bytes = &[0x00u8, 0x41, 0x00, 0x42];
-        assert_eq!(decode_str(bytes, b"F0", &fonts), "AB");
-    }
-
-    #[test]
     fn push_number_integer() {
         let mut out = Vec::new();
         push_number(&mut out, 12.0);
@@ -2822,7 +1762,8 @@ mod tests {
             old_text: "ABC".into(),
             new_text: "ABC".into(),
         };
-        let matches = find_cross_op_matches_preserve(&ops, &[r], &fonts);
+        let lines = engine::collect_lines(&ops, &fonts);
+        let matches = engine::find_line_matches(&lines, &[r.old_text.as_str()]);
         assert_eq!(
             matches.len(),
             1,
@@ -2847,7 +1788,8 @@ mod tests {
             old_text: "AB".into(),
             new_text: "AB".into(),
         };
-        let matches = find_cross_op_matches_preserve(&ops, &[r], &fonts);
+        let lines = engine::collect_lines(&ops, &fonts);
+        let matches = engine::find_line_matches(&lines, &[r.old_text.as_str()]);
         assert_eq!(
             matches.len(),
             0,
@@ -2855,13 +1797,11 @@ mod tests {
         );
     }
 
-    /// When a per-char stream is rewritten, the intermediate Td ops must be
-    /// suppressed and the output must not contain them.
-    ///
-    /// The intermediate Td uses a distinctive `7 0` offset so we can
-    /// distinguish it from any width-compensation Td emitted after the match.
+    /// When a per-char stream is rewritten, the intermediate glyphs are removed
+    /// but the positioning `Td` is kept *after* the replacement so that the
+    /// line matrix (and thus everything that follows) is unchanged.
     #[test]
-    fn per_char_td_rewrite_suppresses_intermediate_tds() {
+    fn per_char_td_rewrite_keeps_intermediate_td_after_replacement() {
         // CID stream: (日)Tj  7 0 Td  (本)Tj — replace "日本" → "AB"
         // GIDs: 日=0x65E5, 本=0x672C; A=0x0041, B=0x0042
         // Use a distinctive "7 0 Td" for the intermediate so we can tell it apart
@@ -2889,10 +1829,15 @@ mod tests {
         let (out, _) = rewrite_content_stream(stream, &[r], &fonts);
         let out_str = String::from_utf8_lossy(&out);
 
-        // The distinctive "7 0 Td" (intermediate) must NOT appear in output.
+        let td = out_str.find("7 0 Td").expect("Td kept");
+        let new_text = out_str.find("<00410042> Tj").expect("replacement emitted");
         assert!(
-            !out_str.contains("7 0 Td"),
-            "intermediate Td should be suppressed: {out_str}"
+            new_text < td,
+            "replacement must precede the kept Td: {out_str}"
+        );
+        assert!(
+            !out_str.contains("65E5") && !out_str.contains("672C"),
+            "original glyphs removed: {out_str}"
         );
         // The replacement font should be used.
         assert!(

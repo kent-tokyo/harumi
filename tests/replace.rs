@@ -1259,3 +1259,177 @@ fn can_suppress_fragment_ok_and_not_found() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Layout preservation: text after a replacement must keep its position
+// ---------------------------------------------------------------------------
+
+/// Rewrite the first `<HEX> Tj` of page 1 with `f(hex)`.
+fn rewrite_first_hex_tj(pdf_bytes: &[u8], f: impl Fn(&str) -> String) -> Vec<u8> {
+    let mut ldoc = lopdf::Document::load_from(pdf_bytes).unwrap();
+    let page_id = *ldoc.get_pages().values().next().unwrap();
+    let cid = ldoc
+        .get_object(page_id)
+        .unwrap()
+        .as_dict()
+        .unwrap()
+        .get(b"Contents")
+        .unwrap()
+        .as_reference()
+        .unwrap();
+    let content = String::from_utf8(ldoc.get_page_content(page_id)).unwrap();
+    let tj = content.find("> Tj").unwrap();
+    let lt = content[..tj].rfind('<').unwrap();
+    let new = format!(
+        "{}{}{}",
+        &content[..lt],
+        f(&content[lt + 1..tj]),
+        &content[tj + 4..]
+    );
+    ldoc.objects.insert(
+        cid,
+        lopdf::Object::Stream(lopdf::Stream::new(
+            lopdf::Dictionary::new(),
+            new.into_bytes(),
+        )),
+    );
+    let mut out = Vec::new();
+    ldoc.save_to(&mut out).unwrap();
+    out
+}
+
+fn visible_pdf(text: &str) -> Vec<u8> {
+    let mut doc = Document::new((595.0, 842.0)).unwrap();
+    let font = doc.embed_font(FONT).unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_text(
+            text,
+            font,
+            [72.0, 700.0],
+            14.0,
+            harumi::Color::Rgb([0.0, 0.0, 0.0]),
+        )
+        .unwrap();
+    doc.save_to_bytes().unwrap()
+}
+
+/// `HelloWorld` drawn as `<Hello> Tj <World> Tj`.
+fn two_tj_pdf() -> Vec<u8> {
+    rewrite_first_hex_tj(&visible_pdf("HelloWorld"), |h| {
+        format!("<{}> Tj\n<{}> Tj", &h[..20], &h[20..])
+    })
+}
+
+fn run_x(pdf: &[u8], text: &str) -> f32 {
+    let doc = Document::from_bytes(pdf).unwrap();
+    let runs = doc.extract_text_runs(1).unwrap();
+    runs.iter()
+        .find(|r| r.text == text)
+        .unwrap_or_else(|| panic!("run {text:?} not found in {runs:?}"))
+        .x
+}
+
+#[test]
+fn following_text_keeps_position_preserve_font() {
+    let pdf = two_tj_pdf();
+    let before = run_x(&pdf, "World");
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    assert_eq!(
+        doc.page(1)
+            .unwrap()
+            .replace_text_preserve_font("Hello", "Hel")
+            .unwrap(),
+        1
+    );
+    let out = doc.save_to_bytes().unwrap();
+    assert!((run_x(&out, "World") - before).abs() < 0.05);
+}
+
+#[test]
+fn following_text_keeps_position_new_font_and_resubset() {
+    let pdf = two_tj_pdf();
+    let before = run_x(&pdf, "World");
+
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    let font = doc.embed_font(FONT).unwrap();
+    doc.page(1)
+        .unwrap()
+        .replace_text("Hello", "Hi", font)
+        .unwrap();
+    let out = doc.save_to_bytes().unwrap();
+    assert!((run_x(&out, "World") - before).abs() < 0.05);
+
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    doc.page(1)
+        .unwrap()
+        .replace_text_resubset("Hello", "こんにちは世界", FONT)
+        .unwrap();
+    let out = doc.save_to_bytes().unwrap();
+    assert!((run_x(&out, "World") - before).abs() < 0.05);
+}
+
+/// Re-editing a harumi-generated PDF must not reuse the `/HR0` resource name
+/// of the existing font (that would garble the surrounding text).
+#[test]
+fn reembedded_font_gets_unique_resource_name() {
+    let pdf = two_tj_pdf();
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    let font = doc.embed_font(FONT).unwrap();
+    doc.page(1)
+        .unwrap()
+        .replace_text("Hello", "Hi", font)
+        .unwrap();
+    let out = doc.save_to_bytes().unwrap();
+    let text = Document::from_bytes(&out).unwrap().extract_text(1).unwrap();
+    assert!(text.contains("World"), "surrounding text intact: {text:?}");
+    let ldoc = lopdf::Document::load_from(&out[..]).unwrap();
+    let page_id = *ldoc.get_pages().values().next().unwrap();
+    assert_eq!(ldoc.get_page_fonts(page_id).unwrap().len(), 2);
+}
+
+/// A match inside a single Tj (prefix and suffix in the same operator).
+#[test]
+fn substring_inside_single_tj_is_replaced() {
+    let pdf = visible_pdf("HelloWorld!");
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    assert_eq!(
+        doc.page(1)
+            .unwrap()
+            .replace_text_resubset("World", "世界", FONT)
+            .unwrap(),
+        1
+    );
+    let out = doc.save_to_bytes().unwrap();
+    let text = Document::from_bytes(&out).unwrap().extract_text(1).unwrap();
+    assert!(text.contains("Hello世界!"), "got {text:?}");
+}
+
+/// A match across kerned TJ elements; the kerning after the match and the
+/// position of the following text are preserved.
+#[test]
+fn match_across_kerned_tj_elements() {
+    let pdf = rewrite_first_hex_tj(&visible_pdf("HelloWorld"), |h| {
+        // [<Hel> -80 <lo> 120 <World>] TJ
+        format!(
+            "[<{}> -80 <{}> 120 <{}>] TJ",
+            &h[..12],
+            &h[12..20],
+            &h[20..]
+        )
+    });
+    let before = run_x(&pdf, "World");
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    assert_eq!(
+        doc.page(1)
+            .unwrap()
+            .replace_text_preserve_font("Hello", "Hel")
+            .unwrap(),
+        1
+    );
+    let out = doc.save_to_bytes().unwrap();
+    let text = Document::from_bytes(&out).unwrap().extract_text(1).unwrap();
+    assert!(text.contains("Hel"), "got {text:?}");
+    assert!(!text.contains("Hello"), "got {text:?}");
+    assert!((run_x(&out, "World") - before).abs() < 0.05);
+}

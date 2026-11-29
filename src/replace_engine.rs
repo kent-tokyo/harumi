@@ -1,0 +1,826 @@
+//! Line-based text matching and position-exact replacement emission.
+//!
+//! The rewriter models the PDF text state the same way a viewer does:
+//!
+//! * `Td`/`TD`/`Tm`/`T*` move the *line matrix* (`Tlm`); text-showing operators
+//!   only advance the *text matrix* (`Tm`).  A `Td` emitted after a `Tj` is
+//!   therefore relative to the start of the line, not to the current position,
+//!   so width compensation must never be expressed with `Td`.  Instead the
+//!   rewriter uses a TJ kerning number, which moves the current position.
+//! * `Tc`, `Tw`, `Tz` and the font are part of the graphics state and persist
+//!   across `BT`/`ET`; `q`/`Q` save and restore them.
+//!
+//! Matching works on *lines*: the decoded characters of consecutive text
+//! operators inside one `BT` block that share a baseline.  A match may start or
+//! end anywhere inside a `Tj` or a `TJ` array (including between kerned array
+//! elements) and may span several operators and font switches.  Operators
+//! between the first and last matched glyph that are not text-showing (`Td`,
+//! `Tm`, `Tf`, `Tc`, colour, marked content, ...) are kept, so the state after
+//! the replacement is identical to the original.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{
+    ArrElem, FontInfo, Op, Operand, ResolvedReplacement, TextReplacePreserveOp, WrapParams,
+    emit_quote_prefix, encode_str_hex, gids_hex, push_number,
+};
+use crate::font::face::Face;
+
+// ---------------------------------------------------------------------------
+// Text state
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub(crate) struct TextState {
+    pub font: Vec<u8>,
+    pub size: f32,
+    /// Character spacing (`Tc`), unscaled text space units.
+    pub tc: f32,
+    /// Word spacing (`Tw`), unscaled text space units.
+    pub tw: f32,
+    /// Horizontal scaling (`Tz`) as a fraction (1.0 = 100 %).
+    pub th: f32,
+}
+
+impl Default for TextState {
+    fn default() -> Self {
+        Self {
+            font: Vec::new(),
+            size: 12.0,
+            tc: 0.0,
+            tw: 0.0,
+            th: 1.0,
+        }
+    }
+}
+
+/// Simulates the effect of the *original* content stream on the text state and
+/// on the horizontal offset from the start of the current line (`x`).
+#[derive(Default)]
+pub(crate) struct Tracker {
+    pub st: TextState,
+    stack: Vec<TextState>,
+    /// Horizontal displacement of `Tm` from `Tlm`, in unscaled text space
+    /// (i.e. already multiplied by `Th`).
+    pub x: f32,
+}
+
+fn num(op: &Op, i: usize) -> Option<f32> {
+    match op.operands.get(i) {
+        Some(Operand::Num(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+impl Tracker {
+    /// Apply a non-text-showing operator.  Returns `true` when the operator
+    /// resets the text position to the (new) line start.
+    pub fn apply(&mut self, op: &Op) -> bool {
+        match op.keyword.as_slice() {
+            b"q" => {
+                self.stack.push(self.st.clone());
+                false
+            }
+            b"Q" => {
+                if let Some(s) = self.stack.pop() {
+                    self.st = s;
+                }
+                false
+            }
+            b"BT" => {
+                self.x = 0.0;
+                true
+            }
+            b"Tf" => {
+                if let (Some(Operand::Name(name)), Some(Operand::Num(size))) =
+                    (op.operands.first(), op.operands.get(1))
+                {
+                    self.st.font = name.clone();
+                    self.st.size = *size;
+                }
+                false
+            }
+            b"Tc" => {
+                if let Some(v) = num(op, 0) {
+                    self.st.tc = v;
+                }
+                false
+            }
+            b"Tw" => {
+                if let Some(v) = num(op, 0) {
+                    self.st.tw = v;
+                }
+                false
+            }
+            b"Tz" => {
+                if let Some(v) = num(op, 0) {
+                    self.st.th = v / 100.0;
+                }
+                false
+            }
+            b"Td" | b"TD" | b"Tm" | b"T*" => {
+                self.x = 0.0;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Apply the implicit state changes of a canonicalised `'` / `"` operator.
+    pub fn apply_quote(&mut self, op: &Op) {
+        match op.quote_prefix {
+            Some(super::QuotePrefix::Single) => self.x = 0.0,
+            Some(super::QuotePrefix::Double {
+                word_spacing,
+                char_spacing,
+            }) => {
+                self.st.tw = word_spacing;
+                self.st.tc = char_spacing;
+                self.x = 0.0;
+            }
+            None => {}
+        }
+    }
+
+    /// Displacement of one item under the current state.
+    pub fn advance(&self, it: &Item) -> f32 {
+        match it {
+            Item::Code { w0, space, .. } => {
+                let tw = if *space { self.st.tw } else { 0.0 };
+                (w0 / 1000.0 * self.st.size + self.st.tc + tw) * self.st.th
+            }
+            Item::Kern(n) => -n / 1000.0 * self.st.size * self.st.th,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Items: the codes and kerning numbers of one text-showing operator
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub(crate) enum Item {
+    Code {
+        bytes: Vec<u8>,
+        idx: usize,
+        /// Glyph advance in 1/1000 em.
+        w0: f32,
+        /// Single-byte code 32 (word spacing applies).
+        space: bool,
+    },
+    Kern(f32),
+}
+
+fn is_text_op(op: &Op) -> bool {
+    matches!(op.keyword.as_slice(), b"Tj" | b"TJ")
+}
+
+pub(crate) fn op_items(op: &Op, fi: Option<&FontInfo>) -> Vec<Item> {
+    let bpc = fi.map(|f| f.bytes_per_char.max(1) as usize).unwrap_or(1);
+    let mut items = Vec::new();
+    let mut idx = 0usize;
+    let mut push_str = |items: &mut Vec<Item>, s: &[u8]| {
+        for chunk in s.chunks(bpc) {
+            if chunk.len() != bpc {
+                break;
+            }
+            let code = if bpc == 2 {
+                u16::from_be_bytes([chunk[0], chunk[1]])
+            } else {
+                chunk[0] as u16
+            };
+            let w0 = fi.map(|f| f.advance_width(code) as f32).unwrap_or(0.0);
+            items.push(Item::Code {
+                bytes: chunk.to_vec(),
+                idx,
+                w0,
+                space: bpc == 1 && code == 32,
+            });
+            idx += 1;
+        }
+    };
+    match (op.keyword.as_slice(), op.operands.first()) {
+        (b"Tj", Some(Operand::Str(s))) => push_str(&mut items, s),
+        (b"TJ", Some(Operand::Array(arr))) => {
+            for e in arr {
+                match e {
+                    ArrElem::Str(s) => push_str(&mut items, s),
+                    ArrElem::Num(n) => items.push(Item::Kern(*n)),
+                }
+            }
+        }
+        _ => {}
+    }
+    items
+}
+
+fn decode_code(fi: &FontInfo, code: u16) -> Option<String> {
+    if let Some(s) = fi.to_unicode_text.get(&code)
+        && !s.is_empty()
+    {
+        return Some(s.clone());
+    }
+    if let Some(&ch) = fi.to_unicode.get(&code) {
+        return Some(ch.to_string());
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Lines and matches
+// ---------------------------------------------------------------------------
+
+pub(crate) struct LineChar {
+    pub ch: char,
+    pub op_idx: usize,
+    pub code_idx: usize,
+    /// First / last char decoded from its code (ligatures decode to several).
+    pub code_first: bool,
+    pub code_last: bool,
+    pub font: Vec<u8>,
+}
+
+/// Split the stream into visual lines of decoded characters.
+///
+/// A line ends at `BT`/`ET`, `T*`, quote operators, vertical `Td`/`TD` and
+/// `Tm` operators that change the baseline.
+pub(crate) fn collect_lines(ops: &[Op], fonts: &HashMap<Vec<u8>, FontInfo>) -> Vec<Vec<LineChar>> {
+    let mut lines: Vec<Vec<LineChar>> = Vec::new();
+    let mut cur: Vec<LineChar> = Vec::new();
+    let mut tr = Tracker::default();
+    let mut in_bt = false;
+    let mut tm_y: Option<f32> = None;
+
+    let flush = |cur: &mut Vec<LineChar>, lines: &mut Vec<Vec<LineChar>>| {
+        if !cur.is_empty() {
+            lines.push(std::mem::take(cur));
+        }
+    };
+
+    for (op_idx, op) in ops.iter().enumerate() {
+        match op.keyword.as_slice() {
+            b"BT" => {
+                flush(&mut cur, &mut lines);
+                in_bt = true;
+                tm_y = None;
+            }
+            b"ET" => {
+                flush(&mut cur, &mut lines);
+                in_bt = false;
+            }
+            b"T*" => flush(&mut cur, &mut lines),
+            b"Td" | b"TD" => {
+                if num(op, 1).is_none_or(|ty| ty.abs() >= 0.01) {
+                    flush(&mut cur, &mut lines);
+                }
+            }
+            b"Tm" => match num(op, 5) {
+                Some(f) => {
+                    if tm_y.is_some_and(|y| (f - y).abs() >= 1.0) {
+                        flush(&mut cur, &mut lines);
+                    }
+                    tm_y = Some(f);
+                }
+                None => flush(&mut cur, &mut lines),
+            },
+            _ => {}
+        }
+        tr.apply(op);
+        if !in_bt || !is_text_op(op) {
+            continue;
+        }
+        if op.quote_prefix.is_some() {
+            flush(&mut cur, &mut lines);
+        }
+        let Some(fi) = fonts.get(&tr.st.font) else {
+            continue;
+        };
+        for it in op_items(op, Some(fi)) {
+            let Item::Code { bytes, idx, .. } = it else {
+                continue;
+            };
+            let code = if bytes.len() == 2 {
+                u16::from_be_bytes([bytes[0], bytes[1]])
+            } else {
+                bytes[0] as u16
+            };
+            let Some(text) = decode_code(fi, code) else {
+                continue;
+            };
+            let n = text.chars().count();
+            for (i, ch) in text.chars().enumerate() {
+                cur.push(LineChar {
+                    ch,
+                    op_idx,
+                    code_idx: idx,
+                    code_first: i == 0,
+                    code_last: i + 1 == n,
+                    font: tr.st.font.clone(),
+                });
+            }
+        }
+    }
+    flush(&mut cur, &mut lines);
+    lines
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct LineMatch {
+    pub r_idx: usize,
+    pub first_op: usize,
+    pub start_code: usize,
+    pub last_op: usize,
+    /// Code index of the last matched code in `last_op` (inclusive).
+    pub end_code: usize,
+    /// Font of the first matched character.
+    pub font: Vec<u8>,
+}
+
+/// Find non-overlapping matches of `old_texts` in `lines`.  At the same start
+/// position the earlier pattern wins.
+pub(crate) fn find_line_matches(lines: &[Vec<LineChar>], old_texts: &[&str]) -> Vec<LineMatch> {
+    let patterns: Vec<Vec<char>> = old_texts.iter().map(|t| t.chars().collect()).collect();
+    let mut out = Vec::new();
+    for line in lines {
+        let chars: Vec<char> = line.iter().map(|c| c.ch).collect();
+        let mut pos = 0usize;
+        while pos < chars.len() {
+            let mut found = None;
+            if line[pos].code_first {
+                for (r_idx, p) in patterns.iter().enumerate() {
+                    let plen = p.len();
+                    if plen == 0 || pos + plen > chars.len() {
+                        continue;
+                    }
+                    if chars[pos..pos + plen] == p[..] && line[pos + plen - 1].code_last {
+                        found = Some((r_idx, plen));
+                        break;
+                    }
+                }
+            }
+            match found {
+                Some((r_idx, plen)) => {
+                    let a = &line[pos];
+                    let b = &line[pos + plen - 1];
+                    out.push(LineMatch {
+                        r_idx,
+                        first_op: a.op_idx,
+                        start_code: a.code_idx,
+                        last_op: b.op_idx,
+                        end_code: b.code_idx,
+                        font: a.font.clone(),
+                    });
+                    pos += plen;
+                }
+                None => pos += 1,
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Replacement modes
+// ---------------------------------------------------------------------------
+
+pub(crate) enum Mode<'a> {
+    /// Switch to a newly embedded font for the replacement text.
+    NewFont(&'a [ResolvedReplacement]),
+    /// Re-encode the replacement in the font already active at the match.
+    Preserve {
+        reps: &'a [TextReplacePreserveOp],
+        wrap: Option<&'a HashMap<String, WrapParams>>,
+    },
+}
+
+impl Mode<'_> {
+    fn old_texts(&self) -> Vec<&str> {
+        match self {
+            Mode::NewFont(r) => r.iter().map(|r| r.old_text.as_str()).collect(),
+            Mode::Preserve { reps, .. } => reps.iter().map(|r| r.old_text.as_str()).collect(),
+        }
+    }
+}
+
+struct Active {
+    m_idx: usize,
+    /// Tracker `x` just before the first matched code.
+    x_start: f32,
+    /// Advance of the emitted replacement, measured from `x_start`.
+    new_adv: f32,
+    /// A positioning operator was passed through after the replacement, or
+    /// the replacement itself re-established the line start (wrapping).
+    from_line_start: bool,
+    vertical: bool,
+}
+
+/// Original advance (from first to last matched code) for each match, and
+/// whether a positioning operator lies inside the match.
+fn measure(
+    ops: &[Op],
+    matches: &[LineMatch],
+    fonts: &HashMap<Vec<u8>, FontInfo>,
+) -> Vec<(f32, bool)> {
+    let mut res = vec![(0.0f32, false); matches.len()];
+    let starts: HashMap<(usize, usize), usize> = matches
+        .iter()
+        .enumerate()
+        .map(|(i, m)| ((m.first_op, m.start_code), i))
+        .collect();
+    let touched = touched_ops(matches);
+    let mut tr = Tracker::default();
+    let mut active: Option<usize> = None;
+    for (op_idx, op) in ops.iter().enumerate() {
+        if !is_text_op(op) {
+            if tr.apply(op)
+                && let Some(i) = active
+            {
+                res[i].1 = true;
+                res[i].0 = 0.0;
+            }
+            continue;
+        }
+        tr.apply_quote(op);
+        if !touched.contains(&op_idx) && active.is_none() {
+            continue;
+        }
+        for it in op_items(op, fonts.get(&tr.st.font)) {
+            if let Item::Code { idx, .. } = &it
+                && active.is_none()
+                && let Some(&i) = starts.get(&(op_idx, *idx))
+            {
+                active = Some(i);
+            }
+            if let Some(i) = active {
+                let adv = tr.advance(&it);
+                if let Item::Code { idx, .. } = &it {
+                    res[i].0 += adv;
+                    let m = &matches[i];
+                    if op_idx == m.last_op && *idx == m.end_code {
+                        active = None;
+                    }
+                } else {
+                    res[i].0 += adv;
+                }
+            }
+        }
+    }
+    res
+}
+
+fn touched_ops(matches: &[LineMatch]) -> HashSet<usize> {
+    let mut s = HashSet::new();
+    for m in matches {
+        for i in m.first_op..=m.last_op {
+            s.insert(i);
+        }
+    }
+    s
+}
+
+fn flush_items(out: &mut Vec<u8>, pend: &mut Vec<Item>) {
+    if pend.is_empty() {
+        return;
+    }
+    // Group consecutive codes into one string; keep kerning numbers.
+    let mut tokens: Vec<Vec<u8>> = Vec::new();
+    let mut hex: Vec<u8> = Vec::new();
+    for it in pend.iter() {
+        match it {
+            Item::Code { bytes, .. } => hex.extend_from_slice(bytes),
+            Item::Kern(n) => {
+                if !hex.is_empty() {
+                    tokens.push(encode_str_hex(&hex));
+                    hex.clear();
+                }
+                let mut t = Vec::new();
+                push_number(&mut t, *n);
+                tokens.push(t);
+            }
+        }
+    }
+    if !hex.is_empty() {
+        tokens.push(encode_str_hex(&hex));
+    }
+    if pend.iter().all(|i| matches!(i, Item::Code { .. })) {
+        out.extend_from_slice(&tokens[0]);
+        out.extend_from_slice(b" Tj\n");
+    } else {
+        out.push(b'[');
+        out.extend_from_slice(&tokens.join(&b' '));
+        out.extend_from_slice(b"] TJ\n");
+    }
+    pend.clear();
+}
+
+/// Kerning number that moves the current position by `dx` (unscaled text
+/// space) under the state `st`.
+fn kern_for(dx: f32, st: &TextState) -> Option<f32> {
+    let denom = st.size * st.th;
+    if denom.abs() < 1e-6 || !dx.is_finite() {
+        return None;
+    }
+    let k = (-dx / denom * 1000.0).clamp(-1.0e7, 1.0e7);
+    (k.abs() > 0.01).then_some(k)
+}
+
+/// Rewrite one content stream.  Returns the new bytes and the set of new
+/// font resource names that were referenced (NewFont mode only).
+pub(crate) fn rewrite(
+    bytes: &[u8],
+    ops: &[Op],
+    mode: &Mode<'_>,
+    fonts: &HashMap<Vec<u8>, FontInfo>,
+) -> crate::Result<(Vec<u8>, HashSet<Vec<u8>>)> {
+    let lines = collect_lines(ops, fonts);
+    let old_texts = mode.old_texts();
+    let matches = find_line_matches(&lines, &old_texts);
+    let mut fonts_used = HashSet::new();
+    if matches.is_empty() {
+        return Ok((bytes.to_vec(), fonts_used));
+    }
+
+    // Validate glyph coverage up-front in preserve mode.
+    let mut char_maps: HashMap<Vec<u8>, HashMap<char, u16>> = HashMap::new();
+    if let Mode::Preserve { reps, .. } = mode {
+        for m in &matches {
+            let Some(fi) = fonts.get(&m.font) else {
+                continue;
+            };
+            let map = char_maps
+                .entry(m.font.clone())
+                .or_insert_with(|| fi.to_unicode.iter().map(|(&g, &c)| (c, g)).collect());
+            for ch in reps[m.r_idx].new_text.chars() {
+                let ok = map
+                    .get(&ch)
+                    .is_some_and(|&g| fi.bytes_per_char == 2 || g <= 255);
+                if !ok {
+                    return Err(crate::Error::FontCharNotMapped {
+                        ch,
+                        font_name: String::from_utf8_lossy(&m.font).into_owned(),
+                    });
+                }
+            }
+        }
+    }
+
+    let measured = measure(ops, &matches, fonts);
+    let starts: HashMap<(usize, usize), usize> = matches
+        .iter()
+        .enumerate()
+        .map(|(i, m)| ((m.first_op, m.start_code), i))
+        .collect();
+    let touched = touched_ops(&matches);
+
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + bytes.len() / 4);
+    let mut last_copied = 0usize;
+    let mut tr = Tracker::default();
+    let mut active: Option<Active> = None;
+
+    for (op_idx, op) in ops.iter().enumerate() {
+        if !is_text_op(op) {
+            if tr.apply(op)
+                && let Some(a) = active.as_mut()
+            {
+                a.from_line_start = true;
+            }
+            continue;
+        }
+        if !touched.contains(&op_idx) {
+            tr.apply_quote(op);
+            for it in op_items(op, fonts.get(&tr.st.font)) {
+                tr.x += tr.advance(&it);
+            }
+            continue;
+        }
+
+        // Touched text operator: re-emit it item by item.
+        out.extend_from_slice(&bytes[last_copied..op.start]);
+        last_copied = op.end;
+        emit_quote_prefix(&mut out, op.quote_prefix);
+        tr.apply_quote(op);
+        let fi = fonts.get(&tr.st.font);
+        let mut pend: Vec<Item> = Vec::new();
+        for it in op_items(op, fi) {
+            if active.is_none()
+                && let Item::Code { idx, .. } = &it
+                && let Some(&mi) = starts.get(&(op_idx, *idx))
+            {
+                flush_items(&mut out, &mut pend);
+                let m = &matches[mi];
+                let x_start = tr.x;
+                let (orig_adv, has_pos) = measured[mi];
+                let multi_op = m.first_op != m.last_op;
+                let (new_adv, from_line_start) = emit_replacement(
+                    &mut out,
+                    mode,
+                    m,
+                    &tr.st,
+                    fonts,
+                    &char_maps,
+                    if multi_op && !has_pos {
+                        Some(orig_adv)
+                    } else {
+                        None
+                    },
+                    &mut fonts_used,
+                );
+                active = Some(Active {
+                    m_idx: mi,
+                    x_start,
+                    new_adv,
+                    from_line_start,
+                    vertical: fonts.get(&m.font).is_some_and(|f| f.vertical),
+                });
+            }
+            match active.as_ref() {
+                Some(a) => {
+                    tr.x += tr.advance(&it);
+                    let m = &matches[a.m_idx];
+                    if let Item::Code { idx, .. } = &it
+                        && op_idx == m.last_op
+                        && *idx == m.end_code
+                    {
+                        // End of match: move to where the original ended.
+                        let cur = if a.from_line_start {
+                            0.0
+                        } else {
+                            a.x_start + a.new_adv
+                        };
+                        if !a.vertical
+                            && let Some(k) = kern_for(tr.x - cur, &tr.st)
+                        {
+                            pend.push(Item::Kern(k));
+                        }
+                        active = None;
+                    }
+                }
+                None => {
+                    tr.x += tr.advance(&it);
+                    pend.push(it);
+                }
+            }
+        }
+        flush_items(&mut out, &mut pend);
+    }
+
+    out.extend_from_slice(&bytes[last_copied..]);
+    Ok((out, fonts_used))
+}
+
+/// Emit the replacement text at the current position.  Returns the advance of
+/// the emitted text (unscaled text space) and whether the emission ends at the
+/// line start instead (wrapped output).
+#[allow(clippy::too_many_arguments)]
+fn emit_replacement(
+    out: &mut Vec<u8>,
+    mode: &Mode<'_>,
+    m: &LineMatch,
+    st: &TextState,
+    fonts: &HashMap<Vec<u8>, FontInfo>,
+    char_maps: &HashMap<Vec<u8>, HashMap<char, u16>>,
+    fit_width: Option<f32>,
+    fonts_used: &mut HashSet<Vec<u8>>,
+) -> (f32, bool) {
+    match mode {
+        Mode::NewFont(reps) => {
+            let r = &reps[m.r_idx];
+            let ds = r.display_size(st.size);
+            let tc_override = r.char_spacing.is_some() || r.char_spacing_em.is_some();
+            let tc_new = if tc_override { r.tc(st.size) } else { st.tc };
+            let upm = (r.units_per_em.max(1)) as f32;
+            let n = r.new_text.chars().count() as f32;
+            let natural: f32 = r
+                .new_text
+                .chars()
+                .map(|ch| {
+                    let gid = *r.char_to_gid.get(&ch).unwrap_or(&0);
+                    *r.gid_to_advance.get(&gid).unwrap_or(&1000) as f32 * ds / upm
+                })
+                .sum::<f32>()
+                + tc_new * n;
+            // Auto-fit multi-operator matches with Tz (70–130 %) when the caller
+            // did not request explicit sizing.
+            let mut th_new = st.th;
+            let mut tz_set = false;
+            if let Some(orig) = fit_width
+                && !r.has_size_or_spacing_override()
+                && natural > 0.0
+                && st.th > 0.0
+            {
+                let s = orig / (natural * st.th);
+                if (0.7..=1.3).contains(&s) {
+                    th_new = st.th * s;
+                    tz_set = true;
+                }
+            }
+            if tc_override {
+                push_number(out, tc_new);
+                out.extend_from_slice(b" Tc\n");
+            }
+            if tz_set {
+                push_number(out, th_new * 100.0);
+                out.extend_from_slice(b" Tz\n");
+            }
+            out.push(b'/');
+            out.extend_from_slice(&r.new_pdf_font_name);
+            out.push(b' ');
+            push_number(out, ds);
+            out.extend_from_slice(b" Tf\n");
+            out.extend_from_slice(&gids_hex(r));
+            out.extend_from_slice(b" Tj\n");
+            if tc_override {
+                push_number(out, st.tc);
+                out.extend_from_slice(b" Tc\n");
+            }
+            out.push(b'/');
+            out.extend_from_slice(&st.font);
+            out.push(b' ');
+            push_number(out, st.size);
+            out.extend_from_slice(b" Tf\n");
+            if tz_set {
+                push_number(out, st.th * 100.0);
+                out.extend_from_slice(b" Tz\n");
+            }
+            fonts_used.insert(r.new_pdf_font_name.clone());
+            (natural * th_new, false)
+        }
+        Mode::Preserve { reps, wrap } => {
+            let r = &reps[m.r_idx];
+            let Some(fi) = fonts.get(&st.font) else {
+                return (0.0, false);
+            };
+            let empty = HashMap::new();
+            let map = char_maps.get(&st.font).unwrap_or(&empty);
+            let encode = |text: &str| -> Vec<Item> {
+                let mut v = Vec::new();
+                for (idx, ch) in text.chars().enumerate() {
+                    let gid = map.get(&ch).copied().unwrap_or(0);
+                    let bytes = if fi.bytes_per_char == 2 {
+                        gid.to_be_bytes().to_vec()
+                    } else {
+                        vec![gid as u8]
+                    };
+                    v.push(Item::Code {
+                        w0: fi.advance_width(gid) as f32,
+                        space: fi.bytes_per_char == 1 && gid == 32,
+                        bytes,
+                        idx,
+                    });
+                }
+                v
+            };
+            let measure_items = |items: &[Item]| -> f32 {
+                let t = Tracker {
+                    st: st.clone(),
+                    ..Default::default()
+                };
+                items.iter().map(|i| t.advance(i)).sum()
+            };
+            if let Some(wp) = wrap.and_then(|w| w.get(&r.old_text))
+                && let Ok(face) = Face::parse(&wp.font_bytes, 0)
+            {
+                let lines = crate::wrap_paragraph(&r.new_text, &face, st.size, wp.max_width);
+                if lines.len() > 1 {
+                    for (i, line) in lines.iter().enumerate() {
+                        if i > 0 {
+                            out.extend_from_slice(b"0 ");
+                            push_number(out, -wp.line_height);
+                            out.extend_from_slice(b" Td\n");
+                        }
+                        let mut items = encode(line);
+                        flush_items(out, &mut items);
+                    }
+                    // Return the line matrix to the original line start so the
+                    // text that follows is not shifted down.
+                    out.extend_from_slice(b"0 ");
+                    push_number(out, wp.line_height * (lines.len() - 1) as f32);
+                    out.extend_from_slice(b" Td\n");
+                    return (0.0, true);
+                }
+            }
+            let mut items = encode(&r.new_text);
+            let adv = measure_items(&items);
+            flush_items(out, &mut items);
+            (adv, false)
+        }
+    }
+}
+
+/// Count matches the rewriter would apply (intra-BT only), validating glyph
+/// coverage of `new_text` against the font at each match when given.
+pub(crate) fn count_line_matches(
+    ops: &[Op],
+    fonts: &HashMap<Vec<u8>, FontInfo>,
+    old_text: &str,
+    new_text: Option<&str>,
+) -> crate::Result<usize> {
+    let lines = collect_lines(ops, fonts);
+    let matches = find_line_matches(&lines, &[old_text]);
+    if let Some(new) = new_text {
+        for m in &matches {
+            super::validate_chars_in_font(new, &m.font, fonts)?;
+        }
+    }
+    Ok(matches.len())
+}

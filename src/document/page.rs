@@ -396,12 +396,12 @@ impl<'doc> PageHandle<'doc> {
     /// Replaces all occurrences of `old_text` in this page's existing content streams
     /// with `new_text` rendered in `font`.
     ///
-    /// Matching is per PDF text operator: `old_text` must exactly equal the decoded
-    /// content of a single `Tj` operator or one string element within a `TJ` array.
-    /// Text split across multiple operators is not matched.
+    /// Matching works on visual lines: `old_text` may start or end anywhere inside
+    /// a `Tj` or `TJ` (including across kerned `TJ` elements) and may span several
+    /// operators and font switches on the same baseline.
     ///
-    /// Width compensation is applied automatically via a `Td` operator so that
-    /// subsequent text on the same line is not displaced.
+    /// Width compensation is applied automatically with a `TJ` kerning number so
+    /// that subsequent text on the same line keeps its exact position.
     ///
     /// Returns the number of matches found (and queued for replacement). A return
     /// value of `0` means `old_text` was not found; no modification is queued.

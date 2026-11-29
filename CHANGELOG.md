@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — layout-preserving text replacement
+
+- Text after a replacement on the same line no longer moves. Width compensation
+  used `Td`, which is relative to the line start rather than the current
+  position, so following text jumped left (or past the line start for longer
+  replacements). It is now a `TJ` kerning number and accounts for the active
+  `Tc`, `Tw` and `Tz`. Applies to `replace_text*`, `replace_text_preserve_font`
+  and `replace_text_resubset*`.
+- `TJ` arrays are no longer split into `Tj` + `Td` pairs, which stacked every
+  element after the first at the line start.
+- Matches that start or end inside an operator (e.g. `World` in `<HelloWorld> Tj`)
+  or span kerned `TJ` elements are now replaced; previously they were counted
+  but left unchanged.
+- Positioning and state operators inside a multi-operator match (`Td`, `Tm`,
+  `Tf`, `Tc`, ...) are kept after the replacement instead of dropped, so the
+  rest of the line and block keep their original state.
+- Ligature glyphs whose ToUnicode maps to several characters (e.g. `fi`) can be
+  matched.
+- Embedding a font into a PDF that already uses `/HR0`, `/HR1`, ... (any PDF
+  previously saved by harumi) now picks an unused resource name instead of
+  overwriting the existing font entry, which garbled the original text.
+- `replace_text_resubset_with_wrap` restores the line matrix after the wrapped
+  lines so the text that follows in the same block is not shifted down.
+
 ## [1.23.9] — 2026-11-28
 
 ### Added
