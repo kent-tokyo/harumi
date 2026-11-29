@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Document::links(page)` reads a page's link annotations as `Link { rect,
+  quad_points, target }`, with coordinates normalized like text extraction
+  (CropBox, UserUnit, rotation). `LinkTarget` covers URIs, in-document pages
+  (explicit and named destinations, `/Dest` and GoTo actions, with x/y/zoom),
+  remote and launch actions, named actions, and other action types. The
+  destination resolver is shared with `Document::outline()` (#158).
+
 ## [1.26.0] — 2026-11-29
 
 ### Added

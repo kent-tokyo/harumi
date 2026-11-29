@@ -803,3 +803,198 @@ fn outline_resolves_named_dests_actions_and_survives_cycles() {
     assert_eq!(outline[2].title, "Broken");
     assert_eq!(outline[2].page, None);
 }
+
+// ---------------------------------------------------------------------------
+// Reading link annotations
+// ---------------------------------------------------------------------------
+
+#[test]
+fn links_round_trip_written_links() {
+    let mut doc = Document::new((595.0, 842.0)).unwrap();
+    doc.insert_blank_page(1, (595.0, 842.0)).unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_link_url([72.0, 700.0, 100.0, 14.0], "https://example.com/a?b=c")
+        .unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_link_internal([72.0, 680.0, 100.0, 14.0], 2)
+        .unwrap();
+    let doc = Document::from_bytes(&doc.save_to_bytes().unwrap()).unwrap();
+    let links = doc.links(1).unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[0].rect, [72.0, 700.0, 100.0, 14.0]);
+    assert_eq!(
+        links[0].target,
+        harumi::LinkTarget::Uri("https://example.com/a?b=c".into())
+    );
+    assert!(matches!(
+        links[1].target,
+        harumi::LinkTarget::Page {
+            page: 2,
+            x: None,
+            y: None,
+            zoom: None
+        }
+    ));
+    assert!(doc.links(2).unwrap().is_empty());
+    assert!(matches!(doc.links(3), Err(Error::PageNotFound(3))));
+}
+
+#[test]
+fn links_resolve_named_dests_actions_and_rotation() {
+    use harumi::LinkTarget;
+    use harumi::lopdf::{Object, Stream, dictionary};
+    let mut pdf = harumi::lopdf::Document::with_version("1.7");
+    let pages_id = pdf.new_object_id();
+    let page1_id = pdf.new_object_id();
+    let page2_id = pdf.new_object_id();
+    let link = |rect: Vec<Object>, extra: harumi::lopdf::Dictionary| {
+        let mut d = dictionary! { "Type" => "Annot", "Subtype" => "Link", "Rect" => rect };
+        for (k, v) in extra.into_iter() {
+            d.set(k, v);
+        }
+        Object::Dictionary(d)
+    };
+    let annots = vec![
+        // Named destination in the PDF 1.1 /Dests dictionary, via /Dest name.
+        link(
+            vec![10.into(), 20.into(), 110.into(), 40.into()],
+            dictionary! { "Dest" => "chap2" },
+        ),
+        // GoTo action with a named destination from the /Names tree.
+        link(
+            vec![10.into(), 50.into(), 110.into(), 70.into()],
+            dictionary! { "A" => dictionary! { "S" => "GoTo", "D" => Object::string_literal("fn1") } },
+        ),
+        // Explicit XYZ destination with zoom, and QuadPoints.
+        link(
+            vec![10.into(), 80.into(), 110.into(), 100.into()],
+            dictionary! {
+                "Dest" => vec![Object::Reference(page2_id), "XYZ".into(), 30.into(), 400.into(), 2.into()],
+                "QuadPoints" => vec![10.into(), 100.into(), 110.into(), 100.into(), 10.into(), 80.into(), 110.into(), 80.into()],
+            },
+        ),
+        // Remote, launch, named and JavaScript actions.
+        link(
+            vec![0.into(), 0.into(), 1.into(), 1.into()],
+            dictionary! { "A" => dictionary! { "S" => "GoToR", "F" => Object::string_literal("other.pdf"), "D" => Object::string_literal("x") } },
+        ),
+        link(
+            vec![0.into(), 0.into(), 1.into(), 1.into()],
+            dictionary! { "A" => dictionary! { "S" => "Launch", "F" => dictionary! { "Type" => "Filespec", "F" => Object::string_literal("app.exe") } } },
+        ),
+        link(
+            vec![0.into(), 0.into(), 1.into(), 1.into()],
+            dictionary! { "A" => dictionary! { "S" => "Named", "N" => "NextPage" } },
+        ),
+        link(
+            vec![0.into(), 0.into(), 1.into(), 1.into()],
+            dictionary! { "A" => dictionary! { "S" => "JavaScript" } },
+        ),
+        // Unresolvable name.
+        link(
+            vec![0.into(), 0.into(), 1.into(), 1.into()],
+            dictionary! { "Dest" => "missing" },
+        ),
+        // Not a link: skipped.
+        Object::Dictionary(dictionary! {
+            "Type" => "Annot", "Subtype" => "Text",
+            "Rect" => vec![0.into(), 0.into(), 1.into(), 1.into()],
+        }),
+    ];
+    let content = pdf.add_object(Stream::new(dictionary! {}, Vec::new()));
+    pdf.objects.insert(
+        page1_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "Contents" => content,
+            "MediaBox" => vec![0.into(), 0.into(), 200.into(), 300.into()],
+            "Rotate" => 90,
+            "Annots" => annots,
+        }),
+    );
+    let content2 = pdf.add_object(Stream::new(dictionary! {}, Vec::new()));
+    pdf.objects.insert(
+        page2_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "Contents" => content2,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        }),
+    );
+    pdf.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Count" => 2,
+            "Kids" => vec![Object::Reference(page1_id), Object::Reference(page2_id)],
+        }),
+    );
+    let catalog = pdf.add_object(dictionary! {
+        "Type" => "Catalog", "Pages" => pages_id,
+        "Dests" => dictionary! {
+            "chap2" => vec![Object::Reference(page2_id), "FitH".into(), 700.into()],
+        },
+        "Names" => dictionary! {
+            "Dests" => dictionary! {
+                "Names" => vec![
+                    Object::string_literal("fn1"),
+                    Object::Dictionary(dictionary! { "D" => vec![Object::Reference(page2_id), "Fit".into()] }),
+                ],
+            },
+        },
+    });
+    pdf.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    pdf.save_to(&mut bytes).unwrap();
+
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let links = doc.links(1).unwrap();
+    assert_eq!(links.len(), 8, "{links:?}");
+    // Page 1 is 200x300 rotated 90°: displayed 300 wide, 200 tall, and a
+    // default-space point (x, y) lands at (y, 200 - x).
+    assert_eq!(links[0].rect, [20.0, 90.0, 20.0, 100.0]);
+    assert_eq!(
+        links[0].target,
+        LinkTarget::Page {
+            page: 2,
+            x: None,
+            y: Some(700.0),
+            zoom: None
+        }
+    );
+    assert_eq!(
+        links[1].target,
+        LinkTarget::Page {
+            page: 2,
+            x: None,
+            y: None,
+            zoom: None
+        }
+    );
+    assert_eq!(
+        links[2].target,
+        LinkTarget::Page {
+            page: 2,
+            x: Some(30.0),
+            y: Some(400.0),
+            zoom: Some(2.0)
+        }
+    );
+    assert_eq!(links[2].quad_points.len(), 1);
+    assert_eq!(&links[2].quad_points[0][..4], &[100.0, 190.0, 100.0, 90.0]);
+    assert_eq!(
+        links[3].target,
+        LinkTarget::Remote {
+            file: Some("other.pdf".into()),
+            dest: Some("x".into())
+        }
+    );
+    assert_eq!(
+        links[4].target,
+        LinkTarget::Launch {
+            file: Some("app.exe".into())
+        }
+    );
+    assert_eq!(links[5].target, LinkTarget::Named("NextPage".into()));
+    assert_eq!(links[6].target, LinkTarget::Other("JavaScript".into()));
+    assert_eq!(links[7].target, LinkTarget::Unresolved);
+}

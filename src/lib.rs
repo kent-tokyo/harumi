@@ -114,11 +114,11 @@ pub use chunk::{ChunkType, TextChunk};
 pub use document::{
     AttachmentInfo, BatchEntry, BoxFitOptions, Color, Document, FieldType, FitOptions, FitResult,
     FormField, FragmentReplaceFailureReason, FragmentReplaceOpts, GlyphFallbackDiagnostic,
-    GlyphResolution, MutationReport, OutlineItem, OverflowPolicy, PageHandle, PageTextExtraction,
-    PdfMetadata, PlacementStatus, RepairReport, RepairWarning, RepairWarningKind, ReplaceOptions,
-    StructureAudit, StructureReport, TextFieldOptions, TextRun, VerticalAlign,
-    calculate_text_width, diagnose_font_fallback, font_covers_char, glyph_advance_pt,
-    wrap_paragraph,
+    GlyphResolution, Link, LinkTarget, MutationReport, OutlineItem, OverflowPolicy, PageHandle,
+    PageTextExtraction, PdfMetadata, PlacementStatus, RepairReport, RepairWarning,
+    RepairWarningKind, ReplaceOptions, StructureAudit, StructureReport, TextFieldOptions, TextRun,
+    VerticalAlign, calculate_text_width, diagnose_font_fallback, font_covers_char,
+    glyph_advance_pt, wrap_paragraph,
 };
 pub use error::{Error, Result};
 pub use extract::{

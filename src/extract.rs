@@ -1973,7 +1973,7 @@ fn normalize_rotation(degrees: f32) -> f32 {
     normalized
 }
 
-fn transform_page_point(geometry: PageGeometry, x: f32, y: f32) -> (f32, f32) {
+pub(crate) fn transform_page_point(geometry: PageGeometry, x: f32, y: f32) -> (f32, f32) {
     let [x0, y0, x1, y1] = geometry.crop_box;
     let local_x = (x - x0) * geometry.user_unit;
     let local_y = (y - y0) * geometry.user_unit;
