@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `replace_text_preserve_font` now rewrites matches inside Form XObjects. It
+  already counted them, so it could report a match but change nothing.
+- Text extraction keeps the advance of glyphs that have no Unicode mapping, so
+  the text after them (and fragment widths) is positioned correctly.
+
 - `tools/flow-benchmark-check` wrote `requested_pages` and `actual_pages` swapped.
 
 ### Added

@@ -531,6 +531,58 @@ pub(crate) fn rewrite_page_streams_preserve_font(
     Ok(out)
 }
 
+/// Preserve-font counterpart of [`rewrite_form_xobject_streams`]: rewrites
+/// Form XObjects reached from the page's inherited resources with each form's
+/// own fonts, returning `(xobj_id, new_content)` for every form that changed.
+///
+/// [`count_matches_in_page`] counts matches inside these forms, so without
+/// this pass a preserve-font replacement could report a match yet leave the
+/// form's text untouched.
+pub(crate) fn rewrite_form_xobject_streams_preserve_font(
+    doc: &lopdf::Document,
+    page_id: lopdf::ObjectId,
+    replacements: &[TextReplacePreserveOp],
+) -> crate::Result<Vec<(lopdf::ObjectId, Vec<u8>)>> {
+    use lopdf::Object;
+    let mut results = Vec::new();
+    for xobj_id in collect_inherited_xobject_ids(doc, page_id) {
+        let Ok(xobj_stream) = doc.get_object(xobj_id).and_then(|o| o.as_stream()) else {
+            continue;
+        };
+        let is_form = matches!(
+            xobj_stream.dict.get(b"Subtype"),
+            Ok(Object::Name(n)) if n.as_slice() == b"Form"
+        );
+        if !is_form {
+            continue;
+        }
+        let content = if xobj_stream.dict.get(b"Filter").is_ok() {
+            let mut owned = xobj_stream.clone();
+            if owned.decompress().is_err() {
+                continue;
+            }
+            owned.content
+        } else {
+            xobj_stream.content.clone()
+        };
+        let xobj_fonts = xobj_stream
+            .dict
+            .get(b"Resources")
+            .ok()
+            .and_then(|res_ref| resolve_dict(doc, res_ref))
+            .map(|res_dict| collect_fonts_from_resources(doc, res_dict))
+            .unwrap_or_default();
+        if xobj_fonts.is_empty() {
+            continue;
+        }
+        let rewritten = rewrite_stream_preserve_font(&content, replacements, &xobj_fonts, None)?;
+        if rewritten != content {
+            results.push((xobj_id, rewritten));
+        }
+    }
+    Ok(results)
+}
+
 fn rewrite_stream_preserve_font(
     bytes: &[u8],
     replacements: &[TextReplacePreserveOp],

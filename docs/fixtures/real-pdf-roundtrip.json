@@ -26,8 +26,8 @@
       "missing_chars": 0,
       "untouched_fragments": 3506,
       "untouched_lost": 0,
-      "untouched_moved": 9,
-      "max_untouched_drift_pt": 5.2355347,
+      "untouched_moved": 0,
+      "max_untouched_drift_pt": 0.0047912598,
       "pages_with_object_loss": 0,
       "errors": 0,
       "pixels_changed_outside_targets_max": 0.0016849127608621279
@@ -35,12 +35,12 @@
     "preserve_font": {
       "targets": 24,
       "matched": 23,
-      "new_text_extracted": 19,
+      "new_text_extracted": 23,
       "missing_chars": 0,
       "untouched_fragments": 3506,
       "untouched_lost": 0,
       "untouched_moved": 0,
-      "max_untouched_drift_pt": 0.0,
+      "max_untouched_drift_pt": 0.0047912598,
       "pages_with_object_loss": 0,
       "errors": 0,
       "pixels_changed_outside_targets_max": 0.00031645569620253165
@@ -53,8 +53,8 @@
     "warnings_by_kind": {
       "non-embedded font drawn with a fallback font": 12
     },
-    "median_ms": 0.39015099999999997,
-    "p95_ms": 21.011955999999998
+    "median_ms": 0.475046,
+    "p95_ms": 20.607268
   },
   "documents": [
     {
@@ -71,7 +71,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 2.2890200000000003,
+            "elapsed_ms": 2.433741,
             "width": 595,
             "height": 842,
             "warnings": []
@@ -95,7 +95,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 3.8079289999999997,
+            "elapsed_ms": 3.91315,
             "width": 612,
             "height": 792,
             "warnings": [
@@ -121,7 +121,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 10.415485,
+            "elapsed_ms": 10.547585,
             "width": 595,
             "height": 842,
             "warnings": [
@@ -198,7 +198,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 10.706637,
+                "elapsed_ms": 10.429302,
                 "width": 595,
                 "height": 842,
                 "warnings": [
@@ -253,7 +253,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 10.508194,
+                "elapsed_ms": 10.522264,
                 "width": 595,
                 "height": 842,
                 "warnings": [
@@ -272,7 +272,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 16.042804,
+            "elapsed_ms": 17.374804,
             "width": 596,
             "height": 842,
             "warnings": [
@@ -319,7 +319,7 @@
                   "old": "Overvi",
                   "new": "ivrevO",
                   "matched": 1,
-                  "new_text_extracted": false,
+                  "new_text_extracted": true,
                   "missing_chars": [],
                   "error": null
                 },
@@ -327,7 +327,7 @@
                   "old": "ftheTe",
                   "new": "eTehtf",
                   "matched": 1,
-                  "new_text_extracted": false,
+                  "new_text_extracted": true,
                   "missing_chars": [],
                   "error": null
                 }
@@ -335,7 +335,7 @@
               "untouched_fragments": 128,
               "untouched_lost": 0,
               "untouched_moved": 0,
-              "max_untouched_drift_pt": 0.0,
+              "max_untouched_drift_pt": 0.0047912598,
               "objects_before": {
                 "fonts": 1,
                 "xobjects": 3,
@@ -349,7 +349,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 19.364228,
+                "elapsed_ms": 17.424163999999998,
                 "width": 596,
                 "height": 842,
                 "warnings": [
@@ -389,8 +389,8 @@
               ],
               "untouched_fragments": 128,
               "untouched_lost": 0,
-              "untouched_moved": 9,
-              "max_untouched_drift_pt": 5.2355347,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0047912598,
               "objects_before": {
                 "fonts": 1,
                 "xobjects": 3,
@@ -404,7 +404,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 16.215076,
+                "elapsed_ms": 16.872636,
                 "width": 596,
                 "height": 842,
                 "warnings": [
@@ -423,7 +423,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 17.648832,
+            "elapsed_ms": 18.500512,
             "width": 596,
             "height": 842,
             "warnings": [
@@ -470,7 +470,7 @@
                   "old": "Actual",
                   "new": "lautcA",
                   "matched": 1,
-                  "new_text_extracted": false,
+                  "new_text_extracted": true,
                   "missing_chars": [],
                   "error": null
                 },
@@ -478,7 +478,7 @@
                   "old": "stem",
                   "new": "mets",
                   "matched": 1,
-                  "new_text_extracted": false,
+                  "new_text_extracted": true,
                   "missing_chars": [],
                   "error": null
                 }
@@ -500,7 +500,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 18.270829999999997,
+                "elapsed_ms": 19.016021000000002,
                 "width": 596,
                 "height": 842,
                 "warnings": [
@@ -555,7 +555,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 17.583153,
+                "elapsed_ms": 18.625324,
                 "width": 596,
                 "height": 842,
                 "warnings": [
@@ -582,7 +582,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.032240000000000005,
+            "elapsed_ms": 0.037056,
             "width": 200,
             "height": 50,
             "warnings": [
@@ -600,7 +600,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.015302,
+            "elapsed_ms": 0.019542,
             "width": 200,
             "height": 50,
             "warnings": [
@@ -626,7 +626,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 2.8535969999999997,
+            "elapsed_ms": 2.872415,
             "width": 20,
             "height": 21,
             "warnings": []
@@ -650,7 +650,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.35554800000000003,
+            "elapsed_ms": 0.398115,
             "width": 200,
             "height": 50,
             "warnings": []
@@ -674,7 +674,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 10.861137999999999,
+            "elapsed_ms": 10.978715,
             "width": 612,
             "height": 792,
             "warnings": [
@@ -721,7 +721,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 11.542206,
+                "elapsed_ms": 11.757256,
                 "width": 612,
                 "height": 792,
                 "warnings": [
@@ -760,7 +760,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 10.890587,
+                "elapsed_ms": 11.152751,
                 "width": 612,
                 "height": 792,
                 "warnings": [
@@ -787,7 +787,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.39015099999999997,
+            "elapsed_ms": 0.38711,
             "width": 200,
             "height": 50,
             "warnings": []
@@ -847,7 +847,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.32557400000000003,
+                "elapsed_ms": 0.338911,
                 "width": 200,
                 "height": 50,
                 "warnings": []
@@ -892,7 +892,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.312254,
+                "elapsed_ms": 0.357927,
                 "width": 200,
                 "height": 50,
                 "warnings": []
@@ -917,7 +917,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.54738,
+            "elapsed_ms": 0.506774,
             "width": 320,
             "height": 80,
             "warnings": []
@@ -977,7 +977,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.516687,
+                "elapsed_ms": 0.48273499999999997,
                 "width": 320,
                 "height": 80,
                 "warnings": []
@@ -1022,7 +1022,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.429471,
+                "elapsed_ms": 0.487251,
                 "width": 320,
                 "height": 80,
                 "warnings": []
@@ -1047,7 +1047,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.199982,
+            "elapsed_ms": 0.475046,
             "width": 595,
             "height": 842,
             "warnings": [
@@ -1073,7 +1073,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.145304,
+            "elapsed_ms": 0.177696,
             "width": 595,
             "height": 842,
             "warnings": [
@@ -1120,7 +1120,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.191323,
+                "elapsed_ms": 0.354111,
                 "width": 595,
                 "height": 842,
                 "warnings": [
@@ -1159,7 +1159,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.130698,
+                "elapsed_ms": 0.184293,
                 "width": 595,
                 "height": 842,
                 "warnings": [
@@ -1186,7 +1186,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.330081,
+            "elapsed_ms": 0.44387000000000004,
             "width": 595,
             "height": 842,
             "warnings": [
@@ -1212,7 +1212,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.374914,
+            "elapsed_ms": 0.40953700000000004,
             "width": 595,
             "height": 842,
             "warnings": [
@@ -1238,7 +1238,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.12316399999999998,
+            "elapsed_ms": 0.28600400000000004,
             "width": 595,
             "height": 842,
             "warnings": [
@@ -1264,7 +1264,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 21.011955999999998,
+            "elapsed_ms": 20.607268,
             "width": 612,
             "height": 792,
             "warnings": []
@@ -1339,7 +1339,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 21.666852,
+                "elapsed_ms": 20.99426,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1392,7 +1392,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 21.228686,
+                "elapsed_ms": 20.712889,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1409,7 +1409,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 30.545087,
+            "elapsed_ms": 26.786735,
             "width": 612,
             "height": 792,
             "warnings": []
@@ -1484,7 +1484,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 30.825703999999998,
+                "elapsed_ms": 26.229619,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1537,7 +1537,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 32.030173000000005,
+                "elapsed_ms": 26.183763,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1554,7 +1554,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 17.883283,
+            "elapsed_ms": 17.509168,
             "width": 612,
             "height": 792,
             "warnings": []
@@ -1629,7 +1629,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 18.343584999999997,
+                "elapsed_ms": 17.55184,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1682,7 +1682,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 18.280143,
+                "elapsed_ms": 17.842174999999997,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1707,7 +1707,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.292885,
+            "elapsed_ms": 0.269246,
             "width": 250,
             "height": 322,
             "warnings": []
@@ -1723,7 +1723,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.041045,
+            "elapsed_ms": 0.034083,
             "width": 250,
             "height": 322,
             "warnings": []
@@ -1739,7 +1739,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.033564,
+            "elapsed_ms": 0.030962,
             "width": 250,
             "height": 322,
             "warnings": []

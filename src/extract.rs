@@ -4973,6 +4973,11 @@ fn parse_content_stream(
                                 + char_spacing * tm_x_scale * horizontal_scale * n_chars
                                 + word_spacing * tm_x_scale * horizontal_scale * n_spaces;
                             out.push(frag);
+                        } else {
+                            let (adv, codes) =
+                                unmapped_string_advance(&char_bytes, &font_name, fonts);
+                            x += adv * tf_font_size * tm_x_scale * horizontal_scale
+                                + char_spacing * tm_x_scale * horizontal_scale * codes as f32;
                         }
                     }
                     stack.clear();
@@ -5050,6 +5055,14 @@ fn parse_content_stream(
                                                 * horizontal_scale
                                                 * n_spaces;
                                         out.push(frag);
+                                    } else {
+                                        let (adv, codes) =
+                                            unmapped_string_advance(b, &font_name, fonts);
+                                        cur_x += adv * tf_font_size * tm_x_scale * horizontal_scale
+                                            + char_spacing
+                                                * tm_x_scale
+                                                * horizontal_scale
+                                                * codes as f32;
                                     }
                                 }
                                 Token::Number(kern) => {
@@ -5096,6 +5109,38 @@ fn parse_content_stream(
     state.word_spacing = word_spacing;
     state.horizontal_scale = horizontal_scale;
     state.text_rise = text_rise;
+}
+
+/// Horizontal advance, in text-space units (1/1000 em already divided out),
+/// of a string whose codes all lack a Unicode mapping.  Such strings yield no
+/// fragment, but their glyphs are drawn and move the text cursor.
+fn unmapped_string_advance(
+    char_bytes: &[u8],
+    font_name: &[u8],
+    fonts: &HashMap<Vec<u8>, FontInfo>,
+) -> (f32, usize) {
+    let Some(fi) = fonts.get(font_name) else {
+        return (0.0, 0);
+    };
+    if fi.vertical {
+        return (0.0, 0);
+    }
+    if fi.bytes_per_char == 2 {
+        if !char_bytes.len().is_multiple_of(2) {
+            return (0.0, 0);
+        }
+        let sum = char_bytes
+            .chunks(2)
+            .map(|c| fi.advance_width(u16::from_be_bytes([c[0], c[1]])) as f32)
+            .sum::<f32>();
+        (sum / 1000.0, char_bytes.len() / 2)
+    } else {
+        let sum = char_bytes
+            .iter()
+            .map(|&b| fi.advance_width(b as u16) as f32)
+            .sum::<f32>();
+        (sum / 1000.0, char_bytes.len())
+    }
 }
 
 #[allow(clippy::too_many_arguments)] // All args are logically required; a ctx struct would add ceremony
@@ -5155,11 +5200,13 @@ fn decode_chars_to_fragment(
                             None
                         }
                     });
-                let Some(mapped) = mapped else { continue };
-                text.push_str(&mapped);
+                // Unmapped glyphs are still drawn: keep their advance so the
+                // fragment width and the following text positions stay correct.
                 let aw = font_info.advance_width(gid);
                 total_advance += aw as f32 / 1000.0;
                 total_vertical_advance += font_info.vertical_advance(gid) as f32 / 1000.0;
+                let Some(mapped) = mapped else { continue };
+                text.push_str(&mapped);
             }
         }
         _ => {
@@ -5170,12 +5217,12 @@ fn decode_chars_to_fragment(
                     .get(&code)
                     .cloned()
                     .or_else(|| font_info.to_unicode.get(&code).map(|ch| ch.to_string()));
+                let aw = font_info.advance_width(code);
+                total_advance += aw as f32 / 1000.0;
                 let Some(mapped) = mapped else {
                     continue;
                 };
                 text.push_str(&mapped);
-                let aw = font_info.advance_width(code);
-                total_advance += aw as f32 / 1000.0;
             }
         }
     }

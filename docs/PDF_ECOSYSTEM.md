@@ -74,13 +74,13 @@ characters, untouched text that moved or disappeared, font/XObject/annotation
 counts, render warnings, render time, and the share of changed pixels outside the
 replaced lines.
 
-First run (v1.25.0 + Flow fix, 23 pages):
+Current run (23 pages):
 
 | Metric | Existing font | Embedded font |
 |---|---:|---:|
 | Targets matched | 23/24 | 23/24 |
-| New text re-extracted | 19/23 | 23/23 |
-| Untouched fragments moved > 0.05 pt | 0/3,506 | 9/3,506 (max 5.24 pt) |
+| New text re-extracted | 23/23 | 23/23 |
+| Untouched fragments moved > 0.05 pt | 0/3,506 | 0/3,506 |
 | Untouched fragments lost | 0 | 0 |
 | Pages losing fonts/XObjects/annotations | 0 | 0 |
 
@@ -88,14 +88,18 @@ Render: 23 pages, 0 failures, 12 pages warned only about non-embedded fonts draw
 with a fallback. Extraction: 7 pages returned no text, and only 1 Japanese page
 returned CJK text.
 
-Findings to fix:
+Fixed after the first run:
 
-1. Japanese CID fonts without `/ToUnicode` (non-embedded MS-Gothic/Ryumin with
-   `90ms-RKSJ-H`, `EUC-H`, `H`, `Identity-H/V`) extract no Japanese text.
-2. Existing-font replacement can report a match but leave the stream unchanged
-   (4 targets in `TAMReview.pdf`).
-3. Embedded-font replacement across glyphs that extract as nothing (a custom-encoded
-   space) shifts the rest of the line by their advance (5.24 pt).
+- Existing-font replacement reported a match inside a Form XObject but rewrote
+  only the page stream (4/23 targets were not re-extracted).
+- Extraction ignored the advance of glyphs without a Unicode mapping, so text
+  after a custom-encoded space was placed too far left (5.24 pt on one line; the
+  replacement itself was correct and matched Poppler).
+
+Open:
+
+- Japanese CID fonts without `/ToUnicode` (non-embedded MS-Gothic/Ryumin with
+  `90ms-RKSJ-H`, `EUC-H`, `H`, `Identity-H/V`) extract no Japanese text.
 
 This is a small diagnostic corpus, not a general accuracy claim.
 
