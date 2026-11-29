@@ -343,8 +343,9 @@ pub(crate) struct ResubsetWork {
     /// (page_id, old_text, new_text) triples that need replacement on that font.
     pub replacements: Vec<(ObjectId, String, String)>,
     /// Wrap parameters for text replacements (old_text → WrapParams).
-    #[allow(dead_code)]
     pub wrap_params_by_old_text: std::collections::HashMap<String, crate::replace::WrapParams>,
+    /// Fit parameters for text replacements (old_text → FitParams).
+    pub fit_by_old_text: std::collections::HashMap<String, crate::replace::FitParams>,
 }
 
 /// Perform the full re-subsetting pipeline for a single font.
@@ -455,6 +456,7 @@ pub(crate) fn resubset_and_replace(
             .push(crate::replace::TextReplacePreserveOp {
                 old_text: old_text.clone(),
                 new_text: new_text.clone(),
+                fit: work.fit_by_old_text.get(old_text).copied(),
             });
     }
     for (pid, ops) in by_page {

@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ReplaceOptions::fit_to_original_width` (with `fit_min_horizontal_scale`,
+  default 0.8, and `fit_min_font_scale`, default 0.6): a replacement wider than
+  the text it replaces is compressed with `Tz`, then reduced in size, to fit the
+  original width. The width includes horizontal `Td` gaps of per-character PDFs.
+- `PageHandle::replace_text_preserve_font_opts` to use these options (and
+  `normalize_whitespace`) with the embedded font.
+- `PageHandle::replace_text_resubset_opts` with `ReplaceOptions::wrap_to_original_width`,
+  `wrap_max_width` and `wrap_line_height`: wrap a longer replacement at the
+  width of the original text, using the stream's leading (`TL`) or 1.2 × the
+  font size. The `fit_*` options also apply to resubset replacements.
+
 ### Fixed — layout-preserving text replacement
 
 - Text after a replacement on the same line no longer moves. Width compensation
@@ -31,7 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   previously saved by harumi) now picks an unused resource name instead of
   overwriting the existing font entry, which garbled the original text.
 - `replace_text_resubset_with_wrap` restores the line matrix after the wrapped
-  lines so the text that follows in the same block is not shifted down.
+  lines so the text that follows in the same block is not shifted down, and a
+  `line_height` of `0.0` now uses the stream's leading or 1.2 × the font size
+  as documented (it was a fixed 14.4).
 
 ## [1.23.9] — 2026-11-28
 

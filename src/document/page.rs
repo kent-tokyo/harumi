@@ -429,6 +429,7 @@ impl<'doc> PageHandle<'doc> {
                 char_spacing: None,
                 font_scale: None,
                 char_spacing_em: None,
+                fit: None,
             }));
         }
         Ok(count)
@@ -477,6 +478,7 @@ impl<'doc> PageHandle<'doc> {
                 char_spacing: opts.char_spacing_override,
                 font_scale: opts.font_scale_override,
                 char_spacing_em: opts.char_spacing_em_override,
+                fit: opts.fit_params(),
             }));
         }
         Ok(count)
@@ -516,6 +518,45 @@ impl<'doc> PageHandle<'doc> {
                 crate::replace::TextReplacePreserveOp {
                     old_text: old_text.to_owned(),
                     new_text: new_text.to_owned(),
+                    fit: None,
+                },
+            ));
+        }
+        Ok(count)
+    }
+
+    /// Like [`replace_text_preserve_font`](PageHandle::replace_text_preserve_font)
+    /// but accepts [`ReplaceOptions`].
+    ///
+    /// Honoured options: `normalize_whitespace`, `fit_to_original_width`,
+    /// `fit_min_horizontal_scale` and `fit_min_font_scale`.  The size and
+    /// spacing overrides only apply to [`replace_text_opts`](PageHandle::replace_text_opts).
+    ///
+    /// # Errors
+    /// Same as [`replace_text_preserve_font`](PageHandle::replace_text_preserve_font).
+    pub fn replace_text_preserve_font_opts(
+        &mut self,
+        old_text: &str,
+        new_text: &str,
+        opts: ReplaceOptions,
+    ) -> Result<usize> {
+        let effective_old: String = if opts.normalize_whitespace {
+            old_text.split_whitespace().collect()
+        } else {
+            old_text.to_owned()
+        };
+        let count = crate::replace::count_matches_in_page(
+            &self.doc.inner,
+            self.page_id,
+            &effective_old,
+            Some(new_text),
+        )?;
+        if count > 0 {
+            self.push_op(PendingOp::ReplacePreserve(
+                crate::replace::TextReplacePreserveOp {
+                    old_text: effective_old,
+                    new_text: new_text.to_owned(),
+                    fit: opts.fit_params(),
                 },
             ));
         }
@@ -581,6 +622,7 @@ impl<'doc> PageHandle<'doc> {
                     new_text: new_text.to_owned(),
                     font_bytes: font_bytes.to_vec(),
                     wrap: None,
+                    fit: None,
                 },
             ));
         }
@@ -647,7 +689,6 @@ impl<'doc> PageHandle<'doc> {
                     max_width
                 )));
             }
-            let effective_lh = if line_height > 0.0 { line_height } else { 14.4 };
 
             self.push_op(PendingOp::ReplaceResubset(
                 crate::replace::TextReplaceResubsetOp {
@@ -656,13 +697,93 @@ impl<'doc> PageHandle<'doc> {
                     font_bytes: font_bytes.to_vec(),
                     wrap: Some(crate::replace::WrapParams {
                         font_bytes: font_bytes.to_vec(),
-                        line_height: effective_lh,
-                        max_width,
+                        line_height: (line_height > 0.0).then_some(line_height),
+                        max_width: Some(max_width),
                     }),
+                    fit: None,
                 },
             ));
         }
 
+        Ok(count)
+    }
+
+    /// Like [`replace_text_resubset`](PageHandle::replace_text_resubset) but
+    /// accepts [`ReplaceOptions`].
+    ///
+    /// Honoured options: `normalize_whitespace`, the `fit_*` options (fit a
+    /// longer replacement into the original width) and the `wrap_*` options
+    /// (wrap onto several lines, by default at the original text's width and the
+    /// stream's leading).  When the text wraps, fitting is not applied.
+    ///
+    /// # Errors
+    /// Same as [`replace_text_resubset`](PageHandle::replace_text_resubset), plus
+    /// [`Error::InvalidInput`] for a non-finite or non-positive wrap width or
+    /// line height.
+    pub fn replace_text_resubset_opts(
+        &mut self,
+        old_text: &str,
+        new_text: &str,
+        font_bytes: &[u8],
+        opts: ReplaceOptions,
+    ) -> Result<usize> {
+        if self.doc.finalized {
+            return Err(Error::InvalidInput(
+                "replace_text_resubset_opts called after save()".into(),
+            ));
+        }
+        const MAX_FONT_SIZE: usize = 50 * 1024 * 1024; // 50 MB
+        if font_bytes.len() > MAX_FONT_SIZE {
+            return Err(Error::InvalidInput(format!(
+                "font bytes exceed {} MB limit",
+                MAX_FONT_SIZE / 1024 / 1024
+            )));
+        }
+        for (name, v) in [
+            ("wrap_max_width", opts.wrap_max_width),
+            ("wrap_line_height", opts.wrap_line_height),
+        ] {
+            if let Some(v) = v
+                && (!v.is_finite() || v <= 0.0)
+            {
+                return Err(Error::InvalidInput(format!(
+                    "{name} must be finite and positive, got {v}"
+                )));
+            }
+        }
+        let face = Face::parse(font_bytes, 0).map_err(|e| Error::FontParse(e.to_string()))?;
+        if face.units_per_em() == 0 {
+            return Err(Error::FontParse("font units_per_em is 0".into()));
+        }
+        let effective_old: String = if opts.normalize_whitespace {
+            old_text.split_whitespace().collect()
+        } else {
+            old_text.to_owned()
+        };
+        let count = crate::replace::count_matches_in_page(
+            &self.doc.inner,
+            self.page_id,
+            &effective_old,
+            None,
+        )?;
+        if count > 0 {
+            let wrap = (opts.wrap_to_original_width || opts.wrap_max_width.is_some()).then(|| {
+                crate::replace::WrapParams {
+                    font_bytes: font_bytes.to_vec(),
+                    line_height: opts.wrap_line_height,
+                    max_width: opts.wrap_max_width,
+                }
+            });
+            self.push_op(PendingOp::ReplaceResubset(
+                crate::replace::TextReplaceResubsetOp {
+                    old_text: effective_old,
+                    new_text: new_text.to_owned(),
+                    font_bytes: font_bytes.to_vec(),
+                    wrap,
+                    fit: opts.fit_params(),
+                },
+            ));
+        }
         Ok(count)
     }
 

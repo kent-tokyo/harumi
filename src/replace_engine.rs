@@ -40,6 +40,8 @@ pub(crate) struct TextState {
     pub tw: f32,
     /// Horizontal scaling (`Tz`) as a fraction (1.0 = 100 %).
     pub th: f32,
+    /// Leading (`TL`), unscaled text space units.
+    pub tl: f32,
 }
 
 impl Default for TextState {
@@ -50,6 +52,7 @@ impl Default for TextState {
             tc: 0.0,
             tw: 0.0,
             th: 1.0,
+            tl: 0.0,
         }
     }
 }
@@ -118,7 +121,20 @@ impl Tracker {
                 }
                 false
             }
-            b"Td" | b"TD" | b"Tm" | b"T*" => {
+            b"TL" => {
+                if let Some(v) = num(op, 0) {
+                    self.st.tl = v;
+                }
+                false
+            }
+            b"TD" => {
+                if let Some(ty) = num(op, 1) {
+                    self.st.tl = -ty;
+                }
+                self.x = 0.0;
+                true
+            }
+            b"Td" | b"Tm" | b"T*" => {
                 self.x = 0.0;
                 true
             }
@@ -402,6 +418,16 @@ impl Mode<'_> {
     }
 }
 
+/// Width information passed to the replacement emitter.
+#[derive(Clone, Copy)]
+struct Fit {
+    /// Original advance for the legacy automatic `Tz` fit of multi-operator
+    /// matches (only when no explicit sizing is requested).
+    auto_tz: Option<f32>,
+    /// Visual width of the original text (for `FitParams`).
+    span: f32,
+}
+
 struct Active {
     m_idx: usize,
     /// Tracker `x` just before the first matched code.
@@ -414,53 +440,70 @@ struct Active {
     vertical: bool,
 }
 
-/// Original advance (from first to last matched code) for each match, and
-/// whether a positioning operator lies inside the match.
-fn measure(
-    ops: &[Op],
-    matches: &[LineMatch],
-    fonts: &HashMap<Vec<u8>, FontInfo>,
-) -> Vec<(f32, bool)> {
-    let mut res = vec![(0.0f32, false); matches.len()];
+/// Geometry of the original text covered by one match.
+#[derive(Clone, Copy, Default)]
+struct Measure {
+    /// Advance since the last positioning operator inside the match (or since
+    /// the match start when there is none).
+    adv: f32,
+    /// A positioning operator lies inside the match.
+    has_pos: bool,
+    /// Visual width from the first glyph's origin to the end of the last
+    /// glyph.  Horizontal `Td`/`TD` gaps are included; when a `Tm` occurs
+    /// inside the match the plain glyph advance sum is used instead.
+    span: f32,
+}
+
+fn measure(ops: &[Op], matches: &[LineMatch], fonts: &HashMap<Vec<u8>, FontInfo>) -> Vec<Measure> {
+    let mut res = vec![Measure::default(); matches.len()];
     let starts: HashMap<(usize, usize), usize> = matches
         .iter()
         .enumerate()
         .map(|(i, m)| ((m.first_op, m.start_code), i))
         .collect();
-    let touched = touched_ops(matches);
     let mut tr = Tracker::default();
-    let mut active: Option<usize> = None;
+    // (match index, position relative to match start, line start relative to
+    // match start, glyph sum, saw Tm)
+    let mut active: Option<(usize, f32, f32, f32, bool)> = None;
     for (op_idx, op) in ops.iter().enumerate() {
         if !is_text_op(op) {
+            let tx = num(op, 0).unwrap_or(0.0);
             if tr.apply(op)
-                && let Some(i) = active
+                && let Some((i, pos, tlm, _, saw_tm)) = active.as_mut()
             {
-                res[i].1 = true;
-                res[i].0 = 0.0;
+                res[*i].has_pos = true;
+                res[*i].adv = 0.0;
+                match op.keyword.as_slice() {
+                    b"Td" | b"TD" => {
+                        *tlm += tx;
+                        *pos = *tlm;
+                    }
+                    _ => *saw_tm = true,
+                }
             }
             continue;
         }
         tr.apply_quote(op);
-        if !touched.contains(&op_idx) && active.is_none() {
-            continue;
-        }
         for it in op_items(op, fonts.get(&tr.st.font)) {
             if let Item::Code { idx, .. } = &it
                 && active.is_none()
                 && let Some(&i) = starts.get(&(op_idx, *idx))
             {
-                active = Some(i);
+                active = Some((i, 0.0, -tr.x, 0.0, false));
             }
-            if let Some(i) = active {
-                let adv = tr.advance(&it);
-                if let Item::Code { idx, .. } = &it {
-                    res[i].0 += adv;
-                    let m = &matches[i];
-                    if op_idx == m.last_op && *idx == m.end_code {
-                        active = None;
-                    }
-                } else {
-                    res[i].0 += adv;
+            let adv = tr.advance(&it);
+            tr.x += adv;
+            if let Some((i, pos, _, sum, saw_tm)) = active.as_mut() {
+                res[*i].adv += adv;
+                *pos += adv;
+                *sum += adv;
+                let m = &matches[*i];
+                if let Item::Code { idx, .. } = &it
+                    && op_idx == m.last_op
+                    && *idx == m.end_code
+                {
+                    res[*i].span = if *saw_tm { *sum } else { *pos };
+                    active = None;
                 }
             }
         }
@@ -609,7 +652,7 @@ pub(crate) fn rewrite(
                 flush_items(&mut out, &mut pend);
                 let m = &matches[mi];
                 let x_start = tr.x;
-                let (orig_adv, has_pos) = measured[mi];
+                let meas = measured[mi];
                 let multi_op = m.first_op != m.last_op;
                 let (new_adv, from_line_start) = emit_replacement(
                     &mut out,
@@ -618,10 +661,9 @@ pub(crate) fn rewrite(
                     &tr.st,
                     fonts,
                     &char_maps,
-                    if multi_op && !has_pos {
-                        Some(orig_adv)
-                    } else {
-                        None
+                    Fit {
+                        auto_tz: (multi_op && !meas.has_pos).then_some(meas.adv),
+                        span: meas.span,
                     },
                     &mut fonts_used,
                 );
@@ -679,35 +721,48 @@ fn emit_replacement(
     st: &TextState,
     fonts: &HashMap<Vec<u8>, FontInfo>,
     char_maps: &HashMap<Vec<u8>, HashMap<char, u16>>,
-    fit_width: Option<f32>,
+    fit: Fit,
     fonts_used: &mut HashSet<Vec<u8>>,
 ) -> (f32, bool) {
     match mode {
         Mode::NewFont(reps) => {
             let r = &reps[m.r_idx];
-            let ds = r.display_size(st.size);
+            let mut ds = r.display_size(st.size);
             let tc_override = r.char_spacing.is_some() || r.char_spacing_em.is_some();
             let tc_new = if tc_override { r.tc(st.size) } else { st.tc };
             let upm = (r.units_per_em.max(1)) as f32;
             let n = r.new_text.chars().count() as f32;
-            let natural: f32 = r
+            let glyph_em: f32 = r
                 .new_text
                 .chars()
                 .map(|ch| {
                     let gid = *r.char_to_gid.get(&ch).unwrap_or(&0);
-                    *r.gid_to_advance.get(&gid).unwrap_or(&1000) as f32 * ds / upm
+                    *r.gid_to_advance.get(&gid).unwrap_or(&1000) as f32 / upm
                 })
-                .sum::<f32>()
-                + tc_new * n;
-            // Auto-fit multi-operator matches with Tz (70–130 %) when the caller
-            // did not request explicit sizing.
+                .sum();
+            let mut natural = glyph_em * ds + tc_new * n;
             let mut th_new = st.th;
             let mut tz_set = false;
-            if let Some(orig) = fit_width
+            if let Some(fp) = r.fit {
+                // Explicit fit into the original width: Tz first, then size.
+                let (_, f) = fp.solve(natural * st.th, fit.span);
+                if f < 1.0 {
+                    ds *= f;
+                    natural = glyph_em * ds + tc_new * n;
+                }
+                let (h, _) = fp.solve(natural * st.th, fit.span);
+                let h = h.max(fp.min_h_scale.clamp(0.1, 1.0));
+                if h < 0.9995 {
+                    th_new = st.th * h;
+                    tz_set = true;
+                }
+            } else if let Some(orig) = fit.auto_tz
                 && !r.has_size_or_spacing_override()
                 && natural > 0.0
                 && st.th > 0.0
             {
+                // Legacy: auto-fit multi-operator matches with Tz (70–130 %)
+                // when the caller did not request explicit sizing.
                 let s = orig / (natural * st.th);
                 if (0.7..=1.3).contains(&s) {
                     th_new = st.th * s;
@@ -770,7 +825,7 @@ fn emit_replacement(
                 }
                 v
             };
-            let measure_items = |items: &[Item]| -> f32 {
+            let measure_items = |items: &[Item], st: &TextState| -> f32 {
                 let t = Tracker {
                     st: st.clone(),
                     ..Default::default()
@@ -780,12 +835,22 @@ fn emit_replacement(
             if let Some(wp) = wrap.and_then(|w| w.get(&r.old_text))
                 && let Ok(face) = Face::parse(&wp.font_bytes, 0)
             {
-                let lines = crate::wrap_paragraph(&r.new_text, &face, st.size, wp.max_width);
+                let max_w = wp.max_width.unwrap_or(fit.span);
+                let lh = wp.line_height.unwrap_or(if st.tl.abs() > 1e-3 {
+                    st.tl
+                } else {
+                    st.size * 1.2
+                });
+                let lines = if max_w > 0.0 {
+                    crate::wrap_paragraph(&r.new_text, &face, st.size, max_w)
+                } else {
+                    Vec::new()
+                };
                 if lines.len() > 1 {
                     for (i, line) in lines.iter().enumerate() {
                         if i > 0 {
                             out.extend_from_slice(b"0 ");
-                            push_number(out, -wp.line_height);
+                            push_number(out, -lh);
                             out.extend_from_slice(b" Td\n");
                         }
                         let mut items = encode(line);
@@ -794,15 +859,53 @@ fn emit_replacement(
                     // Return the line matrix to the original line start so the
                     // text that follows is not shifted down.
                     out.extend_from_slice(b"0 ");
-                    push_number(out, wp.line_height * (lines.len() - 1) as f32);
+                    push_number(out, lh * (lines.len() - 1) as f32);
                     out.extend_from_slice(b" Td\n");
                     return (0.0, true);
                 }
             }
             let mut items = encode(&r.new_text);
-            let adv = measure_items(&items);
+            let mut adv = measure_items(&items, st);
+            let mut size = st.size;
+            let mut h = 1.0f32;
+            if let Some(fp) = r.fit {
+                let (_, f) = fp.solve(adv, fit.span);
+                if f < 1.0 {
+                    let mut st2 = st.clone();
+                    st2.size = st.size * f;
+                    size = st2.size;
+                    adv = measure_items(&items, &st2);
+                }
+                let (h2, _) = fp.solve(adv, fit.span);
+                h = h2.max(fp.min_h_scale.clamp(0.1, 1.0));
+                if h >= 0.9995 {
+                    h = 1.0;
+                }
+            }
+            if h < 1.0 {
+                push_number(out, st.th * h * 100.0);
+                out.extend_from_slice(b" Tz\n");
+            }
+            if size != st.size {
+                out.push(b'/');
+                out.extend_from_slice(&st.font);
+                out.push(b' ');
+                push_number(out, size);
+                out.extend_from_slice(b" Tf\n");
+            }
             flush_items(out, &mut items);
-            (adv, false)
+            if size != st.size {
+                out.push(b'/');
+                out.extend_from_slice(&st.font);
+                out.push(b' ');
+                push_number(out, st.size);
+                out.extend_from_slice(b" Tf\n");
+            }
+            if h < 1.0 {
+                push_number(out, st.th * 100.0);
+                out.extend_from_slice(b" Tz\n");
+            }
+            (adv * h, false)
         }
     }
 }
