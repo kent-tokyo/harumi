@@ -352,6 +352,34 @@ pub struct ReplaceOptions {
     /// independent of text-matrix scaling.  Takes precedence over
     /// `char_spacing_override` when both are set.
     pub char_spacing_em_override: Option<f32>,
+    /// Fit the replacement into the width of the text it replaces.
+    ///
+    /// When `true` and the replacement is wider than the original, it is first
+    /// compressed horizontally (`Tz`) down to
+    /// [`fit_min_horizontal_scale`](Self::fit_min_horizontal_scale), then its
+    /// font size is reduced down to
+    /// [`fit_min_font_scale`](Self::fit_min_font_scale) of the size it would
+    /// otherwise use.  Narrower replacements are not stretched.  Text that
+    /// follows on the same line always keeps its original position.
+    pub fit_to_original_width: bool,
+    /// Lowest horizontal scale used by
+    /// [`fit_to_original_width`](Self::fit_to_original_width)
+    /// (`0.8` = 80 %).  `None` uses `0.8`.
+    pub fit_min_horizontal_scale: Option<f32>,
+    /// Lowest font-size factor used by
+    /// [`fit_to_original_width`](Self::fit_to_original_width) once horizontal
+    /// compression is exhausted (`0.6` = 60 %).  `None` uses `0.6`.
+    pub fit_min_font_scale: Option<f32>,
+}
+
+impl ReplaceOptions {
+    pub(crate) fn fit_params(&self) -> Option<crate::replace::FitParams> {
+        self.fit_to_original_width
+            .then(|| crate::replace::FitParams {
+                min_h_scale: self.fit_min_horizontal_scale.unwrap_or(0.8),
+                min_font_scale: self.fit_min_font_scale.unwrap_or(0.6),
+            })
+    }
 }
 
 /// Placement options for [`PageHandle::replace_text_fragments_opts`].

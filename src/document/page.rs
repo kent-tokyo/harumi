@@ -429,6 +429,7 @@ impl<'doc> PageHandle<'doc> {
                 char_spacing: None,
                 font_scale: None,
                 char_spacing_em: None,
+                fit: None,
             }));
         }
         Ok(count)
@@ -477,6 +478,7 @@ impl<'doc> PageHandle<'doc> {
                 char_spacing: opts.char_spacing_override,
                 font_scale: opts.font_scale_override,
                 char_spacing_em: opts.char_spacing_em_override,
+                fit: opts.fit_params(),
             }));
         }
         Ok(count)
@@ -516,6 +518,45 @@ impl<'doc> PageHandle<'doc> {
                 crate::replace::TextReplacePreserveOp {
                     old_text: old_text.to_owned(),
                     new_text: new_text.to_owned(),
+                    fit: None,
+                },
+            ));
+        }
+        Ok(count)
+    }
+
+    /// Like [`replace_text_preserve_font`](PageHandle::replace_text_preserve_font)
+    /// but accepts [`ReplaceOptions`].
+    ///
+    /// Honoured options: `normalize_whitespace`, `fit_to_original_width`,
+    /// `fit_min_horizontal_scale` and `fit_min_font_scale`.  The size and
+    /// spacing overrides only apply to [`replace_text_opts`](PageHandle::replace_text_opts).
+    ///
+    /// # Errors
+    /// Same as [`replace_text_preserve_font`](PageHandle::replace_text_preserve_font).
+    pub fn replace_text_preserve_font_opts(
+        &mut self,
+        old_text: &str,
+        new_text: &str,
+        opts: ReplaceOptions,
+    ) -> Result<usize> {
+        let effective_old: String = if opts.normalize_whitespace {
+            old_text.split_whitespace().collect()
+        } else {
+            old_text.to_owned()
+        };
+        let count = crate::replace::count_matches_in_page(
+            &self.doc.inner,
+            self.page_id,
+            &effective_old,
+            Some(new_text),
+        )?;
+        if count > 0 {
+            self.push_op(PendingOp::ReplacePreserve(
+                crate::replace::TextReplacePreserveOp {
+                    old_text: effective_old,
+                    new_text: new_text.to_owned(),
+                    fit: opts.fit_params(),
                 },
             ));
         }

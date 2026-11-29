@@ -3209,6 +3209,7 @@ impl Document {
                 char_spacing: Option<f32>,
                 font_scale: Option<f32>,
                 char_spacing_em: Option<f32>,
+                fit: Option<crate::replace::FitParams>,
             }
             struct ReplaceWork {
                 page_id: ObjectId,
@@ -3231,6 +3232,7 @@ impl Document {
                                     char_spacing: r.char_spacing,
                                     font_scale: r.font_scale,
                                     char_spacing_em: r.char_spacing_em,
+                                    fit: r.fit,
                                 })
                             } else {
                                 None
@@ -3266,6 +3268,7 @@ impl Document {
                         char_spacing: op.char_spacing,
                         font_scale: op.font_scale,
                         char_spacing_em: op.char_spacing_em,
+                        fit: op.fit,
                     });
                 }
 
@@ -3409,7 +3412,7 @@ impl Document {
         {
             struct PreserveWork {
                 page_id: ObjectId,
-                ops: Vec<(String, String)>,
+                ops: Vec<(String, String, Option<crate::replace::FitParams>)>,
             }
             let work: Vec<PreserveWork> = self
                 .pending
@@ -3420,7 +3423,7 @@ impl Document {
                         .iter()
                         .filter_map(|op| {
                             if let PendingOp::ReplacePreserve(r) = op {
-                                Some((r.old_text.clone(), r.new_text.clone()))
+                                Some((r.old_text.clone(), r.new_text.clone(), r.fit))
                             } else {
                                 None
                             }
@@ -3442,9 +3445,10 @@ impl Document {
                     .ops
                     .into_iter()
                     .map(
-                        |(old_text, new_text)| crate::replace::TextReplacePreserveOp {
+                        |(old_text, new_text, fit)| crate::replace::TextReplacePreserveOp {
                             old_text,
                             new_text,
+                            fit,
                         },
                     )
                     .collect();

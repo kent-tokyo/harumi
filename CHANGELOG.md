@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ReplaceOptions::fit_to_original_width` (with `fit_min_horizontal_scale`,
+  default 0.8, and `fit_min_font_scale`, default 0.6): a replacement wider than
+  the text it replaces is compressed with `Tz`, then reduced in size, to fit the
+  original width. The width includes horizontal `Td` gaps of per-character PDFs.
+- `PageHandle::replace_text_preserve_font_opts` to use these options (and
+  `normalize_whitespace`) with the embedded font.
+
 ### Fixed — layout-preserving text replacement
 
 - Text after a replacement on the same line no longer moves. Width compensation

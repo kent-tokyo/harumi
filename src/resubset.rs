@@ -455,6 +455,7 @@ pub(crate) fn resubset_and_replace(
             .push(crate::replace::TextReplacePreserveOp {
                 old_text: old_text.clone(),
                 new_text: new_text.clone(),
+                fit: None,
             });
     }
     for (pid, ops) in by_page {

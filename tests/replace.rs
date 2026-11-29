@@ -1433,3 +1433,108 @@ fn match_across_kerned_tj_elements() {
     assert!(!text.contains("Hello"), "got {text:?}");
     assert!((run_x(&out, "World") - before).abs() < 0.05);
 }
+
+fn run_of<'a>(runs: &'a [harumi::TextFragment], text: &str) -> &'a harumi::TextFragment {
+    runs.iter()
+        .find(|r| r.text == text)
+        .unwrap_or_else(|| panic!("run {text:?} not found in {runs:?}"))
+}
+
+fn fit_opts() -> harumi::ReplaceOptions {
+    let mut o = harumi::ReplaceOptions::default();
+    o.fit_to_original_width = true;
+    o
+}
+
+#[test]
+fn fit_to_original_width_new_font_uses_horizontal_scale() {
+    let pdf = two_tj_pdf();
+    let doc0 = Document::from_bytes(&pdf).unwrap();
+    let runs0 = doc0.extract_text_runs(1).unwrap();
+    let orig = run_of(&runs0, "Hello").width;
+    let world_x = run_of(&runs0, "World").x;
+
+    // ~10 % wider than "Hello": handled by Tz alone, size unchanged.
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    let font = doc.embed_font(FONT).unwrap();
+    doc.page(1)
+        .unwrap()
+        .replace_text_opts("Hello", "Hellos", font, fit_opts())
+        .unwrap();
+    let out = doc.save_to_bytes().unwrap();
+    let runs = Document::from_bytes(&out)
+        .unwrap()
+        .extract_text_runs(1)
+        .unwrap();
+    let r = run_of(&runs, "Hellos");
+    assert!((r.width - orig).abs() < 0.3, "width {} vs {orig}", r.width);
+    assert!((r.font_size - 14.0).abs() < 0.01);
+    assert!((run_of(&runs, "World").x - world_x).abs() < 0.05);
+}
+
+#[test]
+fn fit_to_original_width_shrinks_font_after_tz_limit() {
+    let pdf = two_tj_pdf();
+    let runs0 = Document::from_bytes(&pdf)
+        .unwrap()
+        .extract_text_runs(1)
+        .unwrap();
+    let orig = run_of(&runs0, "Hello").width;
+
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    let font = doc.embed_font(FONT).unwrap();
+    doc.page(1)
+        .unwrap()
+        .replace_text_opts("Hello", "Hello there", font, fit_opts())
+        .unwrap();
+    let out = doc.save_to_bytes().unwrap();
+    let runs = Document::from_bytes(&out)
+        .unwrap()
+        .extract_text_runs(1)
+        .unwrap();
+    let r = run_of(&runs, "Hello there");
+    assert!(r.font_size < 14.0 && r.font_size >= 14.0 * 0.6 - 0.01);
+    assert!(r.width <= orig + 0.3, "width {} vs {orig}", r.width);
+}
+
+#[test]
+fn fit_never_stretches_shorter_text() {
+    let pdf = two_tj_pdf();
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    doc.page(1)
+        .unwrap()
+        .replace_text_preserve_font_opts("Hello", "Hel", fit_opts())
+        .unwrap();
+    let out = doc.save_to_bytes().unwrap();
+    let content = {
+        let l = lopdf::Document::load_from(&out[..]).unwrap();
+        let pid = *l.get_pages().values().next().unwrap();
+        String::from_utf8_lossy(&l.get_page_content(pid)).into_owned()
+    };
+    assert!(!content.contains(" Tz"), "{content}");
+}
+
+#[test]
+fn fit_to_original_width_preserve_font() {
+    let pdf = two_tj_pdf();
+    let runs0 = Document::from_bytes(&pdf)
+        .unwrap()
+        .extract_text_runs(1)
+        .unwrap();
+    let orig = run_of(&runs0, "Hello").width;
+    let world_x = run_of(&runs0, "World").x;
+
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    doc.page(1)
+        .unwrap()
+        .replace_text_preserve_font_opts("Hello", "HelloHello", fit_opts())
+        .unwrap();
+    let out = doc.save_to_bytes().unwrap();
+    let runs = Document::from_bytes(&out)
+        .unwrap()
+        .extract_text_runs(1)
+        .unwrap();
+    let r = run_of(&runs, "HelloHello");
+    assert!(r.width <= orig + 0.3, "width {} vs {orig}", r.width);
+    assert!((run_of(&runs, "World").x - world_x).abs() < 0.05);
+}

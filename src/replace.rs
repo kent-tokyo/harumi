@@ -27,6 +27,37 @@ pub(crate) struct TextReplaceOp {
     /// Character spacing in em units of the stream font size (wins over
     /// `char_spacing`).
     pub char_spacing_em: Option<f32>,
+    /// Fit the replacement into the original text's width.
+    pub fit: Option<FitParams>,
+}
+
+/// Parameters for fitting a replacement into the width of the original text.
+///
+/// A replacement wider than the original is first compressed horizontally
+/// with `Tz` down to `min_h_scale`, then its font size is reduced down to
+/// `min_font_scale` × the original size.  Narrower replacements are left as is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FitParams {
+    pub min_h_scale: f32,
+    pub min_font_scale: f32,
+}
+
+impl FitParams {
+    /// Returns `(horizontal_scale, font_scale)` that make text of natural
+    /// width `natural` fit into `avail`.
+    pub(crate) fn solve(&self, natural: f32, avail: f32) -> (f32, f32) {
+        if !(natural > 0.0) || !(avail > 0.0) || natural <= avail * 1.0005 {
+            return (1.0, 1.0);
+        }
+        let s = avail / natural;
+        let min_h = self.min_h_scale.clamp(0.1, 1.0);
+        if s >= min_h {
+            (s, 1.0)
+        } else {
+            let f = (s / min_h).max(self.min_font_scale.clamp(0.05, 1.0));
+            (min_h, f)
+        }
+    }
 }
 
 pub(crate) struct ResolvedReplacement {
@@ -44,6 +75,8 @@ pub(crate) struct ResolvedReplacement {
     pub font_scale: Option<f32>,
     /// See [`TextReplaceOp::char_spacing_em`].
     pub char_spacing_em: Option<f32>,
+    /// See [`TextReplaceOp::fit`].
+    pub fit: Option<FitParams>,
 }
 
 impl ResolvedReplacement {
@@ -75,6 +108,8 @@ impl ResolvedReplacement {
 pub(crate) struct TextReplacePreserveOp {
     pub old_text: String,
     pub new_text: String,
+    /// Fit the replacement into the original text's width.
+    pub fit: Option<FitParams>,
 }
 
 /// Parameters for text wrapping during resubset text replacement.
@@ -1643,6 +1678,7 @@ mod tests {
             char_spacing: None,
             font_scale,
             char_spacing_em,
+            fit: None,
         }
     }
 
@@ -1698,6 +1734,7 @@ mod tests {
             char_spacing: None,
             font_scale: None,
             char_spacing_em: None,
+            fit: None,
         };
         let hex = gids_hex(&r);
         assert_eq!(hex, b"<0041>");
@@ -1719,6 +1756,7 @@ mod tests {
             char_spacing: None,
             font_scale: None,
             char_spacing_em: None,
+            fit: None,
         }];
         let (result, fonts_used) = rewrite_content_stream(stream, &replacements, &fonts);
         assert_eq!(result, stream);
@@ -1761,6 +1799,7 @@ mod tests {
         let r = TextReplacePreserveOp {
             old_text: "ABC".into(),
             new_text: "ABC".into(),
+            fit: None,
         };
         let lines = engine::collect_lines(&ops, &fonts);
         let matches = engine::find_line_matches(&lines, &[r.old_text.as_str()]);
@@ -1787,6 +1826,7 @@ mod tests {
         let r = TextReplacePreserveOp {
             old_text: "AB".into(),
             new_text: "AB".into(),
+            fit: None,
         };
         let lines = engine::collect_lines(&ops, &fonts);
         let matches = engine::find_line_matches(&lines, &[r.old_text.as_str()]);
@@ -1824,6 +1864,7 @@ mod tests {
             char_spacing: None,
             font_scale: None,
             char_spacing_em: None,
+            fit: None,
         };
 
         let (out, _) = rewrite_content_stream(stream, &[r], &fonts);
