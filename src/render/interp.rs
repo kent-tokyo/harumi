@@ -67,7 +67,7 @@ pub(crate) struct GState {
 }
 
 impl GState {
-    fn new(ctm: Transform) -> Self {
+    pub(crate) fn new(ctm: Transform) -> Self {
         Self {
             ctm,
             clip: None,
@@ -266,6 +266,19 @@ impl<'a> Renderer<'a> {
 
     pub(crate) fn is_hidden(&self) -> bool {
         self.hidden > 0
+    }
+
+    /// Drop any graphics state, path and marked content left over from the
+    /// previous content stream, and start again at `ctm` (used between the
+    /// page content and each annotation appearance).
+    pub(crate) fn reset_state(&mut self, ctm: Transform) {
+        self.gs = GState::new(ctm);
+        self.stack.clear();
+        self.path = PathBuilder::new();
+        self.pending_clip = None;
+        self.marked.clear();
+        self.hidden = 0;
+        self.text = Default::default();
     }
 
     /// Build a tiny-skia paint for `src`, expressed relative to `ctm`

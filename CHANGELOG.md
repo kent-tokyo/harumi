@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (explicit and named destinations, `/Dest` and GoTo actions, with x/y/zoom),
   remote and launch actions, named actions, and other action types. The
   destination resolver is shared with `Document::outline()` (#158).
+- `render_page` draws annotation appearance streams (`/AP /N`, picking the
+  `/AS` state) over the page content, mapped onto `/Rect` through `/BBox` and
+  `/Matrix`, so highlights, stamps, ink and filled form fields appear. `/F`
+  flags (Hidden, NoView, Print) and optional content are honoured.
+  `RenderOptions::with_annotations(AnnotationMode::{View, Print, None})`
+  chooses what is drawn; the default is `View` (#159).
 
 ## [1.26.0] — 2026-11-29
 

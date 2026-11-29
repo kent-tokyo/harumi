@@ -88,9 +88,9 @@ mod svg;
 mod render;
 #[cfg(feature = "render")]
 pub use render::{
-    DecodedImage, FallbackFamily, FontFallbacks, ImageDecoder, ImageFilter, ImageRequest,
-    MAX_RENDER_PIXELS, MAX_RENDER_SIDE, RenderCache, RenderOptions, RenderRegion, RenderWarning,
-    RenderedPage,
+    AnnotationMode, DecodedImage, FallbackFamily, FontFallbacks, ImageDecoder, ImageFilter,
+    ImageRequest, MAX_RENDER_PIXELS, MAX_RENDER_SIDE, RenderCache, RenderOptions, RenderRegion,
+    RenderWarning, RenderedPage,
 };
 
 #[cfg(feature = "image")]
