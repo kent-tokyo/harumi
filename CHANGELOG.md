@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.24.0] — 2026-11-29
+
 ### Added
 
 - `ReplaceOptions::fit_to_original_width` (with `fit_min_horizontal_scale`,
@@ -21,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `wrap_max_width` and `wrap_line_height`: wrap a longer replacement at the
   width of the original text, using the stream's leading (`TL`) or 1.2 × the
   font size. The `fit_*` options also apply to resubset replacements.
+- `ReplaceOptions::fit_width_factor`: let the fit use more than the original
+  width (e.g. when free space follows the text).
+- `harumi-ai`: `InPlace` replacements use the new fit (horizontal compression,
+  then a smaller size) within the free space after each line, and benefit from
+  the layout fixes below. See `harumi-ai/CHANGELOG.md`.
 
 ### Fixed — layout-preserving text replacement
 

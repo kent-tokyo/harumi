@@ -2,7 +2,7 @@
 
 AI-powered PDF translation for digital and scanned PDFs, built on [harumi](https://crates.io/crates/harumi).
 
-Current release: **v0.10.1**.
+Current release: **v0.11.0**.
 
 [![harumi-ai on crates.io](https://img.shields.io/crates/v/harumi-ai.svg)](https://crates.io/crates/harumi-ai)
 [![docs.rs](https://docs.rs/harumi-ai/badge.svg)](https://docs.rs/harumi-ai)

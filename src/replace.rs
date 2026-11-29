@@ -40,6 +40,8 @@ pub(crate) struct TextReplaceOp {
 pub(crate) struct FitParams {
     pub min_h_scale: f32,
     pub min_font_scale: f32,
+    /// Available width as a multiple of the original text's width.
+    pub width_factor: f32,
 }
 
 impl FitParams {
