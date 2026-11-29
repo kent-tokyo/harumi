@@ -5,18 +5,18 @@
   "runs_per_measurement": 5,
   "backends": {
     "harumi": {
-      "version": "workspace",
+      "version": "1.26.0",
       "documents": 16,
       "errors": 0,
       "reference_chars": 126680,
-      "matched_chars": 77560,
-      "extracted_chars": 81407,
-      "char_recall": 0.6122513419640038,
-      "char_precision": 0.9527436215558859,
+      "matched_chars": 77577,
+      "extracted_chars": 81424,
+      "char_recall": 0.6123855383643827,
+      "char_precision": 0.952753487915111,
       "reference_cjk_chars": 3,
       "matched_cjk_chars": 3,
       "cjk_recall": 1.0,
-      "total_median_ms": 79.47559600000001
+      "total_median_ms": 108.36972499999999
     },
     "pdf_oxide": {
       "version": "0.3.78",
@@ -30,7 +30,7 @@
       "reference_cjk_chars": 3,
       "matched_cjk_chars": 3,
       "cjk_recall": 1.0,
-      "total_median_ms": 309.014229
+      "total_median_ms": 255.47267499999998
     },
     "unpdf": {
       "version": "0.55.1",
@@ -44,7 +44,7 @@
       "reference_cjk_chars": 3,
       "matched_cjk_chars": 3,
       "cjk_recall": 1.0,
-      "total_median_ms": 280.970984
+      "total_median_ms": 318.490423
     }
   },
   "documents": [
@@ -58,15 +58,15 @@
           "extracted_chars": 68,
           "matched_chars": 68,
           "matched_cjk_chars": 0,
-          "median_ms": 0.7460910000000001,
-          "preview": "ﺔﻴﺑﺮﻌﻟا طﻮﻄﳋا عاﻮﻧاﺔﻴﺑﺮﻌﻟا طﻮﻄﳋا عاﻮﻧاﺔﻴﺑﺮﻌﻟا طﻮﻄﳋا عاﻮﻧاﺔﻴﺑ"
+          "median_ms": 0.609297,
+          "preview": "اﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ اﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ اﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ "
         },
         "pdf_oxide": {
           "error": null,
           "extracted_chars": 68,
           "matched_chars": 28,
           "matched_cjk_chars": 0,
-          "median_ms": 1.623302,
+          "median_ms": 2.696828,
           "preview": "انواع اﳋطوط العربية انواع اﳋطوط العربية انواع اﳋطوط العربية "
         },
         "unpdf": {
@@ -74,7 +74,7 @@
           "extracted_chars": 72,
           "matched_chars": 24,
           "matched_cjk_chars": 0,
-          "median_ms": 0.909592,
+          "median_ms": 1.781974,
           "preview": "انواع الخطوط العربية انواع الخطوط العربية انواع الخطوط العرب"
         }
       }
@@ -89,15 +89,15 @@
           "extracted_chars": 141,
           "matched_chars": 133,
           "matched_cjk_chars": 0,
-          "median_ms": 0.372346,
-          "preview": "2 Arial Arial Arial Arial Arial Arial Arial1 Helvetica Helve"
+          "median_ms": 0.341117,
+          "preview": "1 Helvetica Helvetica Helvetica Helvetica Helvetica 2 Arial "
         },
         "pdf_oxide": {
           "error": null,
           "extracted_chars": 141,
           "matched_chars": 133,
           "matched_cjk_chars": 0,
-          "median_ms": 0.781979,
+          "median_ms": 0.67108,
           "preview": "1 Helvetica Helvetica Helvetica Helvetica Helvetica 2 Arial "
         },
         "unpdf": {
@@ -105,7 +105,7 @@
           "extracted_chars": 141,
           "matched_chars": 133,
           "matched_cjk_chars": 0,
-          "median_ms": 0.356182,
+          "median_ms": 0.33574899999999996,
           "preview": "1 Helvetica Helvetica Helvetica Helvetica Helvetica 2 Arial "
         }
       }
@@ -120,15 +120,15 @@
           "extracted_chars": 11688,
           "matched_chars": 8106,
           "matched_cjk_chars": 0,
-          "median_ms": 21.282893,
-          "preview": "Working Papers on Information SystemsISSN 1535-6078Overview "
+          "median_ms": 24.898925,
+          "preview": "Working Papers on Information Systems ISSN 1535-6078 Overvie"
         },
         "pdf_oxide": {
           "error": null,
           "extracted_chars": 11688,
           "matched_chars": 8106,
           "matched_cjk_chars": 0,
-          "median_ms": 108.023422,
+          "median_ms": 65.779349,
           "preview": "Working Papers on Information Systems ISSN 1535-6078 Overvie"
         },
         "unpdf": {
@@ -136,7 +136,7 @@
           "extracted_chars": 9493,
           "matched_chars": 8106,
           "matched_cjk_chars": 0,
-          "median_ms": 94.862983,
+          "median_ms": 113.907923,
           "preview": "Working Papers on Information Systems ISSN 1535-6078 Overvie"
         }
       }
@@ -151,7 +151,7 @@
           "extracted_chars": 20,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.055501999999999996,
+          "median_ms": 2.7464299999999997,
           "preview": "(57)【要約】 (81)指定国・地域 AP"
         },
         "pdf_oxide": {
@@ -159,7 +159,7 @@
           "extracted_chars": 20,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.22178399999999998,
+          "median_ms": 0.20355800000000002,
           "preview": "(57)【要約】 (81)指定国・地域 AP"
         },
         "unpdf": {
@@ -167,7 +167,7 @@
           "extracted_chars": 20,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.119247,
+          "median_ms": 0.093804,
           "preview": "(57)【要約】 (81)指定国・地域 AP"
         }
       }
@@ -182,7 +182,7 @@
           "extracted_chars": 0,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.276548,
+          "median_ms": 0.326793,
           "preview": ""
         },
         "pdf_oxide": {
@@ -190,7 +190,7 @@
           "extracted_chars": 0,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.249084,
+          "median_ms": 0.24045499999999997,
           "preview": ""
         },
         "unpdf": {
@@ -198,7 +198,7 @@
           "extracted_chars": 0,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.146472,
+          "median_ms": 0.155137,
           "preview": ""
         }
       }
@@ -213,7 +213,7 @@
           "extracted_chars": 6,
           "matched_chars": 6,
           "matched_cjk_chars": 0,
-          "median_ms": 0.110123,
+          "median_ms": 0.135036,
           "preview": "Ø°Ø°Ø°"
         },
         "pdf_oxide": {
@@ -221,7 +221,7 @@
           "extracted_chars": 3,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 8.909916,
+          "median_ms": 8.668225,
           "preview": "ذذذ"
         },
         "unpdf": {
@@ -229,7 +229,7 @@
           "extracted_chars": 6,
           "matched_chars": 6,
           "matched_cjk_chars": 0,
-          "median_ms": 0.079597,
+          "median_ms": 0.101909,
           "preview": "Ø°Ø°Ø°"
         }
       }
@@ -244,7 +244,7 @@
           "extracted_chars": 21,
           "matched_chars": 21,
           "matched_cjk_chars": 3,
-          "median_ms": 9.316773000000001,
+          "median_ms": 10.291972999999999,
           "preview": "Example text: 好酸球%(Eos)"
         },
         "pdf_oxide": {
@@ -252,7 +252,7 @@
           "extracted_chars": 42,
           "matched_chars": 21,
           "matched_cjk_chars": 3,
-          "median_ms": 5.118141,
+          "median_ms": 5.969983,
           "preview": "Example text: 好酸球%(Eos) Example text: 好酸球%(Eos)"
         },
         "unpdf": {
@@ -260,7 +260,7 @@
           "extracted_chars": 42,
           "matched_chars": 21,
           "matched_cjk_chars": 3,
-          "median_ms": 12.173606,
+          "median_ms": 14.797357,
           "preview": "Example text: 好酸球%(Eos) Example text: 好酸球%(Eos)"
         }
       }
@@ -275,15 +275,15 @@
           "extracted_chars": 18,
           "matched_chars": 18,
           "matched_cjk_chars": 0,
-          "median_ms": 0.132899,
-          "preview": "AFLORAOFCALIFORNIA"
+          "median_ms": 0.187029,
+          "preview": "A FLORA OF CALIFORNIA"
         },
         "pdf_oxide": {
           "error": null,
           "extracted_chars": 18,
           "matched_chars": 18,
           "matched_cjk_chars": 0,
-          "median_ms": 0.46056800000000003,
+          "median_ms": 0.825426,
           "preview": "A FLORA OF CALIFORNIA"
         },
         "unpdf": {
@@ -291,7 +291,7 @@
           "extracted_chars": 18,
           "matched_chars": 18,
           "matched_cjk_chars": 0,
-          "median_ms": 0.25993099999999997,
+          "median_ms": 0.38062399999999996,
           "preview": "A FLORA OF CALIFORNIA"
         }
       }
@@ -306,7 +306,7 @@
           "extracted_chars": 13,
           "matched_chars": 13,
           "matched_cjk_chars": 0,
-          "median_ms": 0.157468,
+          "median_ms": 0.249182,
           "preview": "Cina, il Grande"
         },
         "pdf_oxide": {
@@ -314,7 +314,7 @@
           "extracted_chars": 13,
           "matched_chars": 13,
           "matched_cjk_chars": 0,
-          "median_ms": 0.256837,
+          "median_ms": 0.414716,
           "preview": "Cina, il Grande"
         },
         "unpdf": {
@@ -322,7 +322,7 @@
           "extracted_chars": 13,
           "matched_chars": 13,
           "matched_cjk_chars": 0,
-          "median_ms": 0.30852100000000005,
+          "median_ms": 0.41681,
           "preview": "Cina, il Grande"
         }
       }
@@ -337,7 +337,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.030404,
+          "median_ms": 1.3190350000000002,
           "preview": "あいうえお"
         },
         "pdf_oxide": {
@@ -345,7 +345,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.103222,
+          "median_ms": 0.185897,
           "preview": "あいうえお"
         },
         "unpdf": {
@@ -353,7 +353,7 @@
           "extracted_chars": 0,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.046579,
+          "median_ms": 0.062574,
           "preview": ""
         }
       }
@@ -368,7 +368,7 @@
           "extracted_chars": 12,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 2.019985,
+          "median_ms": 2.757856,
           "preview": "あAbstract012"
         },
         "pdf_oxide": {
@@ -376,7 +376,7 @@
           "extracted_chars": 12,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.17457599999999998,
+          "median_ms": 0.18600299999999997,
           "preview": "あAbstract÷øù"
         },
         "unpdf": {
@@ -384,7 +384,7 @@
           "extracted_chars": 9,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.071756,
+          "median_ms": 0.120921,
           "preview": "あAbstract"
         }
       }
@@ -399,15 +399,15 @@
           "extracted_chars": 12,
           "matched_chars": 7,
           "matched_cjk_chars": 0,
-          "median_ms": 2.1067820000000004,
-          "preview": "ABCあいうえお1231"
+          "median_ms": 2.079257,
+          "preview": "ABC あいうえお 123 1"
         },
         "pdf_oxide": {
           "error": null,
           "extracted_chars": 12,
           "matched_chars": 7,
           "matched_cjk_chars": 0,
-          "median_ms": 0.312369,
+          "median_ms": 0.299564,
           "preview": "ABC あいうえお123 1"
         },
         "unpdf": {
@@ -415,7 +415,7 @@
           "extracted_chars": 11,
           "matched_chars": 6,
           "matched_cjk_chars": 0,
-          "median_ms": 0.184892,
+          "median_ms": 0.203034,
           "preview": "ABC あいうえお 123"
         }
       }
@@ -430,15 +430,15 @@
           "extracted_chars": 12,
           "matched_chars": 7,
           "matched_cjk_chars": 0,
-          "median_ms": 1.66542,
-          "preview": "ABCあいうえお1231"
+          "median_ms": 1.403343,
+          "preview": "ABC あいうえお 123 1"
         },
         "pdf_oxide": {
           "error": null,
           "extracted_chars": 12,
           "matched_chars": 7,
           "matched_cjk_chars": 0,
-          "median_ms": 0.46874699999999997,
+          "median_ms": 0.44086899999999996,
           "preview": "ABC あいうえお123 1"
         },
         "unpdf": {
@@ -446,7 +446,7 @@
           "extracted_chars": 6,
           "matched_chars": 6,
           "matched_cjk_chars": 0,
-          "median_ms": 0.268644,
+          "median_ms": 0.25352,
           "preview": "ABC 123"
         }
       }
@@ -461,7 +461,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.02904,
+          "median_ms": 0.9939669999999999,
           "preview": "あいうえお"
         },
         "pdf_oxide": {
@@ -469,7 +469,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.152214,
+          "median_ms": 0.098928,
           "preview": "あいうえお"
         },
         "unpdf": {
@@ -477,7 +477,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.081081,
+          "median_ms": 0.06663000000000001,
           "preview": "あいうえお"
         }
       }
@@ -489,18 +489,18 @@
       "results": {
         "harumi": {
           "error": null,
-          "extracted_chars": 69378,
-          "matched_chars": 69181,
+          "extracted_chars": 69395,
+          "matched_chars": 69198,
           "matched_cjk_chars": 0,
-          "median_ms": 38.602068,
-          "preview": "Trace-basedJust-in-TimeTypeSpecializationforDynamicLanguages"
+          "median_ms": 56.598427,
+          "preview": "Trace-based Just-in-Time Type Specialization for Dynamic Lan"
         },
         "pdf_oxide": {
           "error": null,
           "extracted_chars": 69255,
           "matched_chars": 69223,
           "matched_cjk_chars": 0,
-          "median_ms": 181.728831,
+          "median_ms": 168.232287,
           "preview": "Trace-based Just-in-Time Type Specialization for Dynamic Lan"
         },
         "unpdf": {
@@ -508,7 +508,7 @@
           "extracted_chars": 69235,
           "matched_chars": 68902,
           "matched_cjk_chars": 0,
-          "median_ms": 170.866133,
+          "median_ms": 185.416914,
           "preview": "Trace-based Just-in-Time Type Specialization for Dynamic Lan"
         }
       }
@@ -523,15 +523,15 @@
           "extracted_chars": 8,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 2.5712539999999997,
-          "preview": "あいうえお日本語"
+          "median_ms": 3.432058,
+          "preview": "あいうえお 日本語"
         },
         "pdf_oxide": {
           "error": null,
           "extracted_chars": 8,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.42923700000000004,
+          "median_ms": 0.559507,
           "preview": "日本語 あいうえお"
         },
         "unpdf": {
@@ -539,11 +539,425 @@
           "extracted_chars": 8,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.235768,
+          "median_ms": 0.395543,
           "preview": "日本語あいうえお"
         }
       }
     }
   ],
+  "quality": {
+    "truth": "/home/user/harumi/docs/fixtures/real-pdf-extract-truth.json",
+    "metrics": "both sides cleaned of bidi controls and line-end hyphenation; order = 1 - edit distance / length over non-whitespace chars; words_f1 / lines_f1 = F1 over whitespace-separated words / whitespace-normalized lines; each the mean over truth pages",
+    "backends": {
+      "harumi": {
+        "pages": 15,
+        "errors": 0,
+        "order": 1.0,
+        "words_f1": 0.9976657329598506,
+        "lines_f1": 0.9907126306331867
+      },
+      "pdf_oxide": {
+        "pages": 15,
+        "errors": 0,
+        "order": 0.792157175185832,
+        "words_f1": 0.7181252240800495,
+        "lines_f1": 0.6926344896933132
+      },
+      "unpdf": {
+        "pages": 15,
+        "errors": 0,
+        "order": 0.7493148018375769,
+        "words_f1": 0.6735719759168035,
+        "lines_f1": 0.4683826683826684
+      }
+    },
+    "pages": [
+      {
+        "file": "tracemonkey.pdf",
+        "page": 1,
+        "truth_chars": 4275,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 0.964985994397759,
+            "lines_f1": 0.9172932330827067
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 0.9883040935672515,
+            "words_f1": 0.9623545516769335,
+            "lines_f1": 0.838235294117647
+          },
+          "unpdf": {
+            "error": null,
+            "order": 0.9897220275636534,
+            "words_f1": 0.9131034482758621,
+            "lines_f1": 0.14285714285714288
+          }
+        }
+      },
+      {
+        "file": "TAMReview.pdf",
+        "page": 1,
+        "truth_chars": 1468,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 0.9433962264150944
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 0.9822888283378747,
+            "words_f1": 1.0,
+            "lines_f1": 0.8846153846153846
+          },
+          "unpdf": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 0.21621621621621623
+          }
+        }
+      },
+      {
+        "file": "issue6286.pdf",
+        "page": 1,
+        "truth_chars": 21,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 0.5,
+            "words_f1": 0.6666666666666666,
+            "lines_f1": 0.6666666666666666
+          },
+          "unpdf": {
+            "error": null,
+            "order": 0.5,
+            "words_f1": 0.6666666666666666,
+            "lines_f1": 0.0
+          }
+        }
+      },
+      {
+        "file": "issue7180.pdf",
+        "page": 1,
+        "truth_chars": 18,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          }
+        }
+      },
+      {
+        "file": "issue9534_reduced.pdf",
+        "page": 1,
+        "truth_chars": 13,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          }
+        }
+      },
+      {
+        "file": "issue5704.pdf",
+        "page": 1,
+        "truth_chars": 6,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 0.0,
+            "words_f1": 0.0,
+            "lines_f1": 0.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          }
+        }
+      },
+      {
+        "file": "ArabicCIDTrueType.pdf",
+        "page": 1,
+        "truth_chars": 68,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 0.4117647058823529,
+            "words_f1": 0.0,
+            "lines_f1": 0.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 0.33333333333333337,
+            "words_f1": 0.0,
+            "lines_f1": 0.0
+          }
+        }
+      },
+      {
+        "file": "vertical.pdf",
+        "page": 1,
+        "truth_chars": 8,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 0.25,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 0.25,
+            "words_f1": 0.0,
+            "lines_f1": 0.0
+          }
+        }
+      },
+      {
+        "file": "noembed-eucjp.pdf",
+        "page": 1,
+        "truth_chars": 5,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 0.0,
+            "words_f1": 0.0,
+            "lines_f1": 0.0
+          }
+        }
+      },
+      {
+        "file": "noembed-sjis.pdf",
+        "page": 1,
+        "truth_chars": 5,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          }
+        }
+      },
+      {
+        "file": "noembed-identity-2.pdf",
+        "page": 1,
+        "truth_chars": 12,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 0.75,
+            "words_f1": 0.0,
+            "lines_f1": 0.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 0.75,
+            "words_f1": 0.0,
+            "lines_f1": 0.0
+          }
+        }
+      },
+      {
+        "file": "noembed-identity.pdf",
+        "page": 1,
+        "truth_chars": 12,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 0.5714285714285715,
+            "lines_f1": 0.5
+          },
+          "unpdf": {
+            "error": null,
+            "order": 0.9166666666666666,
+            "words_f1": 0.8571428571428571,
+            "lines_f1": 0.6666666666666666
+          }
+        }
+      },
+      {
+        "file": "noembed-jis7.pdf",
+        "page": 1,
+        "truth_chars": 12,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 0.5714285714285715,
+            "lines_f1": 0.5
+          },
+          "unpdf": {
+            "error": null,
+            "order": 0.5,
+            "words_f1": 0.6666666666666666,
+            "lines_f1": 0.0
+          }
+        }
+      },
+      {
+        "file": "issue13343.pdf",
+        "page": 1,
+        "truth_chars": 8,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          }
+        }
+      },
+      {
+        "file": "issue13343.pdf",
+        "page": 2,
+        "truth_chars": 12,
+        "results": {
+          "harumi": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "pdf_oxide": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          },
+          "unpdf": {
+            "error": null,
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
+          }
+        }
+      }
+    ]
+  },
+  "provenance": {
+    "harumi_version": "1.26.0",
+    "git_commit": "4d2a65c95c26cac78bf78691738d2c4320fc7436",
+    "git_describe": "4d2a65c",
+    "git_dirty": false,
+    "build_profile": "release",
+    "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)",
+    "host": "Linux x86_64",
+    "ci": false
+  },
   "reference_version": "pdftotext version 24.02.0"
 }

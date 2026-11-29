@@ -41,7 +41,9 @@ done
 cargo build --release --manifest-path "$tool_root/Cargo.toml" --quiet
 target_dir="${CARGO_TARGET_DIR:-$tool_root/target}"
 if [[ "$target_dir" != /* ]]; then target_dir="$repo_root/$target_dir"; fi
-"$target_dir/release/harumi-real-pdf-extract-compare" "$CORPUS_DIR" "$ref_dir" "$output_path" 2>/dev/null
+"$target_dir/release/harumi-real-pdf-extract-compare" "$CORPUS_DIR" "$ref_dir" "$output_path" \
+    "${TRUTH:-$repo_root/docs/fixtures/real-pdf-extract-truth.json}" 2>/dev/null
+python3 "$repo_root/scripts/real-pdf-report.py" provenance "$output_path" release
 python3 - "$output_path" "$(pdftotext -v 2>&1 | head -1)" <<'PY'
 import json, sys
 path = sys.argv[1]
@@ -52,4 +54,9 @@ open(path, "a").write("\n")
 for name, s in report["backends"].items():
     print(f"{name} {s['version']}: char recall {s['char_recall']:.3f}, precision "
           f"{s['char_precision']:.3f}, errors {s['errors']}, total median {s['total_median_ms']:.1f} ms")
+q = report.get("quality")
+if q:
+    for name, s in q["backends"].items():
+        print(f"{name} quality over {s['pages']} truth pages: order {s['order']:.3f}, "
+              f"words F1 {s['words_f1']:.3f}, lines F1 {s['lines_f1']:.3f}, errors {s['errors']}")
 PY

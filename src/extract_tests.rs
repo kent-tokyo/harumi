@@ -113,10 +113,33 @@ fn parse_w_array_run_format() {
             Object::Integer(700),
         ]),
     ];
-    let runs = parse_w_array(&arr);
+    let runs = parse_w_array(&lopdf::Document::new(), &arr);
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].start_gid, 0);
     assert_eq!(runs[0].widths, vec![500, 600, 700]);
+}
+
+#[test]
+fn parse_w_array_reals_and_indirect_arrays() {
+    let mut doc = lopdf::Document::new();
+    let inner = doc.add_object(Object::Array(vec![
+        Object::Real(500.4),
+        Object::Integer(600),
+    ]));
+    let arr = vec![
+        Object::Integer(10),
+        Object::Reference(inner),
+        Object::Integer(20),
+        Object::Integer(22),
+        Object::Real(333.3),
+    ];
+    let runs = parse_w_array(&doc, &arr);
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].widths, vec![500, 600]);
+    assert_eq!(
+        (runs[1].start_gid, runs[1].widths.clone()),
+        (20, vec![333, 333, 333])
+    );
 }
 
 #[test]

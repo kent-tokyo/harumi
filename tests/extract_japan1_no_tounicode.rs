@@ -108,3 +108,30 @@ fn mixed_codes_advance_per_code() {
     let last = runs.iter().rfind(|f| f.text == "A").expect("trailing A");
     assert!((last.x - 130.0).abs() < 0.01, "x {}", last.x);
 }
+
+fn replace_preserve(pdf: &[u8], old: &str, new: &str) -> (usize, Vec<u8>) {
+    let mut doc = Document::from_bytes(pdf).unwrap();
+    let n = doc
+        .page(1)
+        .unwrap()
+        .replace_text_preserve_font(old, new)
+        .unwrap();
+    (n, doc.save_to_bytes().unwrap())
+}
+
+#[test]
+fn replace_in_rksj_font_keeps_mixed_codes() {
+    // "A亜あ" in Shift_JIS: one-byte "A", then two-byte 亜 and あ.
+    let pdf = japan1_pdf("90ms-RKSJ-H", b"BT /F1 12 Tf 72 700 Td <41889F82A0> Tj ET");
+    let (n, out) = replace_preserve(&pdf, "亜あ", "あ亜A");
+    assert_eq!(n, 1);
+    assert_eq!(text(&out).trim(), "Aあ亜A");
+}
+
+#[test]
+fn replace_in_euc_font_keeps_mixed_codes() {
+    let pdf = japan1_pdf("EUC-H", b"BT /F1 12 Tf 72 700 Td <41B0A1A4A2> Tj ET");
+    let (n, out) = replace_preserve(&pdf, "A亜", "あA");
+    assert_eq!(n, 1);
+    assert_eq!(text(&out).trim(), "あAあ");
+}

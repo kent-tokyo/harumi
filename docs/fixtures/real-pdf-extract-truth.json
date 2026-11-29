@@ -1,0 +1,99 @@
+{
+  "description": "Expected plain text per page for the real-PDF corpus (docs/fixtures/real-pdf-corpus.json), used by tools/real-pdf-extract-compare to score reading order, word spacing and line breaks. Latin pages come from Poppler; pages Poppler cannot decode (non-embedded Adobe-Japan1, vertical) were checked by hand against their content streams.",
+  "pages": [
+    {
+      "file": "tracemonkey.pdf",
+      "page": 1,
+      "source": "poppler pdftotext 24.02 (Latin text; reviewed)",
+      "text": "Trace-based Just-in-Time Type Specialization for Dynamic\nLanguages\nAndreas Gal∗+ , Brendan Eich∗ , Mike Shaver∗ , David Anderson∗ , David Mandelin∗ ,\nMohammad R. Haghighat$ , Blake Kaplan∗ , Graydon Hoare∗ , Boris Zbarsky∗ , Jason Orendorff∗ ,\nJesse Ruderman∗ , Edwin Smith# , Rick Reitmaier# , Michael Bebenita+ , Mason Chang+# , Michael Franz+\nMozilla Corporation∗\n{gal,brendan,shaver,danderson,dmandelin,mrbkap,graydon,bz,jorendorff,jruderman}@mozilla.com\nAdobe Corporation#\n{edwsmith,rreitmai}@adobe.com\nIntel Corporation$\n{mohammad.r.haghighat}@intel.com\nUniversity of California, Irvine+\n{mbebenit,changm,franz}@uci.edu\nAbstract\nDynamic languages such as JavaScript are more difficult to compile than statically typed ones. Since no concrete type information\nis available, traditional compilers need to emit generic code that can\nhandle all possible type combinations at runtime. We present an alternative compilation technique for dynamically-typed languages\nthat identifies frequently executed loop traces at run-time and then\ngenerates machine code on the fly that is specialized for the actual dynamic types occurring on each path through the loop. Our\nmethod provides cheap inter-procedural type specialization, and an\nelegant and efficient way of incrementally compiling lazily discovered alternative paths through nested loops. We have implemented\na dynamic compiler for JavaScript based on our technique and we\nhave measured speedups of 10x and more for certain benchmark\nprograms.\nCategories and Subject Descriptors D.3.4 [Programming Languages]: Processors — Incremental compilers, code generation.\nGeneral Terms Design, Experimentation, Measurement, Performance.\nKeywords JavaScript, just-in-time compilation, trace trees.\n1.\nIntroduction\nDynamic languages such as JavaScript, Python, and Ruby, are popular since they are expressive, accessible to non-experts, and make\ndeployment as easy as distributing a source file. They are used for\nsmall scripts as well as for complex applications. JavaScript, for\nexample, is the de facto standard for client-side web programming\nPermission to make digital or hard copies of all or part of this work for personal or\nclassroom use is granted without fee provided that copies are not made or distributed\nfor profit or commercial advantage and that copies bear this notice and the full citation\non the first page. To copy otherwise, to republish, to post on servers or to redistribute\nto lists, requires prior specific permission and/or a fee.\nPLDI’09, June 15–20, 2009, Dublin, Ireland.\nCopyright c 2009 ACM 978-1-60558-392-1/09/06. . . $5.00\nand is used for the application logic of browser-based productivity\napplications such as Google Mail, Google Docs and Zimbra Collaboration Suite. In this domain, in order to provide a fluid user\nexperience and enable a new generation of applications, virtual machines must provide a low startup time and high performance.\nCompilers for statically typed languages rely on type information to generate efficient machine code. In a dynamically typed programming language such as JavaScript, the types of expressions\nmay vary at runtime. This means that the compiler can no longer\neasily transform operations into machine instructions that operate\non one specific type. Without exact type information, the compiler\nmust emit slower generalized machine code that can deal with all\npotential type combinations. While compile-time static type inference might be able to gather type information to generate optimized machine code, traditional static analysis is very expensive\nand hence not well suited for the highly interactive environment of\na web browser.\nWe present a trace-based compilation technique for dynamic\nlanguages that reconciles speed of compilation with excellent performance of the generated machine code. Our system uses a mixedmode execution approach: the system starts running JavaScript in a\nfast-starting bytecode interpreter. As the program runs, the system\nidentifies hot (frequently executed) bytecode sequences, records\nthem, and compiles them to fast native code. We call such a sequence of instructions a trace.\nUnlike method-based dynamic compilers, our dynamic compiler operates at the granularity of individual loops. This design\nchoice is based on the expectation that programs spend most of\ntheir time in hot loops. Even in dynamically typed languages, we\nexpect hot loops to be mostly type-stable, meaning that the types of\nvalues are invariant. (12) For example, we would expect loop counters that start as integers to remain integers for all iterations. When\nboth of these expectations hold, a trace-based compiler can cover\nthe program execution with a small number of type-specialized, efficiently compiled traces.\nEach compiled trace covers one path through the program with\none mapping of values to types. When the VM executes a compiled\ntrace, it cannot guarantee that the same path will be followed\nor that the same types will occur in subsequent loop iterations."
+    },
+    {
+      "file": "TAMReview.pdf",
+      "page": 1,
+      "source": "poppler pdftotext 24.02 (Latin text; reviewed)",
+      "text": "Working Papers on Information Systems\nISSN 1535-6078\nOverview of the Technology Acceptance Model: Origins,\nDevelopments and Future Directions\nMohammad Chuttur\nIndiana University, USA\nAbstract\nUser acceptance of technology has been an important field of study for over two decades\nnow. Although many models have been proposed to explain and predict the use of a system,\nthe Technology Acceptance Model has been the only one which has captured the most\nattention of the Information Systems community. Thus, it is essential for anyone willing to\nstudy user acceptance of technology to have an understanding of the Technology Acceptance\nModel. This paper provides a historical overview of the Technology Acceptance Model\n(TAM) by summarizing the evolution of TAM, its key applications, extensions, limitations,\nand criticisms from a selective list of published articles on the model. Current observations\nindicate that although TAM is a highly cited model, researchers share mixed opinions\nregarding its theoretical assumptions, and practical effectiveness. It is concluded that research\nin TAM lacks sufficient rigor and relevance that would make it a well established theory for\nthe IS community.\nKeywords: Technology Acceptance, Information System Deployment, TAM, Information\nSystem Theory.\nPermanent URL: http://sprouts.aisnet.org/9-37\nCopyright: Creative Commons Attribution-Noncommercial-No Derivative Works License\nReference: Chuttur M.Y. (2009). \"Overview of the Technology Acceptance Model: Origins,\nDevelopments and Future Directions ,\" Indiana University, USA . Sprouts: Working Papers\non Information Systems, 9(37). http://sprouts.aisnet.org/9-37\nSprouts - http://sprouts.aisnet.org/9-37"
+    },
+    {
+      "file": "issue6286.pdf",
+      "page": 1,
+      "source": "poppler pdftotext 24.02 (Latin text; reviewed)",
+      "text": "Example text: 好酸球%(Eos)"
+    },
+    {
+      "file": "issue7180.pdf",
+      "page": 1,
+      "source": "poppler pdftotext 24.02 (Latin text; reviewed)",
+      "text": "A FLORA OF CALIFORNIA"
+    },
+    {
+      "file": "issue9534_reduced.pdf",
+      "page": 1,
+      "source": "poppler pdftotext 24.02 (Latin text; reviewed)",
+      "text": "Cina, il Grande"
+    },
+    {
+      "file": "issue5704.pdf",
+      "page": 1,
+      "source": "poppler pdftotext 24.02 (Latin text; reviewed)",
+      "text": "Ø°Ø°Ø°"
+    },
+    {
+      "file": "ArabicCIDTrueType.pdf",
+      "page": 1,
+      "source": "poppler pdftotext 24.02, bidi controls removed",
+      "text": "اﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ\nاﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ\nاﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ\nاﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ",
+      "note": "Logical (right-to-left) order; presentation forms kept as encoded."
+    },
+    {
+      "file": "vertical.pdf",
+      "page": 1,
+      "source": "hand-checked from the content stream (Identity-V CIDs)",
+      "text": "あいうえお\n日本語",
+      "note": "Two vertical columns, read right to left."
+    },
+    {
+      "file": "noembed-eucjp.pdf",
+      "page": 1,
+      "source": "hand-checked from the content stream (EUC-H / 90ms-RKSJ-H codes)",
+      "text": "あいうえお"
+    },
+    {
+      "file": "noembed-sjis.pdf",
+      "page": 1,
+      "source": "hand-checked from the content stream (EUC-H / 90ms-RKSJ-H codes)",
+      "text": "あいうえお"
+    },
+    {
+      "file": "noembed-identity-2.pdf",
+      "page": 1,
+      "source": "hand-checked from the content stream (Identity-H CIDs)",
+      "text": "あAbstract012"
+    },
+    {
+      "file": "noembed-identity.pdf",
+      "page": 1,
+      "source": "hand-checked from the content stream",
+      "text": "ABC あいうえお 123\n1",
+      "note": "One baseline with three runs, then the page number."
+    },
+    {
+      "file": "noembed-jis7.pdf",
+      "page": 1,
+      "source": "hand-checked from the content stream",
+      "text": "ABC あいうえお 123\n1",
+      "note": "One baseline with three runs, then the page number."
+    },
+    {
+      "file": "issue13343.pdf",
+      "page": 1,
+      "source": "hand-checked from the content stream (90ms-RKSJ-H codes)",
+      "text": "(57)【要約】"
+    },
+    {
+      "file": "issue13343.pdf",
+      "page": 2,
+      "source": "hand-checked from the content stream (90ms-RKSJ-H codes)",
+      "text": "(81)指定国・地域　 AP"
+    }
+  ]
+}

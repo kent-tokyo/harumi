@@ -195,7 +195,21 @@ pub(crate) fn op_items(op: &Op, fi: Option<&FontInfo>) -> Vec<Item> {
     let bpc = fi.map(|f| f.bytes_per_char.max(1) as usize).unwrap_or(1);
     let mut items = Vec::new();
     let mut idx = 0usize;
+    let mixed = fi.and_then(FontInfo::mixed_cmap);
     let mut push_str = |items: &mut Vec<Item>, s: &[u8]| {
+        if let Some(m) = mixed {
+            for code in m.split(s) {
+                let w0 = fi.map(|f| f.advance_width(code) as f32).unwrap_or(0.0);
+                items.push(Item::Code {
+                    bytes: crate::cjk_cid::MixedCMap::code_bytes(code),
+                    idx,
+                    w0,
+                    space: code == 32,
+                });
+                idx += 1;
+            }
+            return;
+        }
         for chunk in s.chunks(bpc) {
             if chunk.len() != bpc {
                 break;
@@ -818,14 +832,16 @@ fn emit_replacement(
                 let mut v = Vec::new();
                 for (idx, ch) in text.chars().enumerate() {
                     let gid = map.get(&ch).copied().unwrap_or(0);
-                    let bytes = if fi.bytes_per_char == 2 {
+                    let bytes = if fi.mixed_cmap().is_some() {
+                        crate::cjk_cid::MixedCMap::code_bytes(gid)
+                    } else if fi.bytes_per_char == 2 {
                         gid.to_be_bytes().to_vec()
                     } else {
                         vec![gid as u8]
                     };
                     v.push(Item::Code {
                         w0: fi.advance_width(gid) as f32,
-                        space: fi.bytes_per_char == 1 && gid == 32,
+                        space: (fi.bytes_per_char == 1 || fi.mixed_cmap().is_some()) && gid == 32,
                         bytes,
                         idx,
                     });

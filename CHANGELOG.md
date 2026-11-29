@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Document::extract_text_ordered(page)` returns a page's text as lines in
+  reading order: a new line per baseline or vertical column (columns right to
+  left), word spaces from the gaps between runs (0.15 em; 1 em between CJK
+  characters), lines of a block top to bottom, and Arabic/Hebrew lines in
+  logical order.
+- The real-PDF extraction comparison scores reading order, word spacing and
+  line breaks against expected text for 15 pages
+  (`docs/fixtures/real-pdf-extract-truth.json`).
 - `Document::links(page)` reads a page's link annotations as `Link { rect,
   quad_points, target }`, with coordinates normalized like text extraction
   (CropBox, UserUnit, rotation). `LinkTarget` covers URIs, in-document pages
@@ -42,10 +50,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Simple-font `/Widths` stored as an indirect object, and widths, `/W`
+  entries, `/DW` or `/MissingWidth` written as reals, were ignored or shifted;
+  glyphs then advanced 1 em and later text was misplaced.
+- Glyph names resolve through the full Adobe Glyph List (bundled,
+  BSD-3-Clause) and suffixed names (`a.sc`) through their base name.
+- Text replacement (both the embedded-font and the preserve-font paths) now
+  matches and re-encodes text in non-embedded Adobe-Japan1 fonts that use the
+  mixed one/two-byte `EUC-H` / `90ms-RKSJ-H` CMaps. Such text was already
+  extracted, but replacing it found no match. The pinned real-PDF round trip
+  goes from 28/32 to 32/32 targets.
 - Vertical-writing text: `/DW2` is read as `[vy w1y]` (the advance was taken
   from `vy`), and consecutive strings in a vertical `Tj` / `TJ` now advance
   down the column instead of along x, so later fragments of vertical lines are
   placed correctly.
+
+### Changed
+
+- CI runs the pinned real-PDF round trip and fails on any regression against
+  the committed report (`docs/fixtures/real-pdf-roundtrip.json`). Real-PDF
+  reports now carry a `provenance` block (harumi version, git commit, build
+  profile, host, toolchain) instead of the evaluation tool's own version.
 
 ## [1.26.0] — 2026-11-29
 
