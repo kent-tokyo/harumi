@@ -6,7 +6,7 @@ jobs and must not be reduced to one ranking.
 
 ## Current position
 
-harumi **v1.25.0** extracts positioned text from existing PDFs and writes translated,
+harumi **v1.26.0** extracts positioned text from existing PDFs and writes translated,
 replaced, or OCR-searchable CJK text back using Pure Rust. The optional `render`
 feature adds a Pure Rust page rasterizer (`Document::render_page`, tiles, shared
 caches; WASM-ready). No build depends on a native PDF runtime.
