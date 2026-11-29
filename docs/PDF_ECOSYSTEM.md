@@ -116,16 +116,17 @@ of non-whitespace characters, so reading order and spacing are not scored.
 
 | Backend | Char recall | Char precision | Errors | Total median time |
 |---|---:|---:|---:|---:|
-| harumi | 0.607 | 0.947 | 0 | 56 ms |
-| pdf_oxide 0.3.78 | 0.612 | 0.954 | 0 | 208 ms |
-| unpdf 0.55.1 | 0.610 | 0.977 | 0 | 233 ms |
+| harumi | 0.612 | 0.953 | 0 | 80 ms |
+| pdf_oxide 0.3.78 | 0.612 | 0.954 | 0 | 309 ms |
+| unpdf 0.55.1 | 0.610 | 0.977 | 0 | 281 ms |
 
 Reading the numbers:
 
 - All three miss the same ~49k characters in `TAMReview.pdf`, which Poppler
   decodes from glyph names; recall is otherwise close to Poppler for all three.
-- harumi is about 4x faster on this corpus. Its remaining recall gap is mostly
-  ligatures: it keeps `ﬁ`/`ﬂ` where Poppler and pdf_oxide emit `fi`/`fl`.
+- harumi matches the most reference characters (77,560, against 77,556 for
+  pdf_oxide and 77,235 for unpdf) and is about 4x faster on this corpus. It
+  extracts Latin ligatures as letters (`ﬁ` → `fi`), like Poppler and pdf_oxide.
 - Poppler without `poppler-data` returns nothing for the six non-embedded Japanese
   files, so they are compared by the `preview` field in the report. harumi and
   pdf_oxide extract all six; unpdf misses `noembed-eucjp.pdf` and the Japanese

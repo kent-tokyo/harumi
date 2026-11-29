@@ -2363,3 +2363,26 @@ fn identity_v_metrics_drive_vertical_bbox_and_rotation() {
     assert!((height - 1.8).abs() < 0.001);
     assert!((rotation - 270.0).abs() < 0.01);
 }
+
+#[test]
+fn parse_to_unicode_cmap_without_token_spacing() {
+    // Layout written by some macOS producers: no whitespace between tokens.
+    let cmap = b"2 beginbfrange\n<21><21><0054>\n<22><23>[<0072><0075>]\nendbfrange\n";
+    let map = parse_to_unicode_cmap(cmap);
+    assert_eq!(map.get(&0x21), Some(&'T'));
+    assert_eq!(map.get(&0x22), Some(&'r'));
+    assert_eq!(map.get(&0x23), Some(&'u'));
+    let text = parse_to_unicode_cmap_text(cmap);
+    assert_eq!(text.get(&0x23).map(String::as_str), Some("u"));
+}
+
+#[test]
+fn parse_to_unicode_cmap_several_entries_per_line() {
+    let cmap = b"2 beginbfchar <41> <0041> <42> <0042> endbfchar 1 beginbfrange <43> <44> <0063> endbfrange";
+    let map = parse_to_unicode_cmap(cmap);
+    assert_eq!(map.get(&0x41), Some(&'A'));
+    assert_eq!(map.get(&0x42), Some(&'B'));
+    assert_eq!(map.get(&0x44), Some(&'d'));
+    let text = parse_to_unicode_cmap_text(cmap);
+    assert_eq!(text.get(&0x43).map(String::as_str), Some("c"));
+}
