@@ -41,7 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reproducible extract → replace → re-extract → render evaluation on a pinned
   public corpus (`docs/fixtures/real-pdf-corpus.json`), with the first report in
   `docs/fixtures/real-pdf-roundtrip.json`.
-
 - `scripts/check-real-pdf-extract-compare.sh` and `tools/real-pdf-extract-compare`:
   same-corpus text extraction comparison against `pdf_oxide` 0.3.78 and `unpdf`
   0.55.1 with a Poppler reference (`docs/fixtures/real-pdf-extract-compare.json`).
