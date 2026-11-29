@@ -71,6 +71,7 @@
 //! | `digital-signature` | Create and verify PKCS#7/CMS signatures | RustCrypto crates |
 //! | `render`            | Page rasterisation to RGBA8 (`render_page`) | `tiny-skia` |
 
+mod agl;
 mod chunk;
 mod cjk_cid;
 mod content;
@@ -78,6 +79,7 @@ mod document;
 mod error;
 mod extract;
 mod font;
+mod reading_text;
 mod replace;
 mod resubset;
 

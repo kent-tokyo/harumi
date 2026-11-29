@@ -2039,6 +2039,13 @@ fn page_box_values(doc: &lopdf::Document, object: &Object) -> Option<[f32; 4]> {
         .then_some(values)
 }
 
+/// A glyph width (integer or real, possibly indirect), rounded to font units.
+fn width_number(doc: &lopdf::Document, object: &Object) -> Option<u32> {
+    resolve_object(doc, object)
+        .and_then(object_number)
+        .map(|w| w.max(0.0).round() as u32)
+}
+
 fn object_number(object: &Object) -> Option<f32> {
     match object {
         Object::Integer(value) => Some(*value as f32),
@@ -3041,21 +3048,15 @@ fn collect_type0_font(
     let dw = cid_dict
         .get(b"DW")
         .ok()
-        .and_then(|o| o.as_i64().ok())
-        .map(|n| n as u32)
+        .and_then(|o| width_number(doc, o))
         .unwrap_or(1000);
 
     let w_runs = cid_dict
         .get(b"W")
         .ok()
-        .and_then(|o| {
-            if let Object::Array(a) = o {
-                Some(a.as_slice())
-            } else {
-                None
-            }
-        })
-        .map(parse_w_array)
+        .and_then(|o| resolve_object(doc, o))
+        .and_then(|o| o.as_array().ok())
+        .map(|a| parse_w_array(doc, a))
         .unwrap_or_default();
     let vertical = encoding_name.is_some_and(|n| n.ends_with(b"-V") || n == b"V");
     // /DW2 is [vy w1y]: vertical origin height, then vertical advance.
@@ -3284,17 +3285,24 @@ fn try_parse_to_unicode(fd: &Dictionary, doc: &lopdf::Document) -> Option<BTreeM
 fn collect_simple_font_widths(fd: &Dictionary, doc: &lopdf::Document) -> (Vec<WidthRun>, u32) {
     let dw = missing_width_from_descriptor(fd, doc);
 
-    let first_char = match fd.get(b"FirstChar").ok().and_then(|o| o.as_i64().ok()) {
-        Some(n) => n as u16,
-        None => return (vec![], dw),
+    // Both entries may be indirect, and widths may be reals; a width that is
+    // not a number keeps its slot so later codes stay aligned.
+    let first_char = match fd
+        .get(b"FirstChar")
+        .ok()
+        .and_then(|o| resolve_object(doc, o))
+        .and_then(object_number)
+    {
+        Some(n) if n >= 0.0 => n as u16,
+        _ => return (vec![], dw),
     };
-    let widths_arr = match fd.get(b"Widths").ok() {
+    let widths_arr = match fd.get(b"Widths").ok().and_then(|o| resolve_object(doc, o)) {
         Some(Object::Array(a)) => a,
         _ => return (vec![], dw),
     };
     let widths: Vec<u32> = widths_arr
         .iter()
-        .filter_map(|o| o.as_i64().ok().map(|n| n as u32))
+        .map(|o| width_number(doc, o).unwrap_or(dw))
         .collect();
     if widths.is_empty() {
         return (vec![], dw);
@@ -3314,8 +3322,7 @@ fn missing_width_from_descriptor(fd: &Dictionary, doc: &lopdf::Document) -> u32 
         .ok()
         .and_then(|o| resolve_dict(doc, o));
     desc.and_then(|d| d.get(b"MissingWidth").ok())
-        .and_then(|o| o.as_i64().ok())
-        .map(|n| n as u32)
+        .and_then(|o| width_number(doc, o))
         .unwrap_or(1000)
 }
 
@@ -3641,6 +3648,17 @@ pub(crate) fn glyph_name_to_char(name: &[u8]) -> Option<char> {
     // First try AGL static table lookup.
     if let Ok(i) = AGL_TABLE.binary_search_by_key(&s, |&(n, _)| n) {
         return Some(AGL_TABLE[i].1);
+    }
+
+    // Then the full Adobe Glyph List, and the base name of suffixed glyph
+    // names such as `a.sc` or `one.oldstyle`.
+    if let Some(c) = crate::agl::lookup(s) {
+        return Some(c);
+    }
+    if let Some((base, _)) = s.split_once('.')
+        && !base.is_empty()
+    {
+        return glyph_name_to_char(base.as_bytes());
     }
 
     // Fall back to uni<XXXX> / u<XXXX> pattern (AGL 2.0).
@@ -4409,61 +4427,39 @@ fn hex_to_unicode_string(hex: &str) -> Option<String> {
 // /W array parser for CIDFont advance widths (unchanged)
 // ---------------------------------------------------------------------------
 
-fn parse_w_array(arr: &[Object]) -> Vec<WidthRun> {
+fn parse_w_array(doc: &lopdf::Document, arr: &[Object]) -> Vec<WidthRun> {
+    // Entries are `c [w1 w2 ...]` or `c_first c_last w`; numbers may be reals
+    // and the inner arrays may be indirect.
+    let num = |o: &Object| resolve_object(doc, o).and_then(object_number);
     let mut runs = Vec::new();
     let mut i = 0;
-
-    while i < arr.len() {
-        let start_gid = match arr[i].as_i64() {
-            Ok(n) => n as u16,
-            Err(_) => {
-                i += 1;
-                continue;
-            }
+    while i + 1 < arr.len() {
+        let Some(start) = num(&arr[i]) else {
+            i += 1;
+            continue;
         };
-        i += 1;
-        if i >= arr.len() {
-            break;
-        }
-
-        match &arr[i] {
-            Object::Array(widths_arr) => {
-                let widths: Vec<u32> = widths_arr
+        let start_gid = start as u16;
+        match resolve_object(doc, &arr[i + 1]) {
+            Some(Object::Array(widths_arr)) => {
+                let widths = widths_arr
                     .iter()
-                    .filter_map(|o| o.as_i64().ok().map(|n| n as u32))
+                    .map(|o| width_number(doc, o).unwrap_or(0))
                     .collect();
                 runs.push(WidthRun { start_gid, widths });
-                i += 1;
+                i += 2;
             }
-            Object::Integer(_) | Object::Real(_) => {
-                let end_gid = match arr[i].as_i64() {
-                    Ok(n) => n as u16,
-                    Err(_) => {
-                        i += 1;
-                        continue;
-                    }
-                };
-                i += 1;
-                if i >= arr.len() {
+            Some(Object::Integer(_) | Object::Real(_)) => {
+                let (Some(end), Some(w)) = (num(&arr[i + 1]), arr.get(i + 2).and_then(num)) else {
                     break;
-                }
-                let w = match arr[i].as_i64() {
-                    Ok(n) => n as u32,
-                    Err(_) => {
-                        i += 1;
-                        continue;
-                    }
                 };
-                i += 1;
-                let count = (end_gid as usize).saturating_sub(start_gid as usize) + 1;
+                let count = (end as usize).saturating_sub(start_gid as usize) + 1;
                 runs.push(WidthRun {
                     start_gid,
-                    widths: vec![w; count],
+                    widths: vec![w.max(0.0).round() as u32; count],
                 });
+                i += 3;
             }
-            _ => {
-                i += 1;
-            }
+            _ => i += 1,
         }
     }
     runs

@@ -79,8 +79,8 @@ Current run (23 pages):
 
 | Metric | Existing font | Embedded font |
 |---|---:|---:|
-| Targets matched | 28/32 | 28/32 |
-| New text re-extracted | 28/28 | 28/28 |
+| Targets matched | 32/32 | 32/32 |
+| New text re-extracted | 32/32 | 32/32 |
 | Untouched fragments moved > 0.05 pt | 0/3,512 | 0/3,512 |
 | Untouched fragments lost | 0 | 0 |
 | Pages losing fonts/XObjects/annotations | 0 | 0 |
@@ -100,10 +100,13 @@ Fixed after the first run:
   after a custom-encoded space was placed too far left (5.24 pt on one line; the
   replacement itself was correct and matched Poppler).
 
-Open:
+- Replacement did not match text in non-embedded fonts with the mixed
+  one/two-byte `EUC-H` / `90ms-RKSJ-H` CMaps (4 of 32 targets, including both in
+  `issue13343.pdf`); it now splits, decodes and re-encodes those codes.
 
-- Replacement does not yet match text in fonts with mixed one/two-byte CMaps
-  (`EUC-H`, `90ms-RKSJ-H`) or in `issue13343.pdf` (4 of 32 targets).
+CI (`fixtures` job) re-runs this evaluation on every pull request and fails when
+any count regresses against the committed report; each report records its
+provenance (harumi version, git commit, build profile, host, toolchain).
 
 This is a small diagnostic corpus, not a general accuracy claim.
 
@@ -112,28 +115,54 @@ This is a small diagnostic corpus, not a general accuracy claim.
 `scripts/check-real-pdf-extract-compare.sh` extracts every page of the same 16
 PDFs with harumi, `pdf_oxide` 0.3.78 and `unpdf` 0.55.1 (5 in-process runs each,
 median), and compares each output with Poppler `pdftotext` 24.02 as a multiset
-of non-whitespace characters, so reading order and spacing are not scored.
+of non-whitespace characters. harumi's text comes from
+`Document::extract_text_ordered`.
 
 | Backend | Char recall | Char precision | Errors | Total median time |
 |---|---:|---:|---:|---:|
-| harumi | 0.612 | 0.953 | 0 | 80 ms |
-| pdf_oxide 0.3.78 | 0.612 | 0.954 | 0 | 309 ms |
-| unpdf 0.55.1 | 0.610 | 0.977 | 0 | 281 ms |
+| harumi | 0.612 | 0.953 | 0 | 108 ms |
+| pdf_oxide 0.3.78 | 0.612 | 0.954 | 0 | 256 ms |
+| unpdf 0.55.1 | 0.610 | 0.977 | 0 | 319 ms |
 
 Reading the numbers:
 
 - All three miss the same ~49k characters in `TAMReview.pdf`, which Poppler
   decodes from glyph names; recall is otherwise close to Poppler for all three.
-- harumi matches the most reference characters (77,560, against 77,556 for
-  pdf_oxide and 77,235 for unpdf) and is about 4x faster on this corpus. It
+- harumi matches the most reference characters (77,577, against 77,556 for
+  pdf_oxide and 77,235 for unpdf) and is about 2.4x faster on this corpus. It
   extracts Latin ligatures as letters (`ﬁ` → `fi`), like Poppler and pdf_oxide.
 - Poppler without `poppler-data` returns nothing for the six non-embedded Japanese
   files, so they are compared by the `preview` field in the report. harumi and
   pdf_oxide extract all six; unpdf misses `noembed-eucjp.pdf` and the Japanese
   in `noembed-jis7.pdf`.
-- Weak spots seen in the previews: harumi emits Arabic presentation forms in
-  visual order (pdf_oxide and unpdf emit logical order), reads the vertical
-  sample left column first, and inserts fewer spaces between runs.
+
+### Reading order, word spaces and line breaks
+
+[`docs/fixtures/real-pdf-extract-truth.json`](fixtures/real-pdf-extract-truth.json)
+holds the expected text of 15 pages: Latin pages from Poppler, and the pages
+Poppler cannot decode (non-embedded Japanese, vertical writing) checked by hand
+against their content streams. Each backend's page text is scored, after
+removing bidi controls and line-end hyphenation on both sides, for reading
+order (`1 - edit distance / length` over non-whitespace characters), word
+spacing (F1 over whitespace-separated words) and line breaks (F1 over lines).
+
+| Backend | Order | Words F1 | Lines F1 |
+|---|---:|---:|---:|
+| harumi | 1.000 | 0.998 | 0.991 |
+| pdf_oxide 0.3.78 | 0.792 | 0.718 | 0.693 |
+| unpdf 0.55.1 | 0.749 | 0.674 | 0.468 |
+
+The competitors lose most on pages they decode differently (Arabic logical
+order, non-embedded Japanese, the vertical sample) rather than on Latin
+layout: on the two long Latin pages (`tracemonkey.pdf`, `TAMReview.pdf`) the
+three are within 0.02 on order and words, and harumi leads on lines. The Latin
+truth comes from Poppler, so it favours Poppler-like line handling.
+
+Fixed while adding these metrics: simple-font `/Widths` given as an indirect
+object (and widths or `/W` entries written as reals) were ignored, so every
+glyph advanced 1 em and text positions drifted (all of `tracemonkey.pdf`); and
+glyph names now resolve through the full Adobe Glyph List (`asteriskmath`,
+suffixed names such as `one.oldstyle`).
 
 Same host, same inputs; a small corpus, so treat it as a diagnostic.
 
