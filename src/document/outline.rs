@@ -248,7 +248,7 @@ impl<'a> OutlineReader<'a> {
         }
         if let Some(Object::Array(names)) = node.get(b"Names").ok().and_then(|o| deref(self.doc, o))
         {
-            for pair in names.chunks_exact(2) {
+            for pair in names.as_chunks::<2>().0 {
                 if let Some(Object::String(key, _)) = deref(self.doc, &pair[0]) {
                     map.insert(key.clone(), &pair[1]);
                 }
@@ -293,14 +293,18 @@ fn deref_dict<'a>(doc: &'a lopdf::Document, obj: &'a Object) -> Option<&'a Dicti
 pub(crate) fn decode_text_string(bytes: &[u8]) -> String {
     let s = if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
         let units: Vec<u16> = rest
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_be_bytes([c[0], c[1]]))
             .collect();
         String::from_utf16_lossy(&units)
     } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
         // Non-standard UTF-16LE seen in the wild.
         let units: Vec<u16> = rest
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         String::from_utf16_lossy(&units)
