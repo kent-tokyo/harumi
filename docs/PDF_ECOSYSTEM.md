@@ -47,6 +47,7 @@ differences are diagnostic; they are not pixel-parity evidence across renderers.
 | Pdfium probe | [`scripts/check-pdfium-render-fixture.sh`](../scripts/check-pdfium-render-fixture.sh), [`docs/fixtures/pdfium-render.json`](fixtures/pdfium-render.json) |
 | Render comparison | [`scripts/compare-render-artifacts.py`](../scripts/compare-render-artifacts.py), [`docs/fixtures/render-compatibility.json`](fixtures/render-compatibility.json) |
 | Real-PDF round trip | [`scripts/check-real-pdf-roundtrip.sh`](../scripts/check-real-pdf-roundtrip.sh), [`docs/fixtures/real-pdf-corpus.json`](fixtures/real-pdf-corpus.json), [`docs/fixtures/real-pdf-roundtrip.json`](fixtures/real-pdf-roundtrip.json) |
+| Same-corpus extraction | [`scripts/check-real-pdf-extract-compare.sh`](../scripts/check-real-pdf-extract-compare.sh), [`docs/fixtures/real-pdf-extract-compare.json`](fixtures/real-pdf-extract-compare.json) |
 | Flow benchmark | [`scripts/check-flow-benchmark.sh`](../scripts/check-flow-benchmark.sh), [`docs/fixtures/flow-benchmark.json`](fixtures/flow-benchmark.json) |
 
 When updating a result, record the input, version, host, build profile, repetitions,
@@ -105,6 +106,35 @@ Open:
   (`EUC-H`, `90ms-RKSJ-H`) or in `issue13343.pdf` (4 of 32 targets).
 
 This is a small diagnostic corpus, not a general accuracy claim.
+
+## Same-corpus extraction comparison
+
+`scripts/check-real-pdf-extract-compare.sh` extracts every page of the same 16
+PDFs with harumi, `pdf_oxide` 0.3.78 and `unpdf` 0.55.1 (5 in-process runs each,
+median), and compares each output with Poppler `pdftotext` 24.02 as a multiset
+of non-whitespace characters, so reading order and spacing are not scored.
+
+| Backend | Char recall | Char precision | Errors | Total median time |
+|---|---:|---:|---:|---:|
+| harumi | 0.607 | 0.947 | 0 | 56 ms |
+| pdf_oxide 0.3.78 | 0.612 | 0.954 | 0 | 208 ms |
+| unpdf 0.55.1 | 0.610 | 0.977 | 0 | 233 ms |
+
+Reading the numbers:
+
+- All three miss the same ~49k characters in `TAMReview.pdf`, which Poppler
+  decodes from glyph names; recall is otherwise close to Poppler for all three.
+- harumi is about 4x faster on this corpus. Its remaining recall gap is mostly
+  ligatures: it keeps `ﬁ`/`ﬂ` where Poppler and pdf_oxide emit `fi`/`fl`.
+- Poppler without `poppler-data` returns nothing for the six non-embedded Japanese
+  files, so they are compared by the `preview` field in the report. harumi and
+  pdf_oxide extract all six; unpdf misses `noembed-eucjp.pdf` and the Japanese
+  in `noembed-jis7.pdf`.
+- Weak spots seen in the previews: harumi emits Arabic presentation forms in
+  visual order (pdf_oxide and unpdf emit logical order), reads the vertical
+  sample left column first, and inserts fewer spaces between runs.
+
+Same host, same inputs; a small corpus, so treat it as a diagnostic.
 
 ## Open boundaries
 
