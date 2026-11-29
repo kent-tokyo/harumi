@@ -138,6 +138,9 @@ fn font_info_advance_width_fallback() {
         vertical: false,
         vertical_default: -880,
         vertical_runs: vec![],
+        vertical_origin: 880,
+        ascent: crate::extract::DEFAULT_ASCENT,
+        descent: crate::extract::DEFAULT_DESCENT,
         code_to_cid: None,
     };
     assert_eq!(info.advance_width(5), 600);
@@ -830,6 +833,9 @@ fn ctm_transforms_coordinates_to_page_space() {
             vertical: false,
             vertical_default: -880,
             vertical_runs: vec![],
+            vertical_origin: 880,
+            ascent: crate::extract::DEFAULT_ASCENT,
+            descent: crate::extract::DEFAULT_DESCENT,
             code_to_cid: None,
         },
     );

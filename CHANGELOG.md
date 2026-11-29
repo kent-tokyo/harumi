@@ -23,6 +23,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flags (Hidden, NoView, Print) and optional content are honoured.
   `RenderOptions::with_annotations(AnnotationMode::{View, Print, None})`
   chooses what is drawn; the default is `View` (#159).
+- `Document::extract_text_chars(page)` returns one `TextChar` per glyph with
+  its origin, advance, axis-aligned `bbox` and rotated `quad`, following the
+  PDF text model glyph by glyph (font widths, `Tc`, `Tw`, `Tz`, `TJ`, `Ts`,
+  vertical `/W2` / `/DW2` metrics). Each glyph names its `TextFragment`, and
+  `TextChar::bbox_top_left` converts to a top-left origin (#157).
+- `Document::page_size(page)` returns the displayed page size (CropBox,
+  UserUnit and rotation applied).
+
+### Fixed
+
+- Vertical-writing text: `/DW2` is read as `[vy w1y]` (the advance was taken
+  from `vy`), and consecutive strings in a vertical `Tj` / `TJ` now advance
+  down the column instead of along x, so later fragments of vertical lines are
+  placed correctly.
 
 ## [1.26.0] — 2026-11-29
 

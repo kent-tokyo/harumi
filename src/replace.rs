@@ -1722,6 +1722,9 @@ mod tests {
             vertical: false,
             vertical_default: -880,
             vertical_runs: vec![],
+            vertical_origin: 880,
+            ascent: crate::extract::DEFAULT_ASCENT,
+            descent: crate::extract::DEFAULT_DESCENT,
             code_to_cid: None,
         }
     }
