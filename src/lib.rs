@@ -79,6 +79,7 @@ mod document;
 mod error;
 mod extract;
 mod font;
+mod lazy;
 mod reading_text;
 mod replace;
 mod resubset;
@@ -138,6 +139,9 @@ pub use font::{
     FontHandle,
     face::{Face, GlyphId, ParseError},
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use lazy::FileSource;
+pub use lazy::{ChunkedSource, LazyDocument, RangeSource};
 
 #[cfg(feature = "svg")]
 pub use svg::{SvgOptions, svg_to_pdf, svg_to_pdf_with_options};

@@ -36,6 +36,11 @@ pub enum Error {
     /// The password provided for an encrypted PDF was incorrect.
     WrongPassword,
 
+    /// A [`RangeSource`](crate::RangeSource) does not hold these byte ranges
+    /// yet (see [`ChunkedSource`](crate::ChunkedSource)): fetch them, add
+    /// them to the source and retry.
+    RangeNotLoaded(Vec<std::ops::Range<u64>>),
+
     /// A certificate or private key could not be parsed (requires the `digital-signature` feature).
     #[cfg(feature = "digital-signature")]
     InvalidCertificate(String),
@@ -76,6 +81,9 @@ impl fmt::Display for Error {
                 )
             }
             Error::WrongPassword => write!(f, "wrong password for encrypted PDF"),
+            Error::RangeNotLoaded(ranges) => {
+                write!(f, "byte ranges not loaded yet: {ranges:?}")
+            }
             #[cfg(feature = "digital-signature")]
             Error::InvalidCertificate(msg) => write!(f, "invalid certificate: {}", msg),
             #[cfg(feature = "digital-signature")]
