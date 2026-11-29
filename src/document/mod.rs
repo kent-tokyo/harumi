@@ -1,4 +1,5 @@
 pub(crate) mod helpers;
+mod outline;
 mod page;
 mod types;
 
@@ -6,6 +7,7 @@ pub use helpers::{
     GlyphFallbackDiagnostic, GlyphResolution, calculate_text_width, diagnose_font_fallback,
     font_covers_char, glyph_advance_pt, wrap_paragraph,
 };
+pub use outline::OutlineItem;
 pub use page::{PageHandle, VerticalAlign};
 pub use types::{
     AttachmentInfo, BatchEntry, BoxFitOptions, Color, Document, FieldType, FitOptions, FitResult,
@@ -3961,11 +3963,12 @@ impl Document {
             };
             d.set("Parent", Object::Reference(parent_idx));
 
-            // Sibling links: link to previous item at same level.
-            if i > 0 && levels[i - 1] == curr_level {
-                d.set("Prev", Object::Reference(item_ids[i - 1]));
+            // Sibling links: the previous child of the same parent, which
+            // may be separated from this item by its own descendants.
+            if let Some(prev) = stack.last().unwrap().3 {
+                d.set("Prev", Object::Reference(item_ids[prev]));
                 self.inner
-                    .get_object_mut(item_ids[i - 1])?
+                    .get_object_mut(item_ids[prev])?
                     .as_dict_mut()?
                     .set("Next", Object::Reference(item_ids[i]));
             }

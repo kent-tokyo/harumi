@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Document::outline()` reads the document outline (bookmarks) as a tree of
+  `OutlineItem { title, page, y, children }`. Destinations are resolved from
+  explicit arrays, named destinations (`/Dests` and the `/Names` tree) and
+  GoTo actions; titles are decoded from PDFDocEncoding, UTF-16BE and UTF-8;
+  cycles in malformed `/First` / `/Next` chains are cut (#150).
+- `Document::fallback_families(page)` and `fallback_families_all()` (`render`
+  feature) report the `FallbackFamily` values the renderer would need for
+  non-embedded fonts, by inspecting font dictionaries only, so a viewer can
+  fetch just those fonts before rendering (#151).
+- `scripts/check-real-pdf-roundtrip.sh` and `tools/real-pdf-roundtrip`: a
+  reproducible extract → replace → re-extract → render evaluation on a pinned
+  public corpus (`docs/fixtures/real-pdf-corpus.json`), with the first report in
+  `docs/fixtures/real-pdf-roundtrip.json`.
+- `scripts/check-real-pdf-extract-compare.sh` and `tools/real-pdf-extract-compare`:
+  same-corpus text extraction comparison against `pdf_oxide` 0.3.78 and `unpdf`
+  0.55.1 with a Poppler reference (`docs/fixtures/real-pdf-extract-compare.json`).
+
 ### Performance
 
 - Flow pagination is no longer quadratic in the page count. `insert_blank_page`
@@ -27,23 +46,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `90ms-RKSJ-H/V`, using tables generated from Adobe's CMap resources
   (BSD-3-Clause, `src/cjk_cid/`). Identity and JIS fonts can now also be
   matched by text replacement.
-
 - `replace_text_preserve_font` now rewrites matches inside Form XObjects. It
   already counted them, so it could report a match but change nothing.
 - Text extraction keeps the advance of glyphs that have no Unicode mapping, so
   the text after them (and fragment widths) is positioned correctly.
-
+- Nested outlines written with `add_outline_item` lost a sibling that
+  followed another item's children (for example a second chapter after a
+  section): its `/Prev` / `/Next` links were not set.
 - `tools/flow-benchmark-check` wrote `requested_pages` and `actual_pages` swapped.
-
-### Added
-
-- `scripts/check-real-pdf-roundtrip.sh` and `tools/real-pdf-roundtrip`: a
-  reproducible extract → replace → re-extract → render evaluation on a pinned
-  public corpus (`docs/fixtures/real-pdf-corpus.json`), with the first report in
-  `docs/fixtures/real-pdf-roundtrip.json`.
-- `scripts/check-real-pdf-extract-compare.sh` and `tools/real-pdf-extract-compare`:
-  same-corpus text extraction comparison against `pdf_oxide` 0.3.78 and `unpdf`
-  0.55.1 with a Poppler reference (`docs/fixtures/real-pdf-extract-compare.json`).
 
 ### Documentation
 

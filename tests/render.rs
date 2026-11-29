@@ -532,3 +532,83 @@ fn shared_cache_gives_identical_output_across_threads() {
     cache.clear();
     assert_eq!(cache.memory_bytes(), 0);
 }
+
+#[test]
+fn fallback_families_report_non_embedded_fonts() {
+    let bytes = pdf_with(
+        "",
+        |doc| {
+            // A Form XObject whose own resources use a Japanese Mincho font.
+            let mincho = doc.add_object(dictionary! {
+                "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "Ryumin-Light",
+                "Encoding" => "UniJIS-UCS2-H",
+                "DescendantFonts" => vec![Object::Dictionary(dictionary! {
+                    "Type" => "Font", "Subtype" => "CIDFontType0", "BaseFont" => "Ryumin-Light",
+                    "CIDSystemInfo" => dictionary! {
+                        "Registry" => Object::string_literal("Adobe"),
+                        "Ordering" => Object::string_literal("Japan1"),
+                        "Supplement" => 2,
+                    },
+                })],
+            });
+            let form = doc.add_object(Stream::new(
+                dictionary! {
+                    "Type" => "XObject", "Subtype" => "Form",
+                    "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+                    "Resources" => dictionary! { "Font" => dictionary! { "F2" => mincho } },
+                },
+                Vec::new(),
+            ));
+            // Embedded font: needs no fallback.
+            let program = doc.add_object(Stream::new(Dictionary::new(), vec![0; 4]));
+            let embedded = dictionary! {
+                "Type" => "Font", "Subtype" => "TrueType", "BaseFont" => "Embedded",
+                "FontDescriptor" => dictionary! { "FontFile2" => program },
+            };
+            dictionary! {
+                "Font" => dictionary! {
+                    "F1" => dictionary! {
+                        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+                    },
+                    "F3" => embedded,
+                },
+                "XObject" => dictionary! { "X1" => form },
+            }
+        },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    use harumi::FallbackFamily::{Mincho, SansSerif};
+    assert_eq!(doc.fallback_families(1).unwrap(), vec![SansSerif, Mincho]);
+    assert_eq!(
+        doc.fallback_families_all().unwrap(),
+        vec![SansSerif, Mincho]
+    );
+    assert!(doc.fallback_families(2).is_err());
+}
+
+#[test]
+fn fallback_families_match_the_render_warning() {
+    let bytes = pdf(
+        "BT /F1 12 Tf 10 10 Td (Hi) Tj ET",
+        dictionary! {
+            "Font" => dictionary! {
+                "F1" => dictionary! {
+                    "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Courier",
+                },
+            },
+        },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    assert_eq!(
+        doc.fallback_families(1).unwrap(),
+        vec![harumi::FallbackFamily::Monospace]
+    );
+    let page = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert!(
+        page.warnings
+            .iter()
+            .any(|w| w.message.contains("not embedded"))
+    );
+}

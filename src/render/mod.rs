@@ -7,6 +7,7 @@
 mod cache;
 mod cmap;
 mod color;
+mod fallback;
 mod font;
 mod function;
 mod image;
@@ -665,7 +666,10 @@ impl Document {
 }
 
 /// The page's /Resources, inherited through the page tree.
-fn page_resources<'a>(res: &Res<'a>, page_id: lopdf::ObjectId) -> Option<&'a lopdf::Dictionary> {
+pub(crate) fn page_resources<'a>(
+    res: &Res<'a>,
+    page_id: lopdf::ObjectId,
+) -> Option<&'a lopdf::Dictionary> {
     let mut id = page_id;
     for _ in 0..32 {
         let dict = res.doc.get_object(id).ok()?.as_dict().ok()?;
