@@ -1265,6 +1265,21 @@ pub(super) fn root_pages_id(doc: &lopdf::Document) -> Result<ObjectId> {
     Ok(catalog.get(b"Pages")?.as_reference()?)
 }
 
+/// Returns the object referenced by a page's `/Parent` entry, if any.
+pub(super) fn page_parent(doc: &lopdf::Document, page_id: ObjectId) -> Option<ObjectId> {
+    match doc
+        .get_object(page_id)
+        .ok()?
+        .as_dict()
+        .ok()?
+        .get(b"Parent")
+        .ok()?
+    {
+        Object::Reference(id) => Some(*id),
+        _ => None,
+    }
+}
+
 /// Materialize inherited PDF page attributes onto `page_id` before the page's
 /// `/Parent` is changed (i.e., before the tree is flattened).
 ///
@@ -1336,19 +1351,18 @@ pub(super) fn realize_page_inherited_attrs(
             break;
         }
 
-        // Clone the parent dict so we can check its keys without holding a borrow.
-        let parent_dict = match doc
+        // Borrow the parent and page dicts instead of cloning them: the root
+        // `/Pages` node carries a `/Kids` array with every page, so cloning it
+        // per page made `insert_blank_page` quadratic in the page count.
+        let Some(parent_dict) = doc
             .get_object(parent_id)
             .ok()
             .and_then(|o| o.as_dict().ok())
-        {
-            Some(d) => d.clone(),
-            None => break,
+        else {
+            break;
         };
-        // Clone the page dict to check which keys are already present.
-        let page_dict = match doc.get_object(page_id).ok().and_then(|o| o.as_dict().ok()) {
-            Some(d) => d.clone(),
-            None => break,
+        let Some(page_dict) = doc.get_object(page_id).ok().and_then(|o| o.as_dict().ok()) else {
+            break;
         };
 
         for &key in INHERITABLE {

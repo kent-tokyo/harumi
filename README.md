@@ -23,9 +23,10 @@ viewer. Complex, rotated, vertical, or image-backed pages still need visual revi
 - You need a Pure Rust library that can target WASM, Lambda, or Tauri.
 - You need position-aware extraction before translation or replacement.
 
-Use `pdfium-render` for viewer-style rendering, `printpdf`/`genpdf` for a new
-report model, `lopdf` for direct object surgery, and `unpdf`/`pdf_oxide` for
-bulk extraction. These are complementary roles. See the
+Use `pdfium-render` for viewer-grade rendering fidelity, `printpdf`/`genpdf` for a
+new report model, `lopdf` for direct object surgery, and `unpdf`/`pdf_oxide` for
+bulk extraction (both also render pages). harumi's optional `render` feature covers
+Pure Rust previews. These are complementary roles. See the
 [PDF ecosystem contract](docs/PDF_ECOSYSTEM.md) for the comparison boundary.
 
 ## Quick start

@@ -50,8 +50,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
     let metrics = format!(
         "{{\n  \"requested_pages\": {},\n  \"actual_pages\": {},\n  \"warmup_pages\": 3,\n  \"warmup_elapsed_ms\": {:.3},\n  \"elapsed_ms\": {:.3},\n  \"pdf_bytes\": {},\n  \"peak_rss_bytes\": null,\n  \"peak_rss_scope\": \"standalone prebuilt benchmark process\",\n  \"warmup_pdf_bytes\": {}\n}}\n",
-        actual_pages,
         pages,
+        actual_pages,
         warmup_elapsed_ms,
         elapsed_ms,
         bytes.len(),

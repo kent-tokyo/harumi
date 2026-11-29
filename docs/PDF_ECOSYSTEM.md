@@ -7,15 +7,16 @@ jobs and must not be reduced to one ranking.
 ## Current position
 
 harumi **v1.25.0** extracts positioned text from existing PDFs and writes translated,
-replaced, or OCR-searchable CJK text back using Pure Rust. The default build has no
-native PDF rendering runtime.
+replaced, or OCR-searchable CJK text back using Pure Rust. The optional `render`
+feature adds a Pure Rust page rasterizer (`Document::render_page`, tiles, shared
+caches; WASM-ready). No build depends on a native PDF runtime.
 
 | Primary job | Useful reference | harumi's boundary |
 |---|---|---|
-| Viewer display and raster rendering | `pdfium-render` | Optional renderer/oracle; not a default dependency |
+| Viewer display and raster rendering | `pdfium-render` | Built-in Pure Rust `render` feature for previews; Pdfium/Poppler remain the compatibility oracle |
 | New reports and typesetting | `printpdf` / `genpdf` | Flow/HTML provide tables, templates, and pagination |
 | Direct PDF object editing | `lopdf` | Higher-level page, text, annotation, and save/reload APIs |
-| Bulk extraction | `unpdf` / `pdf_oxide` | Position-aware extraction and JSON/Markdown handoff |
+| Bulk extraction (both also render pages) | `unpdf` / `pdf_oxide` | Position-aware extraction and JSON/Markdown handoff |
 | Low-level PDF writing | `pdf-writer` | CJK fonts, ToUnicode maps, and existing-PDF editing |
 
 ## Comparison rules
@@ -59,10 +60,14 @@ source; prose summaries should not introduce stronger claims.
 - Basic SVG shapes, curves, ellipses, transforms, colors, root styles, and nested primitive opacity
 - Page-scoped extraction, JSON/Markdown handoff, and structure audits
 - WASM dependency checks and post-save Poppler smoke tests
+- Optional Pure Rust page rendering (text, images, paths, shadings) compared against Poppler on synthetic fixtures
 
 ## Open boundaries
 
-- There is no built-in PDF page renderer; use Pdfium or Poppler separately.
+- The built-in renderer reports unsupported features through `warnings` instead of
+  failing: JPEG 2000 and JBIG2 need a caller-supplied decoder (otherwise a gray
+  placeholder), and annotation appearances and non-embedded CJK fonts are limited.
+  Check `warnings`, and use Pdfium or Poppler when exact output matters.
 - Full Unicode line breaking, RTL, vertical writing, and HTML/CSS compatibility
   remain incomplete.
 - Complex SVG paths, fill rules, group compositing, and text transforms need input-specific review.
