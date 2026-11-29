@@ -94,8 +94,16 @@ fn horizontal_glyphs_follow_widths_spacing_scaling_and_kerning() {
     assert!(chars.iter().all(|c| close(c.origin[1], 200.0)));
     // A: 5 pt glyph scaled to 2.5, em box from descent to ascent.
     let a = &chars[0];
-    assert!(close(a.bbox[0], 100.0) && close(a.bbox[2], 2.5), "{:?}", a.bbox);
-    assert!(close(a.bbox[1], 197.0) && close(a.bbox[3], 10.0), "{:?}", a.bbox);
+    assert!(
+        close(a.bbox[0], 100.0) && close(a.bbox[2], 2.5),
+        "{:?}",
+        a.bbox
+    );
+    assert!(
+        close(a.bbox[1], 197.0) && close(a.bbox[3], 10.0),
+        "{:?}",
+        a.bbox
+    );
     assert!(close(a.advance, 3.5));
     assert!(close(chars[3].advance, 3.75), "Tw applies to the space");
     assert_eq!(a.rotation_degrees, 0.0);
@@ -110,7 +118,10 @@ fn horizontal_glyphs_follow_widths_spacing_scaling_and_kerning() {
 #[test]
 fn rotated_text_matrix_rotates_the_quad() {
     // Text running straight up (Tm rotated 90° counter-clockwise).
-    let bytes = pdf("BT /F1 10 Tf 0 1 -1 0 300 100 Tm (AB) Tj ET", Dictionary::new());
+    let bytes = pdf(
+        "BT /F1 10 Tf 0 1 -1 0 300 100 Tm (AB) Tj ET",
+        Dictionary::new(),
+    );
     let doc = Document::from_bytes(&bytes).unwrap();
     let chars = doc.extract_text_chars(1).unwrap();
     assert_eq!(chars.len(), 2);
@@ -160,7 +171,11 @@ fn page_rotation_and_cropbox_are_normalized() {
     assert_eq!(doc.page_size(1).unwrap(), (800.0, 550.0));
     let c = &doc.extract_text_chars(1).unwrap()[0];
     // (x, y) → (y, 550 - (x - 50)).
-    assert!(close(c.origin[0], 200.0) && close(c.origin[1], 500.0), "{:?}", c.origin);
+    assert!(
+        close(c.origin[0], 200.0) && close(c.origin[1], 500.0),
+        "{:?}",
+        c.origin
+    );
     assert!(close(c.rotation_degrees, 270.0));
     let b = c.bbox;
     assert!(close(b[0], 197.0) && close(b[1], 495.0), "{b:?}");
@@ -179,7 +194,13 @@ fn boxes_cover_the_rendered_glyphs() {
         .unwrap();
     doc.page(1)
         .unwrap()
-        .add_text("Typing 日本語 fi", font, [20.0, 100.0], 24.0, [0.0, 0.0, 0.0])
+        .add_text(
+            "Typing 日本語 fi",
+            font,
+            [20.0, 100.0],
+            24.0,
+            [0.0, 0.0, 0.0],
+        )
         .unwrap();
     let doc = Document::from_bytes(&doc.save_to_bytes().unwrap()).unwrap();
     let chars = doc.extract_text_chars(1).unwrap();

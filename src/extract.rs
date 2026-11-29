@@ -3105,7 +3105,11 @@ fn font_ascent_descent(doc: &lopdf::Document, font: &Dictionary) -> (f32, f32) {
     };
     match (get(b"Ascent"), get(b"Descent")) {
         (Some(a), Some(d))
-            if a.is_finite() && d.is_finite() && a > 0.2 && a <= 2.0 && d <= 0.0 && d >= -1.0 =>
+            if a.is_finite()
+                && d.is_finite()
+                && a > 0.2
+                && a <= 2.0
+                && (-1.0..=0.0).contains(&d) =>
         {
             (a, d)
         }
