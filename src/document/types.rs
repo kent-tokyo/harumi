@@ -626,6 +626,10 @@ pub struct Document {
     pub(super) finalized: bool,
     /// Pending encryption parameters. Applied just before write at save time.
     pub(super) pending_encryption: Option<(String, String, EncAlgorithm)>,
+    /// Opt-in ordered page-id cache used by append-heavy internal callers
+    /// (Flow pagination). `None` means every lookup walks the page tree.
+    /// Kept in sync by `insert_blank_page`; other page-tree mutations clear it.
+    pub(super) page_id_cache: Option<Vec<lopdf::ObjectId>>,
 }
 
 /// Internal encryption algorithm selector for `pending_encryption`.

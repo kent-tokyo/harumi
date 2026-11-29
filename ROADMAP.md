@@ -12,8 +12,8 @@ PDF viewer or pixel-identical rendering.
 
 ## Next priorities
 
-1. **Flow performance** — profile 100/1,000-page reports and reduce repeated font
-   measurement and page-tree work without changing output.
+1. **Flow performance** — page-tree work is now linear per page (1,000 pages in
+   ~0.1 s release); next, reduce repeated font measurement without changing output.
 2. **CJK write-back evidence** — test varied real PDFs for glyph coverage,
    replacement counts, resource preservation, extraction, and rendered output.
 3. **SVG visual coverage** — add multi-subpath, transform, baseline, and marker

@@ -41,8 +41,8 @@ use helpers::{
     acroform_id, add_font_to_resources, add_font_to_xobject_resources, add_xobject_to_resources,
     append_annotation_to_page, append_to_contents, check_finite, collect_field_ids,
     collect_fields_recursive, ensure_acroform, generate_file_id, inherited_media_box_raw,
-    inherited_resources, lopdf_string_to_rust, map_lopdf_password_err, pdf_text_string,
-    realize_page_inherited_attrs, root_pages_id, wrap_page_contents_in_q_q,
+    inherited_resources, lopdf_string_to_rust, map_lopdf_password_err, page_parent,
+    pdf_text_string, realize_page_inherited_attrs, root_pages_id, wrap_page_contents_in_q_q,
 };
 #[cfg(feature = "digital-signature")]
 use helpers::{find_unique, pdf_date, signing_time_now};
@@ -167,6 +167,7 @@ impl Document {
             pending_bookmarks: Vec::new(),
             finalized: false,
             pending_encryption: None,
+            page_id_cache: None,
         }
     }
 
@@ -348,7 +349,26 @@ impl Document {
     /// # Ok::<(), harumi::Error>(())
     /// ```
     pub fn page_count(&self) -> u32 {
+        if let Some(cache) = &self.page_id_cache {
+            return cache.len() as u32;
+        }
         self.inner.get_pages().len() as u32
+    }
+
+    /// Enables the ordered page-id cache so repeated `page`/`page_count`/
+    /// `insert_blank_page` calls avoid re-walking the page tree.
+    pub(crate) fn enable_page_id_cache(&mut self) {
+        self.page_id_cache = Some(self.inner.get_pages().into_values().collect());
+    }
+
+    fn page_id_for(&self, number: u32) -> Option<ObjectId> {
+        match &self.page_id_cache {
+            Some(cache) => number
+                .checked_sub(1)
+                .and_then(|i| cache.get(i as usize))
+                .copied(),
+            None => self.inner.get_pages().get(&number).copied(),
+        }
     }
 
     /// Captures a bounded summary of the document's common object-graph areas.
@@ -670,10 +690,8 @@ impl Document {
     /// [`page_count`](Document::page_count) or zero.
     pub fn page(&mut self, number: u32) -> Result<PageHandle<'_>> {
         self.ensure_not_finalized("cannot add content after save(); create a new Document")?;
-        let page_ids = self.inner.get_pages();
-        let page_id = page_ids
-            .get(&number)
-            .copied()
+        let page_id = self
+            .page_id_for(number)
             .ok_or(Error::PageNotFound(number))?;
         Ok(PageHandle { doc: self, page_id })
     }
@@ -747,6 +765,7 @@ impl Document {
     /// [`Error::InvalidInput`] if the document has only one page or [`save`](Document::save)
     /// has already been called.
     pub fn remove_page(&mut self, number: u32) -> Result<()> {
+        self.page_id_cache = None;
         self.ensure_not_finalized(
             "page manipulation after save() is not supported; create a new Document",
         )?;
@@ -849,18 +868,28 @@ impl Document {
             self.inner.add_object(Object::Dictionary(d))
         };
 
-        let mut all_ids: Vec<ObjectId> = self.inner.get_pages().into_values().collect();
+        let mut all_ids: Vec<ObjectId> = match &self.page_id_cache {
+            Some(cache) => cache.clone(),
+            None => self.inner.get_pages().into_values().collect(),
+        };
 
-        // Materialize inherited attributes for existing pages before re-parenting.
+        // Pages already parented directly by the root keep the same inheritance
+        // chain after the rewrite, so only pages under intermediate `/Pages`
+        // nodes need their inherited attributes materialized and re-parented.
+        // Skipping the others keeps repeated appends (e.g. Flow pagination)
+        // linear per insert instead of re-walking every page's ancestry.
         for &pid in &all_ids {
+            if page_parent(&self.inner, pid) == Some(pages_root) {
+                continue;
+            }
             realize_page_inherited_attrs(&mut self.inner, pid)?;
+            let d = self.inner.get_object_mut(pid)?.as_dict_mut()?;
+            d.set("Parent", Object::Reference(pages_root));
         }
 
         all_ids.insert(after as usize, new_page_id);
-
-        for &pid in &all_ids {
-            let d = self.inner.get_object_mut(pid)?.as_dict_mut()?;
-            d.set("Parent", Object::Reference(pages_root));
+        if let Some(cache) = &mut self.page_id_cache {
+            cache.insert(after as usize, new_page_id);
         }
         let new_count = all_ids.len();
         let new_kids: Vec<Object> = all_ids.into_iter().map(Object::Reference).collect();
@@ -892,6 +921,7 @@ impl Document {
     /// duplicates, [`Error::PageNotFound`] if any entry is 0 or out of range, or
     /// [`Error::InvalidInput`] if [`save`](Document::save) has already been called.
     pub fn reorder_pages(&mut self, new_order: &[u32]) -> Result<()> {
+        self.page_id_cache = None;
         self.ensure_not_finalized(
             "page manipulation after save() is not supported; create a new Document",
         )?;
@@ -968,6 +998,7 @@ impl Document {
     /// Returns [`Error::InvalidInput`] if this document has been finalized via
     /// [`save`](Document::save) or if `other` has unflushed pending operations.
     pub fn merge_from(&mut self, other: Document) -> Result<()> {
+        self.page_id_cache = None;
         self.ensure_not_finalized(
             "merge_from after save() is not supported; create a new Document",
         )?;

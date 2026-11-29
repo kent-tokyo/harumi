@@ -21,11 +21,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-embedded fonts, by inspecting font dictionaries only, so a viewer can
   fetch just those fonts before rendering (#151).
 
+### Performance
+
+- Flow pagination is no longer quadratic in the page count. `insert_blank_page`
+  stopped cloning the root `/Pages` dictionary (with its full `/Kids` array) for
+  every existing page and skips pages already parented by the root, and Flow keeps
+  an ordered page-id cache instead of walking the page tree on each lookup. The
+  1,000-page Flow benchmark drops from ~6 s to ~0.12 s on the same host
+  (100 pages: ~0.2 s → ~0.02 s). Output is unchanged.
+- Flow shares its font bytes (`Arc<[u8]>`) instead of copying the whole font for
+  every heading and paragraph.
+
 ### Fixed
 
 - Nested outlines written with `add_outline_item` lost a sibling that
   followed another item's children (for example a second chapter after a
   section): its `/Prev` / `/Next` links were not set.
+- `tools/flow-benchmark-check` wrote `requested_pages` and `actual_pages` swapped.
+
+### Documentation
+
+- `docs/PDF_ECOSYSTEM.md` and the README now describe the built-in `render`
+  feature and note that `unpdf` and `pdf_oxide` also render pages.
 
 ## [1.25.0] — 2026-11-29
 
