@@ -815,11 +815,12 @@ fn split_missing_glyph_runs(
 pub struct FlowDocument {
     inner: Document,
     body_font: FontHandle,
-    body_font_bytes: Vec<u8>,
+    // Shared so per-block clones (headings, paragraphs) do not copy the font.
+    body_font_bytes: std::sync::Arc<[u8]>,
     heading_font: Option<FontHandle>,
-    heading_font_bytes: Option<Vec<u8>>,
+    heading_font_bytes: Option<std::sync::Arc<[u8]>>,
     code_font: Option<FontHandle>,
-    code_font_bytes: Option<Vec<u8>>,
+    code_font_bytes: Option<std::sync::Arc<[u8]>>,
     fallback_font: Option<FontHandle>,
     fallback_font_bytes: Option<Vec<u8>>,
     options: FlowOptions,
@@ -859,19 +860,22 @@ impl FlowDocument {
             ));
         }
         let mut inner = Document::new(options.page_size)?;
+        // Flow only appends pages, so keep an ordered page-id cache instead of
+        // walking the page tree on every page lookup.
+        inner.enable_page_id_cache();
         let body_font = inner.embed_font(&font_bytes)?;
 
         // Embed optional heading and code fonts
         let (heading_font, heading_font_bytes) = if let Some(bytes) = &options.heading_font_bytes {
             let handle = inner.embed_font(bytes)?;
-            (Some(handle), Some(bytes.clone()))
+            (Some(handle), Some(std::sync::Arc::from(bytes.as_slice())))
         } else {
             (None, None)
         };
 
         let (code_font, code_font_bytes) = if let Some(bytes) = &options.code_font_bytes {
             let handle = inner.embed_font(bytes)?;
-            (Some(handle), Some(bytes.clone()))
+            (Some(handle), Some(std::sync::Arc::from(bytes.as_slice())))
         } else {
             (None, None)
         };
@@ -890,7 +894,7 @@ impl FlowDocument {
         Ok(FlowDocument {
             inner,
             body_font,
-            body_font_bytes: font_bytes,
+            body_font_bytes: std::sync::Arc::from(font_bytes),
             heading_font,
             heading_font_bytes,
             code_font,
@@ -3585,7 +3589,7 @@ impl FlowDocument {
         let body_font = self.body_font;
 
         // Parse the face once for text-width measurement in header/footer.
-        let font_bytes_owned: Vec<u8> = self.body_font_bytes.clone();
+        let font_bytes_owned = self.body_font_bytes.clone();
         let face: Option<Face<'_>> = Face::parse(&font_bytes_owned, 0).ok();
 
         for pg in 1..=total_pages {

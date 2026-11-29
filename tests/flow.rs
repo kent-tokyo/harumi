@@ -1408,3 +1408,28 @@ fn inline_spans_cjk_mixed_style() {
         .collect();
     assert!(text.contains("日本語"), "text: {:?}", text);
 }
+
+#[test]
+fn many_page_breaks_keep_page_order_and_count() {
+    // Regression guard for the page-id cache used by Flow pagination.
+    let mut doc = FlowDocument::new(NOTO.to_vec(), FlowOptions::default()).unwrap();
+    let pages = 250;
+    for page in 0..pages {
+        doc.push_paragraph(&format!("PAGE-MARKER-{page:03}"))
+            .unwrap();
+        if page + 1 < pages {
+            doc.push_page_break().unwrap();
+        }
+    }
+    let bytes = doc.render().unwrap();
+    let loaded = Document::from_bytes(&bytes).unwrap();
+    assert_eq!(loaded.page_count(), pages as u32);
+    for page in [0usize, 1, 124, 249] {
+        let text = loaded.extract_text(page as u32 + 1).unwrap();
+        assert!(
+            text.contains(&format!("PAGE-MARKER-{page:03}")),
+            "page {} text: {text}",
+            page + 1
+        );
+    }
+}
