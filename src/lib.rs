@@ -72,6 +72,7 @@
 //! | `render`            | Page rasterisation to RGBA8 (`render_page`) | `tiny-skia` |
 
 mod chunk;
+mod cjk_cid;
 mod content;
 mod document;
 mod error;

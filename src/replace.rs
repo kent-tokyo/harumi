@@ -1722,6 +1722,7 @@ mod tests {
             vertical: false,
             vertical_default: -880,
             vertical_runs: vec![],
+            code_to_cid: None,
         }
     }
 

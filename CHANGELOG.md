@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text extraction decodes Adobe-Japan1 CID fonts that have no `/ToUnicode`
+  (common for non-embedded MS-Gothic/Ryumin): `Identity-H/V`, `H/V`, `EUC-H/V`
+  and `90ms-RKSJ-H/V`, using tables generated from Adobe's CMap resources
+  (BSD-3-Clause, `src/cjk_cid/`). Identity and JIS fonts can now also be
+  matched by text replacement.
+
 - `replace_text_preserve_font` now rewrites matches inside Form XObjects. It
   already counted them, so it could report a match but change nothing.
 - Text extraction keeps the advance of glyphs that have no Unicode mapping, so

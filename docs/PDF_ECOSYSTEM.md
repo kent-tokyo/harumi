@@ -78,18 +78,21 @@ Current run (23 pages):
 
 | Metric | Existing font | Embedded font |
 |---|---:|---:|
-| Targets matched | 23/24 | 23/24 |
-| New text re-extracted | 23/23 | 23/23 |
-| Untouched fragments moved > 0.05 pt | 0/3,506 | 0/3,506 |
+| Targets matched | 28/32 | 28/32 |
+| New text re-extracted | 28/28 | 28/28 |
+| Untouched fragments moved > 0.05 pt | 0/3,512 | 0/3,512 |
 | Untouched fragments lost | 0 | 0 |
 | Pages losing fonts/XObjects/annotations | 0 | 0 |
 
-Render: 23 pages, 0 failures, 12 pages warned only about non-embedded fonts drawn
-with a fallback. Extraction: 7 pages returned no text, and only 1 Japanese page
-returned CJK text.
+Extraction: 3 of 23 pages returned no text and 9 returned CJK text; all 7
+Japanese files now extract Japanese. Render: 0 failures; 12 pages warned only about
+non-embedded fonts drawn with a fallback.
 
 Fixed after the first run:
 
+- Japanese CID fonts without `/ToUnicode` (non-embedded MS-Gothic/Ryumin with
+  `Identity-H/V`, `H/V`, `EUC-H`, `90ms-RKSJ-H`) extracted no Japanese text; they
+  now decode through bundled Adobe-Japan1 tables (CJK pages with text: 1 → 9).
 - Existing-font replacement reported a match inside a Form XObject but rewrote
   only the page stream (4/23 targets were not re-extracted).
 - Extraction ignored the advance of glyphs without a Unicode mapping, so text
@@ -98,8 +101,8 @@ Fixed after the first run:
 
 Open:
 
-- Japanese CID fonts without `/ToUnicode` (non-embedded MS-Gothic/Ryumin with
-  `90ms-RKSJ-H`, `EUC-H`, `H`, `Identity-H/V`) extract no Japanese text.
+- Replacement does not yet match text in fonts with mixed one/two-byte CMaps
+  (`EUC-H`, `90ms-RKSJ-H`) or in `issue13343.pdf` (4 of 32 targets).
 
 This is a small diagnostic corpus, not a general accuracy claim.
 

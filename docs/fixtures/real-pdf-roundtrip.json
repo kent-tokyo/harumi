@@ -14,17 +14,17 @@
     "documents": 16,
     "load_errors": 0,
     "pages": 23,
-    "pages_without_text": 7,
-    "pages_with_cjk_text": 1,
+    "pages_without_text": 3,
+    "pages_with_cjk_text": 9,
     "pages_with_vertical_text": 1
   },
   "summary": {
     "embedded_font": {
-      "targets": 24,
-      "matched": 23,
-      "new_text_extracted": 23,
+      "targets": 32,
+      "matched": 28,
+      "new_text_extracted": 28,
       "missing_chars": 0,
-      "untouched_fragments": 3506,
+      "untouched_fragments": 3512,
       "untouched_lost": 0,
       "untouched_moved": 0,
       "max_untouched_drift_pt": 0.0047912598,
@@ -33,11 +33,11 @@
       "pixels_changed_outside_targets_max": 0.0016849127608621279
     },
     "preserve_font": {
-      "targets": 24,
-      "matched": 23,
-      "new_text_extracted": 23,
+      "targets": 32,
+      "matched": 28,
+      "new_text_extracted": 28,
       "missing_chars": 0,
-      "untouched_fragments": 3506,
+      "untouched_fragments": 3512,
       "untouched_lost": 0,
       "untouched_moved": 0,
       "max_untouched_drift_pt": 0.0047912598,
@@ -53,8 +53,8 @@
     "warnings_by_kind": {
       "non-embedded font drawn with a fallback font": 12
     },
-    "median_ms": 0.475046,
-    "p95_ms": 20.607268
+    "median_ms": 0.5825210000000001,
+    "p95_ms": 25.41788
   },
   "documents": [
     {
@@ -71,7 +71,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 2.433741,
+            "elapsed_ms": 2.393529,
             "width": 595,
             "height": 842,
             "warnings": []
@@ -95,7 +95,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 3.91315,
+            "elapsed_ms": 4.134428,
             "width": 612,
             "height": 792,
             "warnings": [
@@ -121,7 +121,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 10.547585,
+            "elapsed_ms": 19.971673999999997,
             "width": 595,
             "height": 842,
             "warnings": [
@@ -198,7 +198,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 10.429302,
+                "elapsed_ms": 10.61664,
                 "width": 595,
                 "height": 842,
                 "warnings": [
@@ -253,7 +253,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 10.522264,
+                "elapsed_ms": 10.394351,
                 "width": 595,
                 "height": 842,
                 "warnings": [
@@ -272,7 +272,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 17.374804,
+            "elapsed_ms": 16.251064999999997,
             "width": 596,
             "height": 842,
             "warnings": [
@@ -349,7 +349,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 17.424163999999998,
+                "elapsed_ms": 16.936159,
                 "width": 596,
                 "height": 842,
                 "warnings": [
@@ -404,7 +404,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 16.872636,
+                "elapsed_ms": 16.72927,
                 "width": 596,
                 "height": 842,
                 "warnings": [
@@ -423,7 +423,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 18.500512,
+            "elapsed_ms": 18.395291,
             "width": 596,
             "height": 842,
             "warnings": [
@@ -500,7 +500,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 19.016021000000002,
+                "elapsed_ms": 18.032033,
                 "width": 596,
                 "height": 842,
                 "warnings": [
@@ -555,7 +555,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 18.625324,
+                "elapsed_ms": 21.334873,
                 "width": 596,
                 "height": 842,
                 "warnings": [
@@ -576,39 +576,213 @@
       "pages": [
         {
           "page": 1,
-          "fragments": 0,
-          "cjk_fragments": 0,
+          "fragments": 1,
+          "cjk_fragments": 1,
           "vertical_fragments": 0,
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.037056,
+            "elapsed_ms": 0.058175,
             "width": 200,
             "height": 50,
             "warnings": [
               "non-embedded font drawn with a fallback font"
             ]
           },
-          "targets": [],
-          "strategies": []
+          "targets": [
+            {
+              "old": "要約",
+              "preserve_new": "約要",
+              "embedded_new": "検証",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "要約",
+                  "new": "約要",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.01812,
+                "width": 200,
+                "height": 50,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": null
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "要約",
+                  "new": "検証",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.024632,
+                "width": 200,
+                "height": 50,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": null
+            }
+          ]
         },
         {
           "page": 2,
-          "fragments": 0,
-          "cjk_fragments": 0,
+          "fragments": 1,
+          "cjk_fragments": 1,
           "vertical_fragments": 0,
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.019542,
+            "elapsed_ms": 0.015588000000000001,
             "width": 200,
             "height": 50,
             "warnings": [
               "non-embedded font drawn with a fallback font"
             ]
           },
-          "targets": [],
-          "strategies": []
+          "targets": [
+            {
+              "old": "指定国・",
+              "preserve_new": "・国定指",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "指定国・",
+                  "new": "・国定指",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.014846,
+                "width": 200,
+                "height": 50,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": null
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "指定国・",
+                  "new": "検証置換",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.024664,
+                "width": 200,
+                "height": 50,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": null
+            }
+          ]
         }
       ]
     },
@@ -626,7 +800,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 2.872415,
+            "elapsed_ms": 3.2944609999999996,
             "width": 20,
             "height": 21,
             "warnings": []
@@ -650,7 +824,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.398115,
+            "elapsed_ms": 0.40874299999999997,
             "width": 200,
             "height": 50,
             "warnings": []
@@ -674,7 +848,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 10.978715,
+            "elapsed_ms": 12.00085,
             "width": 612,
             "height": 792,
             "warnings": [
@@ -721,7 +895,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 11.757256,
+                "elapsed_ms": 12.103684999999999,
                 "width": 612,
                 "height": 792,
                 "warnings": [
@@ -760,7 +934,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 11.152751,
+                "elapsed_ms": 11.747202999999999,
                 "width": 612,
                 "height": 792,
                 "warnings": [
@@ -787,7 +961,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.38711,
+            "elapsed_ms": 0.347508,
             "width": 200,
             "height": 50,
             "warnings": []
@@ -847,7 +1021,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.338911,
+                "elapsed_ms": 0.307683,
                 "width": 200,
                 "height": 50,
                 "warnings": []
@@ -892,7 +1066,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.357927,
+                "elapsed_ms": 0.356511,
                 "width": 200,
                 "height": 50,
                 "warnings": []
@@ -917,7 +1091,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.506774,
+            "elapsed_ms": 0.5086080000000001,
             "width": 320,
             "height": 80,
             "warnings": []
@@ -977,7 +1151,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.48273499999999997,
+                "elapsed_ms": 0.506503,
                 "width": 320,
                 "height": 80,
                 "warnings": []
@@ -1022,7 +1196,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.487251,
+                "elapsed_ms": 0.455814,
                 "width": 320,
                 "height": 80,
                 "warnings": []
@@ -1041,39 +1215,13 @@
       "pages": [
         {
           "page": 1,
-          "fragments": 0,
-          "cjk_fragments": 0,
-          "vertical_fragments": 0,
-          "render": {
-            "ok": true,
-            "error": null,
-            "elapsed_ms": 0.475046,
-            "width": 595,
-            "height": 842,
-            "warnings": [
-              "non-embedded font drawn with a fallback font"
-            ]
-          },
-          "targets": [],
-          "strategies": []
-        }
-      ]
-    },
-    {
-      "file": "noembed-identity-2.pdf",
-      "bytes": 2147,
-      "page_count": 1,
-      "load_error": null,
-      "pages": [
-        {
-          "page": 1,
           "fragments": 1,
-          "cjk_fragments": 0,
+          "cjk_fragments": 1,
           "vertical_fragments": 0,
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.177696,
+            "elapsed_ms": 0.25538,
             "width": 595,
             "height": 842,
             "warnings": [
@@ -1082,10 +1230,10 @@
           },
           "targets": [
             {
-              "old": "CTUSBD",
-              "preserve_new": "DBSUTC",
-              "embedded_new": "Harumi",
-              "cjk": false,
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
               "vertical": false
             }
           ],
@@ -1095,8 +1243,8 @@
               "error": null,
               "targets": [
                 {
-                  "old": "CTUSBD",
-                  "new": "DBSUTC",
+                  "old": "あいうえ",
+                  "new": "えういあ",
                   "matched": 0,
                   "new_text_extracted": false,
                   "missing_chars": [],
@@ -1120,7 +1268,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.354111,
+                "elapsed_ms": 0.318418,
                 "width": 595,
                 "height": 842,
                 "warnings": [
@@ -1134,8 +1282,8 @@
               "error": null,
               "targets": [
                 {
-                  "old": "CTUSBD",
-                  "new": "Harumi",
+                  "old": "あいうえ",
+                  "new": "検証置換",
                   "matched": 0,
                   "new_text_extracted": false,
                   "missing_chars": [],
@@ -1159,7 +1307,120 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 0.184293,
+                "elapsed_ms": 0.19379600000000002,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "noembed-identity-2.pdf",
+      "bytes": 2147,
+      "page_count": 1,
+      "load_error": null,
+      "pages": [
+        {
+          "page": 1,
+          "fragments": 1,
+          "cjk_fragments": 1,
+          "vertical_fragments": 0,
+          "render": {
+            "ok": true,
+            "error": null,
+            "elapsed_ms": 0.189338,
+            "width": 595,
+            "height": 842,
+            "warnings": [
+              "non-embedded font drawn with a fallback font"
+            ]
+          },
+          "targets": [
+            {
+              "old": "Abstra",
+              "preserve_new": "artsbA",
+              "embedded_new": "Harumi",
+              "cjk": false,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Abstra",
+                  "new": "artsbA",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.147337,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "Abstra",
+                  "new": "Harumi",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.382085,
                 "width": 595,
                 "height": 842,
                 "warnings": [
@@ -1181,20 +1442,107 @@
         {
           "page": 1,
           "fragments": 4,
-          "cjk_fragments": 0,
+          "cjk_fragments": 1,
           "vertical_fragments": 0,
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.44387000000000004,
+            "elapsed_ms": 0.5825210000000001,
             "width": 595,
             "height": 842,
             "warnings": [
               "non-embedded font drawn with a fallback font"
             ]
           },
-          "targets": [],
-          "strategies": []
+          "targets": [
+            {
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "えういあ",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 3,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.349005,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "検証置換",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 3,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 3,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.43576,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
         }
       ]
     },
@@ -1206,21 +1554,108 @@
       "pages": [
         {
           "page": 1,
-          "fragments": 3,
-          "cjk_fragments": 0,
+          "fragments": 4,
+          "cjk_fragments": 1,
           "vertical_fragments": 0,
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.40953700000000004,
+            "elapsed_ms": 0.640597,
             "width": 595,
             "height": 842,
             "warnings": [
               "non-embedded font drawn with a fallback font"
             ]
           },
-          "targets": [],
-          "strategies": []
+          "targets": [
+            {
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "えういあ",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 3,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.396675,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "検証置換",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 3,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 3,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.557401,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
         }
       ]
     },
@@ -1232,21 +1667,108 @@
       "pages": [
         {
           "page": 1,
-          "fragments": 0,
-          "cjk_fragments": 0,
+          "fragments": 1,
+          "cjk_fragments": 1,
           "vertical_fragments": 0,
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.28600400000000004,
+            "elapsed_ms": 0.174153,
             "width": 595,
             "height": 842,
             "warnings": [
               "non-embedded font drawn with a fallback font"
             ]
           },
-          "targets": [],
-          "strategies": []
+          "targets": [
+            {
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": false
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "えういあ",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.153675,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "検証置換",
+                  "matched": 0,
+                  "new_text_extracted": false,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.15905499999999997,
+                "width": 595,
+                "height": 842,
+                "warnings": [
+                  "non-embedded font drawn with a fallback font"
+                ]
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
         }
       ]
     },
@@ -1264,7 +1786,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 20.607268,
+            "elapsed_ms": 25.41788,
             "width": 612,
             "height": 792,
             "warnings": []
@@ -1339,7 +1861,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 20.99426,
+                "elapsed_ms": 20.397969,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1392,7 +1914,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 20.712889,
+                "elapsed_ms": 20.393711,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1409,7 +1931,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 26.786735,
+            "elapsed_ms": 26.256795,
             "width": 612,
             "height": 792,
             "warnings": []
@@ -1484,7 +2006,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 26.229619,
+                "elapsed_ms": 29.059071999999997,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1537,7 +2059,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 26.183763,
+                "elapsed_ms": 26.855635,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1554,7 +2076,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 17.509168,
+            "elapsed_ms": 17.877187,
             "width": 612,
             "height": 792,
             "warnings": []
@@ -1629,7 +2151,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 17.55184,
+                "elapsed_ms": 18.425095,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1682,7 +2204,7 @@
               "render_after": {
                 "ok": true,
                 "error": null,
-                "elapsed_ms": 17.842174999999997,
+                "elapsed_ms": 19.996737,
                 "width": 612,
                 "height": 792,
                 "warnings": []
@@ -1702,18 +2224,124 @@
         {
           "page": 1,
           "fragments": 2,
-          "cjk_fragments": 0,
+          "cjk_fragments": 2,
           "vertical_fragments": 2,
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.269246,
+            "elapsed_ms": 0.518432,
             "width": 250,
             "height": 322,
             "warnings": []
           },
-          "targets": [],
-          "strategies": []
+          "targets": [
+            {
+              "old": "あいうえ",
+              "preserve_new": "えういあ",
+              "embedded_new": "検証置換",
+              "cjk": true,
+              "vertical": true
+            },
+            {
+              "old": "日本語",
+              "preserve_new": "語本日",
+              "embedded_new": "検証置",
+              "cjk": true,
+              "vertical": true
+            }
+          ],
+          "strategies": [
+            {
+              "strategy": "preserve_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "えういあ",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "日本語",
+                  "new": "語本日",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.211962,
+                "width": 250,
+                "height": 322,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0
+            },
+            {
+              "strategy": "embedded_font",
+              "error": null,
+              "targets": [
+                {
+                  "old": "あいうえ",
+                  "new": "検証置換",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                },
+                {
+                  "old": "日本語",
+                  "new": "検証置",
+                  "matched": 1,
+                  "new_text_extracted": true,
+                  "missing_chars": [],
+                  "error": null
+                }
+              ],
+              "untouched_fragments": 0,
+              "untouched_lost": 0,
+              "untouched_moved": 0,
+              "max_untouched_drift_pt": 0.0,
+              "objects_before": {
+                "fonts": 1,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "objects_after": {
+                "fonts": 2,
+                "xobjects": 0,
+                "annotations": 0
+              },
+              "render_after": {
+                "ok": true,
+                "error": null,
+                "elapsed_ms": 0.288241,
+                "width": 250,
+                "height": 322,
+                "warnings": []
+              },
+              "pixels_changed_outside_targets": 0.0
+            }
+          ]
         },
         {
           "page": 2,
@@ -1723,7 +2351,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.034083,
+            "elapsed_ms": 0.036149999999999995,
             "width": 250,
             "height": 322,
             "warnings": []
@@ -1739,7 +2367,7 @@
           "render": {
             "ok": true,
             "error": null,
-            "elapsed_ms": 0.030962,
+            "elapsed_ms": 0.029542,
             "width": 250,
             "height": 322,
             "warnings": []
