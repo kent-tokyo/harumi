@@ -1,9 +1,10 @@
 //! Reading the document outline (bookmarks) as a tree.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use lopdf::{Dictionary, Object, ObjectId};
 
+use super::dest::{DestResolver, ItemTarget, deref, deref_dict};
 use super::types::Document;
 use crate::error::Result;
 
@@ -11,8 +12,6 @@ use crate::error::Result;
 const MAX_OUTLINE_DEPTH: usize = 64;
 /// Most outline items read by [`Document::outline`].
 const MAX_OUTLINE_ITEMS: usize = 100_000;
-/// Deepest name-tree nesting followed when resolving named destinations.
-const MAX_NAME_TREE_DEPTH: usize = 32;
 
 /// One entry of the document outline, as returned by [`Document::outline`].
 #[derive(Debug, Clone, PartialEq)]
@@ -31,10 +30,7 @@ pub struct OutlineItem {
 
 struct OutlineReader<'a> {
     doc: &'a lopdf::Document,
-    catalog: Option<&'a Dictionary>,
-    pages: HashMap<ObjectId, u32>,
-    page_count: u32,
-    named: Option<HashMap<Vec<u8>, &'a Object>>,
+    dests: DestResolver<'a>,
     visited: HashSet<ObjectId>,
     items: usize,
 }
@@ -81,13 +77,9 @@ impl Document {
         else {
             return Ok(Vec::new());
         };
-        let pages = doc.get_pages();
         let mut reader = OutlineReader {
             doc,
-            catalog,
-            page_count: pages.len() as u32,
-            pages: pages.into_iter().map(|(n, id)| (id, n)).collect(),
-            named: None,
+            dests: DestResolver::new(doc),
             visited: HashSet::new(),
             items: 0,
         };
@@ -142,149 +134,10 @@ impl<'a> OutlineReader<'a> {
 
     /// (page, y) of an outline item's destination.
     fn target(&mut self, item: &'a Dictionary) -> Option<(Option<u32>, Option<f32>)> {
-        if let Ok(dest) = item.get(b"Dest") {
-            return self.dest(dest, 0);
-        }
-        let action = deref_dict(self.doc, item.get(b"A").ok()?)?;
-        let kind = action.get(b"S").ok().and_then(|o| deref(self.doc, o))?;
-        if !matches!(kind, Object::Name(n) if n == b"GoTo") {
-            return None;
-        }
-        self.dest(action.get(b"D").ok()?, 0)
-    }
-
-    fn dest(&mut self, obj: &'a Object, hops: usize) -> Option<(Option<u32>, Option<f32>)> {
-        if hops > 4 {
-            return None;
-        }
-        match deref(self.doc, obj)? {
-            Object::Array(arr) => Some(self.explicit_dest(arr)),
-            Object::Name(name) | Object::String(name, _) => {
-                let target = self.named_dest(name)?;
-                self.dest(target, hops + 1)
-            }
-            // A named-destination value may be a dictionary holding /D.
-            Object::Dictionary(d) => self.dest(d.get(b"D").ok()?, hops + 1),
+        match self.dests.item_target(item)? {
+            ItemTarget::Dest(d) => Some((d.page, d.top)),
             _ => None,
         }
-    }
-
-    fn explicit_dest(&self, arr: &[Object]) -> (Option<u32>, Option<f32>) {
-        let page = match arr.first() {
-            Some(Object::Reference(id)) => self.pages.get(id).copied(),
-            // Some writers store a 0-based page index instead of a reference.
-            Some(Object::Integer(i)) if *i >= 0 && (*i as u64) < self.page_count as u64 => {
-                Some(*i as u32 + 1)
-            }
-            _ => None,
-        };
-        let kind = arr.get(1).and_then(|o| match deref(self.doc, o) {
-            Some(Object::Name(n)) => Some(n.as_slice()),
-            _ => None,
-        });
-        let top_index = match kind {
-            Some(b"XYZ") => Some(3),
-            Some(b"FitH") | Some(b"FitBH") => Some(2),
-            Some(b"FitR") => Some(5),
-            _ => None,
-        };
-        let y = top_index
-            .and_then(|i| arr.get(i))
-            .and_then(|o| deref(self.doc, o))
-            .and_then(|o| match o {
-                Object::Integer(i) => Some(*i as f32),
-                Object::Real(r) => Some(*r),
-                _ => None,
-            })
-            .filter(|y| y.is_finite());
-        (page, y)
-    }
-
-    fn named_dest(&mut self, name: &[u8]) -> Option<&'a Object> {
-        if self.named.is_none() {
-            self.named = Some(self.collect_named());
-        }
-        self.named.as_ref()?.get(name).copied()
-    }
-
-    /// All named destinations: the PDF 1.1 `/Dests` dictionary, then the
-    /// `/Names` → `/Dests` name tree (which wins on duplicates).
-    fn collect_named(&self) -> HashMap<Vec<u8>, &'a Object> {
-        let mut map = HashMap::new();
-        let Some(catalog) = self.catalog else {
-            return map;
-        };
-        if let Some(dests) = catalog
-            .get(b"Dests")
-            .ok()
-            .and_then(|o| deref_dict(self.doc, o))
-        {
-            for (k, v) in dests.iter() {
-                map.insert(k.clone(), v);
-            }
-        }
-        if let Some(tree) = catalog
-            .get(b"Names")
-            .ok()
-            .and_then(|o| deref_dict(self.doc, o))
-            .and_then(|n| n.get(b"Dests").ok())
-            .and_then(|o| deref_dict(self.doc, o))
-        {
-            let mut seen = HashSet::new();
-            self.walk_name_tree(tree, 0, &mut seen, &mut map);
-        }
-        map
-    }
-
-    fn walk_name_tree(
-        &self,
-        node: &'a Dictionary,
-        depth: usize,
-        seen: &mut HashSet<ObjectId>,
-        map: &mut HashMap<Vec<u8>, &'a Object>,
-    ) {
-        if depth > MAX_NAME_TREE_DEPTH {
-            return;
-        }
-        if let Some(Object::Array(names)) = node.get(b"Names").ok().and_then(|o| deref(self.doc, o))
-        {
-            for pair in names.as_chunks::<2>().0 {
-                if let Some(Object::String(key, _)) = deref(self.doc, &pair[0]) {
-                    map.insert(key.clone(), &pair[1]);
-                }
-            }
-        }
-        if let Some(Object::Array(kids)) = node.get(b"Kids").ok().and_then(|o| deref(self.doc, o)) {
-            for kid in kids {
-                if let Object::Reference(id) = kid
-                    && !seen.insert(*id)
-                {
-                    continue;
-                }
-                if let Some(d) = deref_dict(self.doc, kid) {
-                    self.walk_name_tree(d, depth + 1, seen, map);
-                }
-            }
-        }
-    }
-}
-
-/// Follow references, bounded to survive cycles.
-fn deref<'a>(doc: &'a lopdf::Document, mut obj: &'a Object) -> Option<&'a Object> {
-    for _ in 0..16 {
-        match obj {
-            Object::Reference(id) => obj = doc.get_object(*id).ok()?,
-            other => return Some(other),
-        }
-    }
-    None
-}
-
-fn deref_dict<'a>(doc: &'a lopdf::Document, obj: &'a Object) -> Option<&'a Dictionary> {
-    match deref(doc, obj)? {
-        Object::Dictionary(d) => Some(d),
-        Object::Stream(s) => Some(&s.dict),
-        _ => None,
     }
 }
 

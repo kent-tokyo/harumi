@@ -1,4 +1,6 @@
+mod dest;
 pub(crate) mod helpers;
+mod links;
 mod outline;
 mod page;
 mod types;
@@ -7,6 +9,7 @@ pub use helpers::{
     GlyphFallbackDiagnostic, GlyphResolution, calculate_text_width, diagnose_font_fallback,
     font_covers_char, glyph_advance_pt, wrap_paragraph,
 };
+pub use links::{Link, LinkTarget};
 pub use outline::OutlineItem;
 pub use page::{PageHandle, VerticalAlign};
 pub use types::{
