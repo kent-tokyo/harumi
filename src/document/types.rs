@@ -370,6 +370,16 @@ pub struct ReplaceOptions {
     /// [`fit_to_original_width`](Self::fit_to_original_width) once horizontal
     /// compression is exhausted (`0.6` = 60 %).  `None` uses `0.6`.
     pub fit_min_font_scale: Option<f32>,
+    /// Wrap the replacement onto several lines at the width of the original
+    /// text ([`replace_text_resubset_opts`](crate::PageHandle::replace_text_resubset_opts)
+    /// only).  Continuation lines start at the line start and the text that
+    /// follows in the same block keeps its position.
+    pub wrap_to_original_width: bool,
+    /// Explicit wrap width in text space units (implies wrapping).
+    pub wrap_max_width: Option<f32>,
+    /// Distance between wrapped baselines in text space units.  `None` uses
+    /// the stream's leading (`TL`) when set, else 1.2 × the font size.
+    pub wrap_line_height: Option<f32>,
 }
 
 impl ReplaceOptions {

@@ -112,17 +112,20 @@ pub(crate) struct TextReplacePreserveOp {
     pub fit: Option<FitParams>,
 }
 
-/// Parameters for text wrapping during resubset text replacement.
+/// Parameters for wrapping a resubset replacement onto several lines.
 ///
-/// When populated, configures automatic line wrapping for replacement text
-/// that exceeds the specified maximum width. Reserved for future use;
-/// currently all wrap operations fall back to non-wrapped resubset.
-#[allow(dead_code)] // Used in future wrap implementation
+/// Continuation lines start at the line start (`Tlm`) and move down by
+/// `line_height`; the line matrix is restored afterwards so following text in
+/// the same block keeps its position.
 #[derive(Clone)]
 pub(crate) struct WrapParams {
     pub font_bytes: Vec<u8>,
-    pub line_height: f32,
-    pub max_width: f32,
+    /// Distance between baselines in text space.  `None` uses the stream's
+    /// leading (`TL`) when set, else 1.2 × the font size.
+    pub line_height: Option<f32>,
+    /// Maximum line width in text space.  `None` wraps to the width of the
+    /// original text.
+    pub max_width: Option<f32>,
 }
 
 /// Text replacement operation using font subsetting with optional line wrapping.
@@ -135,6 +138,7 @@ pub(crate) struct TextReplaceResubsetOp {
     pub new_text: String,
     pub font_bytes: Vec<u8>,
     pub wrap: Option<WrapParams>,
+    pub fit: Option<FitParams>,
 }
 
 // ---------------------------------------------------------------------------

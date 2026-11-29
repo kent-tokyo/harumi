@@ -1538,3 +1538,71 @@ fn fit_to_original_width_preserve_font() {
     assert!(r.width <= orig + 0.3, "width {} vs {orig}", r.width);
     assert!((run_of(&runs, "World").x - world_x).abs() < 0.05);
 }
+
+#[test]
+fn wrap_to_original_width_keeps_following_text() {
+    let pdf = two_tj_pdf();
+    let runs0 = Document::from_bytes(&pdf)
+        .unwrap()
+        .extract_text_runs(1)
+        .unwrap();
+    let world = run_of(&runs0, "World").clone();
+    let hello_w = run_of(&runs0, "Hello").width;
+
+    let mut doc = Document::from_bytes(&pdf).unwrap();
+    let mut opts = harumi::ReplaceOptions::default();
+    opts.wrap_to_original_width = true;
+    assert_eq!(
+        doc.page(1)
+            .unwrap()
+            .replace_text_resubset_opts("Hello", "ab cd ef gh", FONT, opts)
+            .unwrap(),
+        1
+    );
+    let out = doc.save_to_bytes().unwrap();
+    let runs = Document::from_bytes(&out)
+        .unwrap()
+        .extract_text_runs(1)
+        .unwrap();
+    let w = run_of(&runs, "World");
+    assert!(
+        (w.x - world.x).abs() < 0.05 && (w.y - world.y).abs() < 0.05,
+        "{runs:?}"
+    );
+    // Wrapped lines sit below the original baseline, within the original width.
+    let below: Vec<_> = runs.iter().filter(|r| r.y < world.y - 1.0).collect();
+    assert!(!below.is_empty(), "{runs:?}");
+    for r in runs.iter().filter(|r| r.text != "World") {
+        assert!(r.width <= hello_w + 0.5, "{r:?} wider than {hello_w}");
+    }
+    // Leading defaults to 1.2 × size.
+    let first_below = below.iter().map(|r| r.y).fold(f32::MIN, f32::max);
+    assert!((world.y - first_below - 16.8).abs() < 0.1, "{runs:?}");
+}
+
+/// Active `Tc` / `Tz` / `Tw` state is included in the width compensation.
+#[test]
+fn following_text_keeps_position_with_tc_tz_state() {
+    let pdf = rewrite_first_hex_tj(&visible_pdf("HelloWorld"), |h| {
+        format!("1.5 Tc 80 Tz 3 Tw\n<{}> Tj\n<{}> Tj", &h[..20], &h[20..])
+    });
+    let before = run_x(&pdf, "World");
+    for new in ["Hel", "HelloHello"] {
+        let mut doc = Document::from_bytes(&pdf).unwrap();
+        doc.page(1)
+            .unwrap()
+            .replace_text_preserve_font("Hello", new)
+            .unwrap();
+        let out = doc.save_to_bytes().unwrap();
+        assert!((run_x(&out, "World") - before).abs() < 0.05, "{new}");
+
+        let mut doc = Document::from_bytes(&pdf).unwrap();
+        let font = doc.embed_font(FONT).unwrap();
+        doc.page(1)
+            .unwrap()
+            .replace_text("Hello", new, font)
+            .unwrap();
+        let out = doc.save_to_bytes().unwrap();
+        assert!((run_x(&out, "World") - before).abs() < 0.05, "{new}");
+    }
+}

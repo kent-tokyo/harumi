@@ -40,6 +40,8 @@ pub(crate) struct TextState {
     pub tw: f32,
     /// Horizontal scaling (`Tz`) as a fraction (1.0 = 100 %).
     pub th: f32,
+    /// Leading (`TL`), unscaled text space units.
+    pub tl: f32,
 }
 
 impl Default for TextState {
@@ -50,6 +52,7 @@ impl Default for TextState {
             tc: 0.0,
             tw: 0.0,
             th: 1.0,
+            tl: 0.0,
         }
     }
 }
@@ -118,7 +121,20 @@ impl Tracker {
                 }
                 false
             }
-            b"Td" | b"TD" | b"Tm" | b"T*" => {
+            b"TL" => {
+                if let Some(v) = num(op, 0) {
+                    self.st.tl = v;
+                }
+                false
+            }
+            b"TD" => {
+                if let Some(ty) = num(op, 1) {
+                    self.st.tl = -ty;
+                }
+                self.x = 0.0;
+                true
+            }
+            b"Td" | b"Tm" | b"T*" => {
                 self.x = 0.0;
                 true
             }
@@ -819,12 +835,22 @@ fn emit_replacement(
             if let Some(wp) = wrap.and_then(|w| w.get(&r.old_text))
                 && let Ok(face) = Face::parse(&wp.font_bytes, 0)
             {
-                let lines = crate::wrap_paragraph(&r.new_text, &face, st.size, wp.max_width);
+                let max_w = wp.max_width.unwrap_or(fit.span);
+                let lh = wp.line_height.unwrap_or(if st.tl.abs() > 1e-3 {
+                    st.tl
+                } else {
+                    st.size * 1.2
+                });
+                let lines = if max_w > 0.0 {
+                    crate::wrap_paragraph(&r.new_text, &face, st.size, max_w)
+                } else {
+                    Vec::new()
+                };
                 if lines.len() > 1 {
                     for (i, line) in lines.iter().enumerate() {
                         if i > 0 {
                             out.extend_from_slice(b"0 ");
-                            push_number(out, -wp.line_height);
+                            push_number(out, -lh);
                             out.extend_from_slice(b" Td\n");
                         }
                         let mut items = encode(line);
@@ -833,7 +859,7 @@ fn emit_replacement(
                     // Return the line matrix to the original line start so the
                     // text that follows is not shifted down.
                     out.extend_from_slice(b"0 ");
-                    push_number(out, wp.line_height * (lines.len() - 1) as f32);
+                    push_number(out, lh * (lines.len() - 1) as f32);
                     out.extend_from_slice(b" Td\n");
                     return (0.0, true);
                 }

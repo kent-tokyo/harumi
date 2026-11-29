@@ -3365,6 +3365,7 @@ impl Document {
                                     new_text: r.new_text.clone(),
                                     font_bytes: r.font_bytes.clone(),
                                     wrap: r.wrap.clone(),
+                                    fit: r.fit,
                                 },
                             ))
                         } else {
@@ -3391,6 +3392,7 @@ impl Document {
                                     font_bytes: op.font_bytes.clone(),
                                     replacements: Vec::new(),
                                     wrap_params_by_old_text: HM::new(),
+                                    fit_by_old_text: HM::new(),
                                 });
                         work.replacements
                             .push((page_id, op.old_text.clone(), op.new_text.clone()));
@@ -3398,6 +3400,9 @@ impl Document {
                         if let Some(wp) = &op.wrap {
                             work.wrap_params_by_old_text
                                 .insert(op.old_text.clone(), wp.clone());
+                        }
+                        if let Some(fit) = op.fit {
+                            work.fit_by_old_text.insert(op.old_text.clone(), fit);
                         }
                     }
                 }
