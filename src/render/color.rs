@@ -1,8 +1,9 @@
 //! Colour spaces (ISO 32000-1 §8.6) and their conversion to sRGB.
 //!
 //! Conversion is deliberately simple: ICC profiles are not applied (the
-//! component count decides the device space), CMYK uses the naive
-//! subtractive formula and Lab uses the D65 sRGB matrix.
+//! component count decides the device space), CMYK blends press-measured
+//! ink corners as Poppler does, CalRGB goes through XYZ (Bradford-adapted
+//! to D65) and Lab uses the D65 sRGB matrix.
 
 use std::sync::Arc;
 
@@ -19,6 +20,12 @@ pub(crate) enum ColorSpace {
     Lab {
         white: [f32; 3],
         range: [f32; 4],
+    },
+    /// CalRGB: gamma-decoded ABC through `matrix` into XYZ under `white`.
+    CalRgb {
+        white: [f32; 3],
+        gamma: [f32; 3],
+        matrix: [f32; 9],
     },
     Indexed {
         base: Arc<ColorSpace>,
@@ -42,7 +49,7 @@ impl ColorSpace {
     pub(crate) fn n_comps(&self) -> usize {
         match self {
             ColorSpace::Gray | ColorSpace::Indexed { .. } => 1,
-            ColorSpace::Rgb | ColorSpace::Lab { .. } => 3,
+            ColorSpace::Rgb | ColorSpace::Lab { .. } | ColorSpace::CalRgb { .. } => 3,
             ColorSpace::Cmyk => 4,
             ColorSpace::Tinted { n, .. } => *n,
             ColorSpace::Pattern { base } => base.as_ref().map_or(0, |b| b.n_comps()),
@@ -70,6 +77,23 @@ impl ColorSpace {
                 [g, g, g]
             }
             ColorSpace::Rgb => [at(0), at(1), at(2)],
+            ColorSpace::CalRgb {
+                white,
+                gamma,
+                matrix: m,
+            } => {
+                let [a, b, c] = [
+                    at(0).powf(gamma[0]),
+                    at(1).powf(gamma[1]),
+                    at(2).powf(gamma[2]),
+                ];
+                xyz_to_srgb(
+                    m[0] * a + m[3] * b + m[6] * c,
+                    m[1] * a + m[4] * b + m[7] * c,
+                    m[2] * a + m[5] * b + m[8] * c,
+                    *white,
+                )
+            }
             ColorSpace::Cmyk => cmyk_to_rgb(at(0), at(1), at(2), at(3)),
             ColorSpace::Lab { white, .. } => lab_to_rgb(
                 c.first().copied().unwrap_or(0.0),
@@ -139,7 +163,8 @@ impl ColorSpace {
                 let family = res.name(items.first()?)?;
                 match family {
                     b"DeviceGray" | b"CalGray" | b"G" => Some(ColorSpace::Gray),
-                    b"DeviceRGB" | b"CalRGB" | b"RGB" => Some(ColorSpace::Rgb),
+                    b"DeviceRGB" | b"RGB" => Some(ColorSpace::Rgb),
+                    b"CalRGB" => Some(cal_rgb(res, items.get(1).and_then(|o| res.dict(o)))),
                     b"DeviceCMYK" | b"CMYK" => Some(ColorSpace::Cmyk),
                     b"Lab" => {
                         let d = items.get(1).and_then(|o| res.dict(o));
@@ -229,12 +254,105 @@ impl ColorSpace {
     }
 }
 
+/// DeviceCMYK → sRGB the way Poppler (and, closely, Pdfium) does without a
+/// profile: trilinear blending of the 16 ink corners measured from a press
+/// profile, so 100 % black is a rich dark grey rather than pure black.
 pub(crate) fn cmyk_to_rgb(c: f32, m: f32, y: f32, k: f32) -> [f32; 3] {
-    [
-        (1.0 - c) * (1.0 - k),
-        (1.0 - m) * (1.0 - k),
-        (1.0 - y) * (1.0 - k),
-    ]
+    let (c1, m1, y1, k1) = (1.0 - c, 1.0 - m, 1.0 - y, 1.0 - k);
+    // (weight, r, g, b) for each corner C M Y K.
+    let corners: [(f32, [f32; 3]); 16] = [
+        (c1 * m1 * y1 * k1, [1.0, 1.0, 1.0]),
+        (c1 * m1 * y1 * k, [0.1373, 0.1216, 0.1255]),
+        (c1 * m1 * y * k1, [1.0, 0.9490, 0.0]),
+        (c1 * m1 * y * k, [0.1098, 0.1020, 0.0]),
+        (c1 * m * y1 * k1, [0.9255, 0.0, 0.5490]),
+        (c1 * m * y1 * k, [0.1412, 0.0, 0.0]),
+        (c1 * m * y * k1, [0.9294, 0.1098, 0.1412]),
+        (c1 * m * y * k, [0.1333, 0.0, 0.0]),
+        (c * m1 * y1 * k1, [0.0, 0.6784, 0.9373]),
+        (c * m1 * y1 * k, [0.0, 0.0588, 0.1412]),
+        (c * m1 * y * k1, [0.0, 0.6510, 0.3137]),
+        (c * m1 * y * k, [0.0, 0.0745, 0.0]),
+        (c * m * y1 * k1, [0.1804, 0.1922, 0.5725]),
+        (c * m * y1 * k, [0.0, 0.0, 0.0078]),
+        (c * m * y * k1, [0.2118, 0.2119, 0.2235]),
+        (c * m * y * k, [0.0, 0.0, 0.0]),
+    ];
+    let mut rgb = [0.0f32; 3];
+    for (w, corner) in corners {
+        for i in 0..3 {
+            rgb[i] += w * corner[i];
+        }
+    }
+    rgb.map(|v| v.clamp(0.0, 1.0))
+}
+
+/// CalRGB parameters; one that is plain sRGB-like stays a device space.
+fn cal_rgb(res: &Res, d: Option<&lopdf::Dictionary>) -> ColorSpace {
+    let get = |key: &[u8], n: usize| {
+        d.and_then(|d| d.get(key).ok())
+            .and_then(|o| num_array(res, o))
+            .filter(|v| v.len() == n)
+    };
+    let white = get(b"WhitePoint", 3)
+        .filter(|v| v[1] > 0.0 && v[0] > 0.0 && v[2] > 0.0)
+        .map(|v| [v[0], v[1], v[2]]);
+    let gamma = get(b"Gamma", 3).map(|v| [v[0], v[1], v[2]]);
+    let matrix = get(b"Matrix", 9);
+    match (white, gamma, matrix) {
+        (Some(white), gamma, Some(m)) => ColorSpace::CalRgb {
+            white,
+            gamma: gamma.unwrap_or([1.0; 3]),
+            matrix: [m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]],
+        },
+        // Without a matrix the values are taken as RGB, as Pdfium and
+        // Poppler do in practice.
+        _ => ColorSpace::Rgb,
+    }
+}
+
+/// XYZ under `white` → sRGB, adapting the white point to D65 (Bradford).
+fn xyz_to_srgb(x: f32, y: f32, z: f32, white: [f32; 3]) -> [f32; 3] {
+    const BRADFORD: [[f32; 3]; 3] = [
+        [0.8951, 0.2664, -0.1614],
+        [-0.7502, 1.7135, 0.0367],
+        [0.0389, -0.0685, 1.0296],
+    ];
+    const BRADFORD_INV: [[f32; 3]; 3] = [
+        [0.986_993, -0.147_054, 0.159_963],
+        [0.432_305, 0.518_36, 0.049_291],
+        [-0.008_529, 0.040_043, 0.968_487],
+    ];
+    const D65: [f32; 3] = [0.9505, 1.0, 1.089];
+    let mul = |m: &[[f32; 3]; 3], v: [f32; 3]| {
+        [
+            m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+            m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+            m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
+        ]
+    };
+    let src = mul(&BRADFORD, white);
+    let dst = mul(&BRADFORD, D65);
+    let cone = mul(&BRADFORD, [x, y, z]);
+    let adapted = [
+        cone[0] * dst[0] / src[0],
+        cone[1] * dst[1] / src[1],
+        cone[2] * dst[2] / src[2],
+    ];
+    let [x, y, z] = mul(&BRADFORD_INV, adapted);
+    let r = 3.2406 * x - 1.5372 * y - 0.4986 * z;
+    let g = -0.9689 * x + 1.8758 * y + 0.0415 * z;
+    let b = 0.0557 * x - 0.2040 * y + 1.0570 * z;
+    [srgb_encode(r), srgb_encode(g), srgb_encode(b)]
+}
+
+fn srgb_encode(u: f32) -> f32 {
+    let u = u.clamp(0.0, 1.0);
+    if u <= 0.003_130_8 {
+        12.92 * u
+    } else {
+        1.055 * u.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 fn lab_to_rgb(l: f32, a: f32, b: f32, white: [f32; 3]) -> [f32; 3] {
@@ -272,10 +390,26 @@ mod tests {
     #[test]
     fn device_conversions() {
         assert_eq!(ColorSpace::Gray.to_rgb(&[0.5]), Some([0.5, 0.5, 0.5]));
-        assert_eq!(
-            ColorSpace::Cmyk.to_rgb(&[1.0, 0.0, 0.0, 0.0]),
-            Some([0.0, 1.0, 1.0])
-        );
+        // Press-like CMYK: cyan and rich black as Poppler draws them.
+        let to8 = |c: [f32; 3]| c.map(|v| (v * 255.0).round() as u8);
+        let cmyk = |v: [f32; 4]| to8(ColorSpace::Cmyk.to_rgb(&v).unwrap());
+        assert_eq!(cmyk([1.0, 0.0, 0.0, 0.0]), [0, 173, 239]);
+        assert_eq!(cmyk([0.0, 0.0, 0.0, 1.0]), [35, 31, 32]);
+        assert_eq!(cmyk([0.0; 4]), [255, 255, 255]);
+        assert_eq!(cmyk([0.5, 0.3, 0.2, 0.1]), [120, 143, 165]);
+        // CalRGB with sRGB primaries and gamma 2.2 is close to sRGB; with
+        // gamma 1 (linear light) mid grey comes out lighter.
+        let cal = |gamma: f32| ColorSpace::CalRgb {
+            white: [0.9505, 1.0, 1.089],
+            gamma: [gamma; 3],
+            matrix: [
+                0.4124, 0.2126, 0.0193, 0.3576, 0.7152, 0.1192, 0.1805, 0.0722, 0.9505,
+            ],
+        };
+        let g = cal(2.2).to_rgb(&[0.5, 0.5, 0.5]).unwrap();
+        assert!(g.iter().all(|v| (v - 0.5).abs() < 0.02), "{g:?}");
+        let g = cal(1.0).to_rgb(&[0.5, 0.5, 0.5]).unwrap();
+        assert!(g.iter().all(|v| (v - 0.735).abs() < 0.02), "{g:?}");
         let lab = ColorSpace::Lab {
             white: [0.9505, 1.0, 1.089],
             range: [-100.0, 100.0, -100.0, 100.0],

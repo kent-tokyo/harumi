@@ -912,3 +912,165 @@ fn empty_media_box_falls_back_to_letter() {
         (612, 792)
     );
 }
+
+#[test]
+fn truncated_jpeg_is_still_decoded() {
+    let jpeg = include_bytes!("fixtures/red_1x1.jpg");
+    assert_eq!(&jpeg[jpeg.len() - 2..], &[0xFF, 0xD9]);
+    let img = image(
+        dictionary! {
+            "Width" => 1, "Height" => 1, "ColorSpace" => "DeviceRGB",
+            "BitsPerComponent" => 8, "Filter" => "DCTDecode",
+        },
+        // Cut off the end-of-image marker.
+        jpeg[..jpeg.len() - 2].to_vec(),
+    );
+    let doc = Document::from_bytes(&image_page(img, None)).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    let [r, g, b, _] = px(&out, 50, 50);
+    assert!(r > 200 && g < 60 && b < 60, "{:?}", px(&out, 50, 50));
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+/// A non-embedded Type0 font over a CIDFont of `subtype` with `extra` keys.
+fn cid_font(base: &str, subtype: &str, encoding: &str, ordering: &str) -> Dictionary {
+    dictionary! {
+        "Type" => "Font", "Subtype" => "Type0", "BaseFont" => base,
+        "Encoding" => encoding,
+        "DescendantFonts" => vec![Object::Dictionary(dictionary! {
+            "Type" => "Font", "Subtype" => subtype, "BaseFont" => base,
+            "CIDSystemInfo" => dictionary! {
+                "Registry" => Object::string_literal("Adobe"),
+                "Ordering" => Object::string_literal(ordering),
+                "Supplement" => 0,
+            },
+            "FontDescriptor" => dictionary! {
+                "Type" => "FontDescriptor", "FontName" => base, "Flags" => 32,
+                "FontBBox" => vec![0.into(), (-200).into(), 1000.into(), 900.into()],
+                "ItalicAngle" => 0, "Ascent" => 900, "Descent" => -200,
+                "CapHeight" => 700, "StemV" => 80,
+            },
+        })],
+    }
+}
+
+#[test]
+fn non_embedded_arial_glyph_ids_are_read_as_text() {
+    // Identity-H codes of a non-embedded Arial without ToUnicode are glyph
+    // ids of the Windows font ("Hello").
+    let bytes = pdf(
+        "BT /F1 30 Tf 10 40 Td <002B0048004F004F0052> Tj ET",
+        dictionary! { "Font" => dictionary! {
+            "F1" => cid_font("Arial", "CIDFontType2", "Identity-H", "Identity"),
+        } },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::SansSerif, NOTO.to_vec());
+    let out = doc
+        .render_page(1, &RenderOptions::new().with_fallback_fonts(fonts))
+        .unwrap();
+    assert!(dark_pixels(&out, [10, 35, 200, 62]) > 200);
+}
+
+#[test]
+fn non_embedded_japanese_cmap_text_is_drawn() {
+    // Shift-JIS "(あ)" with a predefined CMap and no ToUnicode: CIDs come
+    // from the Adobe-Japan1 tables and text from the collection.
+    let bytes = pdf(
+        "BT /F1 30 Tf 10 40 Td <2882A029> Tj ET",
+        dictionary! { "Font" => dictionary! {
+            "F1" => cid_font("Ryumin-Light", "CIDFontType0", "90ms-RKSJ-H", "Japan1"),
+        } },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::Mincho, NOTO.to_vec());
+    let out = doc
+        .render_page(1, &RenderOptions::new().with_fallback_fonts(fonts))
+        .unwrap();
+    // Each code advances 1 em (no /W): あ sits at x = 40..70.
+    assert!(dark_pixels(&out, [40, 35, 70, 64]) > 60);
+}
+
+#[test]
+fn brotli_streams_undo_their_png_predictor() {
+    // 2x2 RGB red, green / blue, yellow under PNG Up (predictor 12), then
+    // Brotli (pdf.js issue22486).
+    let data = vec![
+        0x1b, 0x0d, 0x00, 0xf8, 0xa7, 0x01, 0xfe, 0x05, 0x02, 0x96, 0x26, 0xb8, 0x44, 0x01, 0x3f,
+        0xe4, 0x13,
+    ];
+    let img = image(
+        dictionary! {
+            "Width" => 2, "Height" => 2, "ColorSpace" => "DeviceRGB",
+            "BitsPerComponent" => 8, "Filter" => "BrotliDecode",
+            "DecodeParms" => dictionary! {
+                "Predictor" => 12, "Colors" => 3, "BitsPerComponent" => 8, "Columns" => 2,
+            },
+        },
+        data,
+    );
+    let doc = Document::from_bytes(&image_page(img, None)).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 25, 25), [255, 0, 0, 255]);
+    assert_eq!(px(&out, 75, 25), [0, 255, 0, 255]);
+    assert_eq!(px(&out, 25, 75), [0, 0, 255, 255]);
+    assert_eq!(px(&out, 75, 75), [255, 255, 0, 255]);
+}
+
+#[test]
+fn pattern_chosen_mid_path_keeps_the_path() {
+    // `scn` between `re` and `f` (pdf.js tiling-pattern-large-steps): the
+    // cell's own path must not swallow the page's pending rectangle.
+    let bytes = pdf_with(
+        "10 10 180 80 re /Pattern cs /P1 scn f",
+        |doc| {
+            let cell = Stream::new(
+                dictionary! {
+                    "Type" => "Pattern", "PatternType" => 1, "PaintType" => 1,
+                    "TilingType" => 1, "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+                    "XStep" => 10, "YStep" => 10, "Resources" => Dictionary::new(),
+                },
+                b"1 0 0 rg 0 0 10 10 re f".to_vec(),
+            );
+            let id = doc.add_object(cell);
+            dictionary! { "Pattern" => dictionary! { "P1" => id } }
+        },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    let [r, g, b, _] = px(&out, 100, 50);
+    assert!(r > 200 && g < 60 && b < 60, "{:?}", px(&out, 100, 50));
+    assert_eq!(px(&out, 5, 5), [255, 255, 255, 255]);
+}
+
+#[test]
+fn shading_with_a_wrong_input_count_paints_nothing() {
+    // An axial shading whose function takes two inputs is invalid.
+    let bytes = pdf_with(
+        "/S0 sh",
+        |doc| {
+            let sampled = doc.add_object(Stream::new(
+                dictionary! {
+                    "FunctionType" => 0,
+                    "Domain" => vec![0.into(), 1.into(), 0.into(), 1.into()],
+                    "Range" => vec![0.into(), 1.into(), 0.into(), 1.into(), 0.into(), 1.into()],
+                    "Size" => vec![1.into(), 1.into()], "BitsPerSample" => 8,
+                },
+                vec![0, 0, 0],
+            ));
+            let sh = doc.add_object(dictionary! {
+                "ShadingType" => 2, "ColorSpace" => "DeviceRGB",
+                "Coords" => vec![0.into(), 0.into(), 200.into(), 0.into()],
+                "Function" => sampled, "Extend" => vec![true.into(), true.into()],
+            });
+            dictionary! { "Shading" => dictionary! { "S0" => sh } }
+        },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 100, 50), [255, 255, 255, 255]);
+}

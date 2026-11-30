@@ -40,6 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   box field values (also when the form sets `/NeedAppearances`).
 - Optional-content visibility expressions (`/VE` of an OCMD) are evaluated.
 - Soft-mask transfer functions (`/TR`) are applied.
+- Non-embedded CID TrueType fonts under an Identity CMap without a usable
+  ToUnicode map whose name is a common Windows font (Arial, Times New Roman,
+  Verdana, Calibri, ...) are drawn: their codes are read as glyph ids of the
+  Windows font's glyph order (table from pdf.js). Text that was skipped before
+  now draws, and reads correctly where Pdfium and Poppler draw wrong glyphs.
+- Non-embedded Adobe-Japan1 CID fonts without ToUnicode (MS-Gothic, Ryumin,
+  ... under `Identity`, `H`/`V`, `EUC` or `90ms-RKSJ` CMaps) are drawn with a
+  configured CJK fallback through the collection's CID → Unicode table, and
+  their widths come from the right CIDs.
+- `real-pdf-render-compare` gives harumi a CJK fallback font
+  (`HARUMI_CJK_FALLBACK`, by default the system Japanese font `fc-match`
+  picks), as Pdfium and Poppler use system fonts; the report records it.
 
 ### Fixed
 
@@ -76,6 +88,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An empty MediaBox falls back to US Letter, and a CropBox that does not
   overlap the MediaBox to the MediaBox (rendering failed before).
 - Images thinner than a device pixel are widened to one pixel.
+- A truncated JPEG (no end-of-image marker) is decoded as far as it goes
+  instead of failing.
+- DeviceCMYK converts like Poppler (and closely Pdfium) instead of the naive
+  subtractive formula: 100 % black is the press's rich dark grey
+  (35, 31, 32) and process colours match their printed look.
+- CalRGB applies its gamma and matrix (through XYZ, adapted to D65) instead
+  of being read as DeviceRGB; linear-light CalRGB no longer renders too dark.
+- `BrotliDecode` streams undo their `/DecodeParms` predictor (PNG or TIFF),
+  as for FlateDecode.
+- A tiling pattern selected between building a path and painting it (`re`
+  … `scn` … `f`) no longer swallows the pending path into its cell.
+- An axial, radial or function-based shading whose function takes the wrong
+  number of inputs (or cannot be parsed) paints nothing instead of black.
+- An embedded TrueType font whose `head`/`maxp`/`loca` tables cannot be
+  reconciled (for example byte-swapped) is substituted by name instead of
+  drawing nothing.
+- Shadings painted with `sh` only cover the clip's bounds, and clipping only
+  blends the mask inside the clip path's bounds: a page with 3,500 clipped
+  shadings renders in 3 s instead of 64 s.
 
 ## [1.27.0] — 2026-11-29
 

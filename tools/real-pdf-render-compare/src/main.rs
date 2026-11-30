@@ -301,6 +301,18 @@ impl Raster {
     }
 }
 
+/// A CJK fallback font from `HARUMI_CJK_FALLBACK` (Pdfium and Poppler find
+/// system fonts on their own; harumi only uses what the caller configures).
+fn cjk_fallbacks() -> Option<harumi::FontFallbacks> {
+    let path = env::var_os("HARUMI_CJK_FALLBACK")?;
+    let data: std::sync::Arc<[u8]> = fs::read(path).ok()?.into();
+    Some(
+        harumi::FontFallbacks::new()
+            .with(harumi::FallbackFamily::Gothic, data.clone())
+            .with(harumi::FallbackFamily::Mincho, data),
+    )
+}
+
 fn one_document(path: &Path, scale: f32, max_pages: u32, diff_dir: Option<PathBuf>) -> DocReport {
     let name = path.file_name().unwrap().to_string_lossy().to_string();
     let mut report = DocReport {
@@ -377,7 +389,10 @@ fn one_document(path: &Path, scale: f32, max_pages: u32, diff_dir: Option<PathBu
         // harumi decides the pixel size; the others render at exactly it.
         let mut size: Option<(u32, u32)> = None;
         if let Some(doc) = &harumi_doc {
-            let opts = harumi::RenderOptions::new().with_scale(scale);
+            let mut opts = harumi::RenderOptions::new().with_scale(scale);
+            if let Some(fonts) = cjk_fallbacks() {
+                opts = opts.with_fallback_fonts(fonts);
+            }
             let started = Instant::now();
             let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 doc.render_page(page, &opts)

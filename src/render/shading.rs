@@ -47,6 +47,19 @@ pub(crate) fn parse(
         .get(b"Function")
         .ok()
         .and_then(|o| Function::parse(res, o));
+    // A function taking the wrong number of inputs makes the shading
+    // invalid; viewers paint nothing for it.
+    let wanted = match kind {
+        1 => Some(2),
+        2 | 3 => Some(1),
+        _ => None,
+    };
+    if let Some(n) = wanted
+        && dict.has(b"Function")
+        && function.as_ref().is_none_or(|f| f.inputs() != n)
+    {
+        return None;
+    }
     let bbox = dict
         .get(b"BBox")
         .ok()

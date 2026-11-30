@@ -266,6 +266,16 @@ fn decode_jbig2(data: &[u8], globals: Option<&[u8]>) -> Option<DecodedImage> {
 }
 
 fn decode_jpeg(data_in: &[u8], shrink: u32) -> Option<DecodedImage> {
+    decode_jpeg_once(data_in, shrink).or_else(|| {
+        // A truncated stream (no EOI marker) fails outright; with the marker
+        // added the decoder returns what is there, as Pdfium and Poppler draw.
+        let mut data = data_in.to_vec();
+        data.extend_from_slice(&[0xFF, 0xD9]);
+        decode_jpeg_once(&data, shrink)
+    })
+}
+
+fn decode_jpeg_once(data_in: &[u8], shrink: u32) -> Option<DecodedImage> {
     let mut dec = jpeg_decoder::Decoder::new(data_in);
     dec.set_max_decoding_buffer_size(MAX_STREAM_BYTES);
     if shrink > 1 {

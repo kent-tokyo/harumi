@@ -64,6 +64,15 @@ fn interp(x: f32, x0: f32, x1: f32, y0: f32, y1: f32) -> f32 {
 }
 
 impl Function {
+    /// Number of input values the function takes.
+    pub(crate) fn inputs(&self) -> usize {
+        match self {
+            Function::Sampled { domain, .. } | Function::PostScript { domain, .. } => domain.len(),
+            Function::Exponential { .. } | Function::Stitching { .. } => 1,
+            Function::Array(fs) => fs.first().map_or(1, Function::inputs),
+        }
+    }
+
     pub(crate) fn parse(res: &Res, obj: &Object) -> Option<Function> {
         Self::parse_depth(res, obj, 0)
     }
