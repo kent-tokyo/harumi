@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.0] — 2026-11-29
+
 ### Added
 
 - `Document::extract_text_ordered(page)` returns a page's text as lines in
