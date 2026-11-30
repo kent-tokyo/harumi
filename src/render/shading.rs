@@ -1,6 +1,7 @@
 //! Shadings (ISO 32000-1 §8.7.4.5). Axial (Type 2) and radial (Type 3)
-//! shadings become tiny-skia gradients; other types fall back to a solid
-//! colour sampled from the shading's function.
+//! shadings become tiny-skia gradients; function-based (Type 1) and mesh
+//! (Types 4–7) shadings are rasterised (see `mesh`), falling back to a
+//! solid colour sampled from the shading's function when that fails.
 
 use lopdf::Object;
 use tiny_skia::{Color, GradientStop, LinearGradient, Point, RadialGradient, Shader, SpreadMode};
@@ -17,6 +18,9 @@ const STRETCH: f32 = 64.0;
 
 pub(crate) struct ParsedShading {
     pub(crate) shader: Shader<'static>,
+    /// Function-based and mesh shadings, rasterised in shading space (the
+    /// shader is unused then).
+    pub(crate) raster: Option<super::mesh::Raster>,
     /// Whether the fallback (not an exact rendering) was used.
     pub(crate) approximate: bool,
     pub(crate) bbox: Option<[f32; 4]>,
@@ -27,11 +31,14 @@ fn rgba(cs: &ColorSpace, comps: &[f32], alpha: f32) -> Color {
     Color::from_rgba(r, g, b, alpha).unwrap_or(Color::BLACK)
 }
 
+/// `scale` is the shading-space → device scale, which sets the resolution
+/// of rasterised (function-based and mesh) shadings.
 pub(crate) fn parse(
     res: &Res,
     resources: &Resources,
     obj: &Object,
     alpha: f32,
+    scale: f32,
 ) -> Option<ParsedShading> {
     let dict = res.dict(obj)?;
     let kind = res.int(dict.get(b"ShadingType").ok()?)?;
@@ -159,6 +166,26 @@ pub(crate) fn parse(
             };
             Some(ParsedShading {
                 shader,
+                raster: None,
+                approximate: false,
+                bbox,
+            })
+        }
+        1 | 4..=7
+            if let Some(raster) = super::mesh::rasterize(
+                res,
+                obj,
+                dict,
+                kind,
+                &cs,
+                function.as_ref(),
+                alpha,
+                scale,
+            ) =>
+        {
+            Some(ParsedShading {
+                shader: Shader::SolidColor(Color::TRANSPARENT),
+                raster: Some(raster),
                 approximate: false,
                 bbox,
             })
@@ -191,6 +218,7 @@ pub(crate) fn parse(
             });
             Some(ParsedShading {
                 shader: Shader::SolidColor(mid),
+                raster: None,
                 approximate: true,
                 bbox,
             })

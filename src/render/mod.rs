@@ -8,13 +8,17 @@ mod annot;
 mod cache;
 mod cmap;
 mod color;
+mod content;
 mod fallback;
 mod font;
 mod function;
 mod image;
 mod interp;
+mod mesh;
 mod obj;
 mod shading;
+#[cfg(feature = "standard-fonts")]
+mod std_fonts;
 mod text;
 
 use tiny_skia::{Color, Pixmap, Transform};

@@ -27,6 +27,9 @@ pub(crate) struct Samples {
     /// Colour space implied by the codec (JPEG component count), used when
     /// the dictionary has none.
     pub(crate) codec_space: Option<ColorSpace>,
+    /// One 8-bit alpha value per pixel carried by the codec itself
+    /// (JPEG 2000 with `/SMaskInData`).
+    pub(crate) alpha: Option<Vec<u8>>,
 }
 
 impl Samples {
@@ -145,6 +148,112 @@ fn is_image_filter(name: &[u8]) -> bool {
 
 /// Decode a JPEG, letting the decoder reduce it by `shrink` (1, 2, 4 or 8)
 /// in the DCT domain when the image is drawn that much smaller.
+/// Built-in JPEG 2000 decode (`jpx` feature) to 8-bit samples, plus the
+/// codestream's own alpha channel when `/SMaskInData` asks for it.
+///
+/// With a `/ColorSpace` in the image dictionary and no `/SMaskInData`,
+/// every codestream channel is a colour component of that space (DeviceN
+/// images may have any count); otherwise the codestream's colour space
+/// decides and a trailing alpha channel is split off.
+#[cfg(feature = "jpx")]
+fn decode_jpx(
+    data: &[u8],
+    has_color_space: bool,
+    smask_in_data: bool,
+) -> Option<(DecodedImage, Option<Vec<u8>>)> {
+    use hayro_jpeg2000::{ColorSpace as Jcs, DecodeSettings, DecoderContext, Image};
+    let settings = DecodeSettings {
+        resolve_palette_indices: true,
+        strict: false,
+        target_resolution: None,
+    };
+    let image = Image::new(data, &settings).ok()?;
+    let (width, height) = (image.width(), image.height());
+    if u64::from(width) * u64::from(height) * 4 > MAX_STREAM_BYTES as u64 {
+        return None;
+    }
+    let mut ncomp: u8 = match image.color_space() {
+        Jcs::Gray => 1,
+        Jcs::RGB => 3,
+        Jcs::CMYK => 4,
+        Jcs::Unknown { num_channels } | Jcs::Icc { num_channels, .. } => *num_channels,
+    };
+    let mut has_alpha = image.has_alpha();
+    let total = ncomp as usize + usize::from(has_alpha);
+    if has_color_space && !smask_in_data {
+        ncomp = u8::try_from(total).ok()?;
+        has_alpha = false;
+    }
+    if ncomp == 0 {
+        return None;
+    }
+    let mut ctx = DecoderContext::default();
+    let bitmap = image.decode(&mut ctx).ok()?.data_u8();
+    let px = width as usize * height as usize;
+    if bitmap.len() < px * total {
+        return None;
+    }
+    let (data, alpha) = if has_alpha {
+        let pixels = bitmap.chunks_exact(total).take(px);
+        let color = pixels
+            .clone()
+            .flat_map(|p| p[..ncomp as usize].iter().copied())
+            .collect();
+        let alpha = pixels.map(|p| p[total - 1]).collect();
+        (color, smask_in_data.then_some(alpha))
+    } else {
+        (bitmap[..px * total].to_vec(), None)
+    };
+    Some((DecodedImage::new(width, height, ncomp, data), alpha))
+}
+
+/// Built-in JBIG2 decode (`jbig2` feature): 8-bit grey, 0 is black.
+#[cfg(feature = "jbig2")]
+fn decode_jbig2(data: &[u8], globals: Option<&[u8]>) -> Option<DecodedImage> {
+    let settings = hayro_jbig2::DecodeSettings { strict: false };
+    let globals = globals
+        .map(|g| hayro_jbig2::Globals::new(g, &settings))
+        .transpose()
+        .ok()?;
+    let page = hayro_jbig2::Page::new_embedded(data, globals.as_ref(), &settings).ok()?;
+    let (width, height) = (page.width(), page.height());
+    let px = width as usize * height as usize;
+    if px > MAX_STREAM_BYTES {
+        return None;
+    }
+
+    struct Luma8 {
+        out: Vec<u8>,
+        pos: usize,
+    }
+    impl hayro_jbig2::Decoder for Luma8 {
+        fn push_pixel(&mut self, black: bool) {
+            if black && let Some(p) = self.out.get_mut(self.pos) {
+                *p = 0;
+            }
+            self.pos += 1;
+        }
+        fn push_pixel_chunk(&mut self, black: bool, chunk_count: u32) {
+            let n = chunk_count as usize * 8;
+            if black {
+                let end = (self.pos + n).min(self.out.len());
+                if self.pos < end {
+                    self.out[self.pos..end].fill(0);
+                }
+            }
+            self.pos += n;
+        }
+        fn next_line(&mut self) {}
+    }
+
+    let mut dec = Luma8 {
+        out: vec![0xFF; px],
+        pos: 0,
+    };
+    page.decode(&mut dec).ok()?;
+    Some(DecodedImage::new(width, height, 1, dec.out))
+}
+
 fn decode_jpeg(data_in: &[u8], shrink: u32) -> Option<DecodedImage> {
     let mut dec = jpeg_decoder::Decoder::new(data_in);
     dec.set_max_decoding_buffer_size(MAX_STREAM_BYTES);
@@ -277,9 +386,9 @@ impl<'a> Renderer<'a> {
                 ),
             );
             let s = Stream::new(d, content.to_vec());
-            match s.decompressed_content_with_limit(MAX_STREAM_BYTES) {
-                Ok(v) => v,
-                Err(_) => {
+            match super::obj::decompress(&s) {
+                Some(v) => v,
+                None => {
                     self.warn(Some(op), "image data could not be decompressed");
                     return None;
                 }
@@ -307,21 +416,48 @@ impl<'a> Renderer<'a> {
                     width,
                     height,
                 };
+                #[allow(unused_mut)]
+                let mut codec_alpha = None;
                 let decoded = self
                     .image_decoder
                     .and_then(|d| d.decode(&request))
-                    .or_else(|| {
-                        (filter == ImageFilter::Dct)
-                            .then(|| decode_jpeg(&data, self.jpeg_shrink))
-                            .flatten()
+                    .or_else(|| match filter {
+                        ImageFilter::Dct => decode_jpeg(&data, self.jpeg_shrink),
+                        #[cfg(feature = "jpx")]
+                        ImageFilter::Jpx => decode_jpx(
+                            &data,
+                            dict.has(b"ColorSpace"),
+                            dict.get(b"SMaskInData")
+                                .ok()
+                                .and_then(|o| res.int(o))
+                                .is_some_and(|v| v != 0),
+                        )
+                        .map(|(img, alpha)| {
+                            codec_alpha = alpha;
+                            img
+                        }),
+                        #[cfg(feature = "jbig2")]
+                        ImageFilter::Jbig2 => decode_jbig2(&data, globals.as_deref()),
+                        #[allow(unreachable_patterns)]
+                        _ => None,
                     });
                 let Some(img) = decoded else {
                     let what = match filter {
                         ImageFilter::Dct => "JPEG (DCTDecode) image could not be decoded",
-                        ImageFilter::Jpx => {
-                            "JPEG 2000 (JPXDecode) images need an ImageDecoder; drawn as grey"
+                        ImageFilter::Jpx if cfg!(feature = "jpx") => {
+                            "JPEG 2000 (JPXDecode) image could not be decoded; drawn as grey"
                         }
-                        ImageFilter::Jbig2 => "JBIG2 images need an ImageDecoder; drawn as grey",
+                        ImageFilter::Jpx => {
+                            "JPEG 2000 (JPXDecode) images need the `jpx` feature or an \
+                             ImageDecoder; drawn as grey"
+                        }
+                        ImageFilter::Jbig2 if cfg!(feature = "jbig2") => {
+                            "JBIG2 image could not be decoded; drawn as grey"
+                        }
+                        ImageFilter::Jbig2 => {
+                            "JBIG2 images need the `jbig2` feature or an ImageDecoder; \
+                             drawn as grey"
+                        }
                     };
                     self.warn(Some(op), what);
                     if filter != ImageFilter::Dct {
@@ -338,6 +474,7 @@ impl<'a> Renderer<'a> {
                     bpc: 8,
                     data: img.data,
                     codec_space: codec_space.clone(),
+                    alpha: codec_alpha,
                 };
                 if image_mask {
                     // Threshold 8-bit masks to bits.
@@ -368,6 +505,7 @@ impl<'a> Renderer<'a> {
             bpc,
             data,
             codec_space: None,
+            alpha: None,
         })
     }
 
@@ -623,9 +761,23 @@ impl<'a> Renderer<'a> {
                     .and_then(|o| res.stream(o))
                     .map(|m| (m, false))
             });
-        if let Some((mask_stream, soft)) = alpha_src
-            && let Some(alpha) = self.mask_alpha(mask_stream, soft)
-        {
+        // JPEG 2000 alpha applies when /SMaskInData asks for it and no
+        // /SMask overrides it.
+        let smask_in_data = dict
+            .get(b"SMaskInData")
+            .ok()
+            .and_then(|o| res.int(o))
+            .is_some_and(|v| v != 0);
+        let codec_alpha = s
+            .alpha
+            .take()
+            .filter(|a| smask_in_data && a.len() >= w * h)
+            .map(|a| (s.width, s.height, a));
+        let alpha = match alpha_src {
+            Some((mask_stream, soft)) => self.mask_alpha(mask_stream, soft),
+            None => codec_alpha,
+        };
+        if let Some(alpha) = alpha {
             let (mw, mh) = (alpha.0 as usize, alpha.1 as usize);
             for y in 0..h {
                 let my = (y * mh / h).min(mh - 1);

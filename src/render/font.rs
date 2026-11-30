@@ -199,6 +199,37 @@ impl Program {
         }
     }
 
+    /// Whether an sfnt program has a usable `cmap` table.
+    fn has_cmap(&self) -> bool {
+        match self {
+            Program::Sfnt { data, index } => FontRef::from_index(data, *index)
+                .ok()
+                .and_then(|f| f.cmap().ok())
+                .is_some_and(|c| !c.encoding_records().is_empty()),
+            _ => true,
+        }
+    }
+
+    /// Look up a raw code in any Unicode sfnt cmap subtable (3,1), (3,10)
+    /// or (0,*): fonts that misdeclare their codes as Unicode.
+    fn any_cmap(&self, code: u32) -> Option<u32> {
+        let Program::Sfnt { data, index } = self else {
+            return None;
+        };
+        let font = FontRef::from_index(data, *index).ok()?;
+        let cmap = font.cmap().ok()?;
+        cmap.encoding_records().iter().find_map(|rec| {
+            let (p, e) = (rec.platform_id() as u16, rec.encoding_id());
+            if !(p == 0 || p == 3 && (e == 1 || e == 10)) {
+                return None;
+            }
+            let sub = rec.subtable(cmap.offset_data()).ok()?;
+            sub.map_codepoint(code)
+                .map(|g| g.to_u32())
+                .filter(|g| *g != 0)
+        })
+    }
+
     /// Look up a code in a specific sfnt cmap subtable (platform, encoding).
     fn raw_cmap(&self, platform: u16, encoding: u16, code: u32) -> Option<u32> {
         let Program::Sfnt { data, index } = self else {
@@ -291,6 +322,8 @@ pub(crate) struct LoadedFont {
     pub(crate) substituted: bool,
     /// Draw a fallback font emboldened (the PDF asked for a bold face).
     pub(crate) synthetic_bold: bool,
+    /// Unicode → glyph for a Type1 substitute of a Type0 font.
+    uni_map: HashMap<char, u32>,
 }
 
 impl LoadedFont {
@@ -492,10 +525,35 @@ fn fallback_order(base_font: &str, flags: i64, cjk: bool) -> Vec<FallbackFamily>
     order
 }
 
-fn fallback_program(fallbacks: &FontFallbacks, order: &[FallbackFamily]) -> Option<Program> {
-    order
-        .iter()
-        .chain(FallbackFamily::ALL.iter())
+/// A program for a non-embedded font: a configured fallback of a preferred
+/// family, then (with the `standard-fonts` feature, for Latin fonts) the
+/// built-in standard 14 substitute, then any configured fallback. The flag
+/// is true when the program already has the requested bold / italic face.
+fn substitute_program(
+    fallbacks: &FontFallbacks,
+    base_font: &str,
+    flags: i64,
+    cjk: bool,
+) -> Option<(Program, bool)> {
+    let order = fallback_order(base_font, flags, cjk);
+    if let Some(p) = sfnt_fallback(fallbacks, order.iter()) {
+        return Some((p, false));
+    }
+    #[cfg(feature = "standard-fonts")]
+    if !cjk && !is_cjk_name(base_font) {
+        let (bold, italic) = style_of(base_font, flags);
+        if let Some(p) = super::std_fonts::program(base_font, flags, bold, italic) {
+            return Some((p, true));
+        }
+    }
+    sfnt_fallback(fallbacks, FallbackFamily::ALL.iter()).map(|p| (p, false))
+}
+
+fn sfnt_fallback<'f>(
+    fallbacks: &FontFallbacks,
+    mut families: impl Iterator<Item = &'f FallbackFamily>,
+) -> Option<Program> {
+    families
         .find_map(|f| fallbacks.get(*f))
         .and_then(|(data, index)| {
             FontRef::from_index(&data, index)
@@ -720,6 +778,7 @@ impl LoadedFont {
             paths: Mutex::new(HashMap::new()),
             substituted,
             synthetic_bold: false,
+            uni_map: HashMap::new(),
         }
     }
 
@@ -750,9 +809,13 @@ impl LoadedFont {
         let (pdf_widths, missing_width) = simple_widths(res, dict, descriptor);
         let mut program = embedded_program(res, descriptor);
         let substituted = program.is_none();
+        let mut styled_face = false;
         if program.is_none() {
             let name = base_font_name(res, dict);
-            program = fallback_program(fallbacks, &fallback_order(&name, flags, false));
+            if let Some((p, styled)) = substitute_program(fallbacks, &name, flags, false) {
+                program = Some(p);
+                styled_face = styled;
+            }
         }
         let Some(prog) = program else {
             return Self::finish(
@@ -770,13 +833,16 @@ impl LoadedFont {
         };
 
         let is_sfnt = matches!(prog, Program::Sfnt { .. });
-        let name_map = if !is_sfnt || names.iter().any(Option::is_some) {
+        let has_cmap = prog.has_cmap();
+        let name_map = if !is_sfnt || !substituted || names.iter().any(Option::is_some) {
             prog.name_map()
         } else {
             HashMap::new()
         };
         // Unicode → gid for Type1/CFF programs, from their glyph names.
-        let uni_map: HashMap<char, u32> = if is_sfnt {
+        // (Also for an embedded sfnt, from its `post` names, for codes its
+        // cmap does not reach.)
+        let uni_map: HashMap<char, u32> = if is_sfnt && substituted {
             HashMap::new()
         } else {
             name_map
@@ -815,16 +881,27 @@ impl LoadedFont {
                 };
                 let by_unicode = || ch.and_then(|c| prog.unicode_gid(c));
                 let by_mac = || prog.raw_cmap(1, 0, code as u32);
-                if substituted {
+                let by_raw = || prog.any_cmap(code as u32);
+                let by_post = || ch.and_then(|c| uni_map.get(&c).copied());
+                let found = if substituted {
                     by_unicode()
                 } else if symbolic && names.iter().all(Option::is_none) {
-                    by_symbol().or_else(by_mac).or_else(by_unicode)
+                    by_symbol()
+                        .or_else(by_mac)
+                        .or_else(by_unicode)
+                        .or_else(by_raw)
                 } else {
                     by_name()
                         .or_else(by_unicode)
                         .or_else(by_symbol)
                         .or_else(by_mac)
-                }
+                        .or_else(by_raw)
+                };
+                // Without a cmap, viewers use the post names, then the code
+                // as the glyph id.
+                found
+                    .or_else(|| (!substituted).then(by_post).flatten())
+                    .or_else(|| (!substituted && !has_cmap).then_some(code as u32))
             } else {
                 let by_name = name
                     .and_then(|n| std::str::from_utf8(n).ok())
@@ -841,6 +918,13 @@ impl LoadedFont {
             };
             gids[code] = gid;
         }
+        // An embedded TrueType whose cmap and post names reach nothing
+        // (damaged tables): viewers fall back to the code as glyph id.
+        if is_sfnt && !substituted && gids.iter().all(Option::is_none) {
+            for (code, gid) in gids.iter_mut().enumerate() {
+                *gid = Some(code as u32);
+            }
+        }
         let widths = (0..256)
             .map(|c| {
                 pdf_widths[c].map(|w| w / 1000.0).unwrap_or_else(|| {
@@ -851,13 +935,17 @@ impl LoadedFont {
             })
             .collect();
         let name = base_font_name(res, dict);
-        Self::finish(
+        let font = Self::finish(
             FontKind::Simple { gids, widths },
             Some(prog),
             to_unicode,
             substituted,
-        )
-        .styled(&name, flags)
+        );
+        if styled_face {
+            font
+        } else {
+            font.styled(&name, flags)
+        }
     }
 
     fn load_type0(
@@ -922,10 +1010,25 @@ impl LoadedFont {
         let w2 = cid_vertical(res, desc.get(b"W2").ok());
         let mut program = embedded_program(res, descriptor);
         let substituted = program.is_none();
+        let mut styled_face = false;
         if program.is_none() {
             let name = base_font_name(res, dict);
-            program = fallback_program(fallbacks, &fallback_order(&name, flags, cjk));
+            if let Some((p, styled)) = substitute_program(fallbacks, &name, flags, cjk) {
+                program = Some(p);
+                styled_face = styled;
+            }
         }
+        // Unicode → gid for a Type1 / CFF substitute, from its glyph names.
+        let uni_map = match &program {
+            Some(p) if substituted && !matches!(p, Program::Sfnt { .. }) => p
+                .name_map()
+                .iter()
+                .filter_map(|(n, &g)| {
+                    crate::extract::glyph_name_to_char(n.as_bytes()).map(|c| (c, g))
+                })
+                .collect(),
+            _ => HashMap::new(),
+        };
         // Fallback fonts are reached through Unicode: from ToUnicode, or the
         // codes themselves under a Unicode CMap.
         let via_unicode = substituted;
@@ -940,7 +1043,13 @@ impl LoadedFont {
             codes_are_unicode: encoding_name.starts_with(b"Uni"),
         };
         let name = base_font_name(res, dict);
-        Self::finish(kind, program, to_unicode, substituted).styled(&name, flags)
+        let mut font = Self::finish(kind, program, to_unicode, substituted);
+        font.uni_map = uni_map;
+        if styled_face {
+            font
+        } else {
+            font.styled(&name, flags)
+        }
     }
 
     fn load_type3(res: &Res, dict: &Dictionary, to_unicode: Option<CMap>) -> LoadedFont {
@@ -967,6 +1076,7 @@ impl LoadedFont {
             missing: false,
             substituted: false,
             synthetic_bold: false,
+            uni_map: HashMap::new(),
         }
     }
 
@@ -1022,7 +1132,12 @@ impl LoadedFont {
                             .and_then(|t| t.unicode(code))
                             .and_then(|s| s.chars().next())
                             .or_else(|| char::from_u32(code).filter(|_| *codes_are_unicode));
-                        text.and_then(|c| self.program.as_ref()?.unicode_gid(c))
+                        text.and_then(|c| {
+                            self.program
+                                .as_ref()?
+                                .unicode_gid(c)
+                                .or_else(|| self.uni_map.get(&c).copied())
+                        })
                     } else if let Some(map) = cid_to_gid {
                         let i = cid as usize * 2;
                         map.get(i..i + 2)

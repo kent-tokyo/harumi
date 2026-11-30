@@ -9,6 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `tools/real-pdf-render-compare` and `scripts/check-real-pdf-render-compare.sh`:
+  harumi, Pdfium (pinned chromium/8125 build through `pdfium-render` 0.9.6) and
+  Poppler render the same pages of a 705-file corpus (the pdf.js reference
+  tests, `docs/fixtures/real-pdf-render-corpus.json`) at the same pixel size.
+  Pages are compared pairwise (SSIM on blurred luma over content blocks, share
+  of differing pixels); the report counts per renderer failures, blank output
+  and pages where it is the *outlier* (the other two agree, it disagrees with
+  both), plus render times and provenance (commit, host, build, Pdfium and
+  Poppler builds).
+- `jpx` feature: built-in JPEG 2000 (`JPXDecode`) decoding, including
+  `/SMaskInData` alpha and DeviceN images with any channel count.
+- `jbig2` feature: built-in JBIG2 (`JBIG2Decode`) decoding with
+  `JBIG2Globals`.
+- `standard-fonts` feature: non-embedded Latin fonts without a configured
+  fallback are drawn with built-in substitutes for the standard 14 fonts (the
+  Foxit fonts Pdfium uses, BSD-3-Clause, about 290 KB), choosing serif / sans /
+  mono, bold and italic faces, Symbol and ZapfDingbats.
+- `render-full` feature: `render` with `jpx`, `jbig2` and `standard-fonts`.
+  The decoders need Rust 1.92; `render` alone keeps the 1.88 MSRV.
+- Function-based (Type 1) and mesh (Types 4–7: free-form and lattice
+  triangles, Coons and tensor-product patches) shadings are rasterised instead
+  of being approximated by a solid colour.
+
+### Fixed
+
+- Content streams are parsed leniently: a stray `-`, an unbalanced `]` or an
+  unknown token no longer drops the rest of the page.
+- A damaged FlateDecode stream (bad Adler-32 checksum, truncated tail) keeps
+  every byte inflated so far; lopdf could return it cut short, which lost
+  embedded fonts.
+- Embedded TrueType fonts without a usable `cmap` map codes through their
+  `post` glyph names, then codes as glyph ids; symbolic fonts that declare a
+  Unicode cmap are looked up by raw code.
+- A form XObject's unbalanced `Q` no longer restores its caller's graphics
+  state.
+
 ## [1.27.0] — 2026-11-29
 
 ### Added

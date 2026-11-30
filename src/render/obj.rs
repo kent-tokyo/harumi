@@ -72,15 +72,59 @@ impl<'a> Res<'a> {
     /// Decoded data of a stream with non-image filters applied.
     pub(crate) fn stream_data(&self, stream: &Stream) -> Option<Vec<u8>> {
         match stream.filters() {
-            Ok(f) if !f.is_empty() => stream
-                .decompressed_content_with_limit(MAX_STREAM_BYTES)
-                .ok()
+            Ok(f) if !f.is_empty() => decompress(stream)
                 // lopdf may already have decoded the stream (for example
                 // while decrypting); fall back to the raw bytes.
                 .or_else(|| Some(stream.content.clone())),
             _ => Some(stream.content.clone()),
         }
     }
+}
+
+/// Decode a stream's filters. A plain FlateDecode stream is inflated here,
+/// tolerating damage the way viewers do: a bad Adler-32 checksum or a
+/// truncated tail keeps every byte inflated so far (lopdf may stop short
+/// on such streams without reporting an error).
+pub(crate) fn decompress(stream: &Stream) -> Option<Vec<u8>> {
+    lenient_flate(stream).or_else(|| {
+        stream
+            .decompressed_content_with_limit(MAX_STREAM_BYTES)
+            .ok()
+    })
+}
+
+fn lenient_flate(stream: &Stream) -> Option<Vec<u8>> {
+    let filters = stream.filters().ok()?;
+    if filters.len() != 1 || filters[0] != b"FlateDecode" {
+        return None;
+    }
+    let predictor = match stream.dict.get(b"DecodeParms") {
+        Ok(Object::Dictionary(d)) => d.get(b"Predictor").ok().and_then(|o| o.as_i64().ok()),
+        Ok(Object::Array(a)) => a
+            .first()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"Predictor").ok())
+            .and_then(|o| o.as_i64().ok()),
+        _ => None,
+    };
+    if predictor.is_some_and(|p| p > 1) {
+        return None;
+    }
+    let data: &[u8] = &stream.content;
+    // Skip the two-byte zlib header when there is one.
+    let body = match data {
+        [cmf, flg, rest @ ..]
+            if cmf & 0x0F == 8 && (u16::from(*cmf) << 8 | u16::from(*flg)) % 31 == 0 =>
+        {
+            rest
+        }
+        _ => data,
+    };
+    let out = match miniz_oxide::inflate::decompress_to_vec_with_limit(body, MAX_STREAM_BYTES) {
+        Ok(v) => v,
+        Err(e) => e.output,
+    };
+    (!out.is_empty()).then_some(out)
 }
 
 pub(crate) fn num(res: &Res, obj: &Object) -> Option<f32> {
