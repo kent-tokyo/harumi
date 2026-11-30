@@ -106,8 +106,12 @@ harumi-mcp
 - Full Unicode line breaking, RTL, vertical writing, and browser-level CSS are
   incomplete or best-effort.
 - OpenType CFF subsetting is not supported; prefer a TrueType font.
-- The optional `render` feature rasterizes pages (Pure Rust, WASM-ready) for
-  previews and readers; use Pdfium or Poppler when you need their exact output.
+- The optional `render` feature rasterizes pages (Pure Rust, WASM-ready).
+  `render-full` adds built-in JPEG 2000 / JBIG2 decoding and standard 14 font
+  substitutes (the Foxit fonts Pdfium uses, BSD-3-Clause, see
+  `fonts/standard/LICENSE`). Its agreement with Pdfium and Poppler is measured
+  on 705 real PDFs by `scripts/check-real-pdf-render-compare.sh`
+  ([report](docs/fixtures/real-pdf-render-compare.json)).
 - Always inspect complex edited output with a renderer.
 
 Current releases: **harumi v1.27.0**, **harumi-ai v0.11.0**.

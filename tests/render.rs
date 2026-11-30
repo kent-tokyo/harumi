@@ -296,14 +296,19 @@ fn non_embedded_font_uses_the_fallback() {
         Dictionary::new(),
     );
     let doc = Document::from_bytes(&bytes).unwrap();
-    // Without fallback fonts the text is skipped and reported.
     let bare = doc.render_page(1, &RenderOptions::new()).unwrap();
-    assert_eq!(dark_pixels(&bare, [0, 0, 200, 100]), 0);
-    assert!(
-        bare.warnings
-            .iter()
-            .any(|w| w.message.contains("not embedded"))
-    );
+    if cfg!(feature = "standard-fonts") {
+        // The built-in Helvetica substitute draws it.
+        assert!(dark_pixels(&bare, [10, 35, 120, 62]) > 200);
+    } else {
+        // Without fallback fonts the text is skipped and reported.
+        assert_eq!(dark_pixels(&bare, [0, 0, 200, 100]), 0);
+        assert!(
+            bare.warnings
+                .iter()
+                .any(|w| w.message.contains("not embedded"))
+        );
+    }
     let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::SansSerif, NOTO.to_vec());
     let out = doc
         .render_page(1, &RenderOptions::new().with_fallback_fonts(fonts))
@@ -606,11 +611,12 @@ fn fallback_families_match_the_render_warning() {
         vec![harumi::FallbackFamily::Monospace]
     );
     let page = doc.render_page(1, &RenderOptions::new()).unwrap();
-    assert!(
-        page.warnings
-            .iter()
-            .any(|w| w.message.contains("not embedded"))
-    );
+    let expected = if cfg!(feature = "standard-fonts") {
+        "fallback font"
+    } else {
+        "not embedded"
+    };
+    assert!(page.warnings.iter().any(|w| w.message.contains(expected)));
 }
 
 /// Page with one annotation built by `annot` (which can add indirect

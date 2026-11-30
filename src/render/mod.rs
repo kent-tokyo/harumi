@@ -8,13 +8,17 @@ mod annot;
 mod cache;
 mod cmap;
 mod color;
+mod content;
 mod fallback;
 mod font;
 mod function;
 mod image;
 mod interp;
+mod mesh;
 mod obj;
 mod shading;
+#[cfg(feature = "standard-fonts")]
+mod std_fonts;
 mod text;
 
 use tiny_skia::{Color, Pixmap, Transform};
@@ -153,7 +157,9 @@ impl RenderOptions {
     }
 
     /// Fonts used in place of fonts the PDF does not embed. Without them,
-    /// text in non-embedded fonts is skipped (with a warning).
+    /// text in non-embedded fonts is skipped (with a warning), except that
+    /// with the `standard-fonts` feature Latin fonts fall back to built-in
+    /// standard 14 substitutes.
     pub fn with_fallback_fonts(mut self, fonts: FontFallbacks) -> Self {
         self.fonts = fonts;
         self
@@ -161,8 +167,9 @@ impl RenderOptions {
 
     /// Decode JPEG, JPEG 2000 and JBIG2 images with `decoder` (for example
     /// the browser's codecs on WASM). It is asked first; when it returns
-    /// `None`, JPEG falls back to the built-in decoder and JPEG 2000 /
-    /// JBIG2 images are drawn as grey boxes.
+    /// `None`, the built-in decoders are used: JPEG always, JPEG 2000 with
+    /// the `jpx` feature and JBIG2 with the `jbig2` feature. Images no
+    /// decoder handles are drawn as grey boxes.
     pub fn with_image_decoder(mut self, decoder: std::sync::Arc<dyn ImageDecoder>) -> Self {
         self.image_decoder = Some(decoder);
         self

@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use lopdf::content::{Content, Operation};
+use lopdf::content::Operation;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, MaskType, Paint, Path,
@@ -41,6 +41,9 @@ pub(crate) struct DeviceShader {
 
 pub(crate) enum ShaderKind {
     Gradient(Shader<'static>),
+    /// A rasterised shading; its pixel space maps to pattern space through
+    /// `DeviceShader::transform`, and it is transparent outside.
+    Image(Pixmap),
     /// One tiling-pattern cell, repeated; its pixel space maps to pattern
     /// space through `DeviceShader::transform`.
     Tile(Pixmap),
@@ -124,6 +127,9 @@ pub(crate) struct Renderer<'a> {
     pub(crate) warnings: Warnings,
     pub(crate) gs: GState,
     pub(crate) stack: Vec<GState>,
+    /// `Q` never pops below this depth: the states saved by enclosing
+    /// streams (a form's stray `Q` must not undo its caller's `q`).
+    stack_floor: usize,
     pub(crate) depth: u32,
     pub(crate) active_forms: Vec<ObjectId>,
     pub(crate) ops: usize,
@@ -154,14 +160,7 @@ pub(crate) const SYNTAX_ERROR: &str = "content stream syntax error; rest of stre
 
 /// Parse a content stream; the flag is set when parsing stopped at an error.
 pub(crate) fn parse_content(data: &[u8]) -> (Vec<Operation>, bool) {
-    let mut ops = Vec::new();
-    for item in Content::decode_iter(data) {
-        match item {
-            Ok(op) => ops.push(op),
-            Err(_) => return (ops, true),
-        }
-    }
-    (ops, false)
+    super::content::parse(data)
 }
 
 pub(crate) fn matrix_of(res: &Res, dict: &Dictionary) -> Transform {
@@ -171,6 +170,31 @@ pub(crate) fn matrix_of(res: &Res, dict: &Dictionary) -> Transform {
         .filter(|v| v.len() == 6)
         .map(|v| to_ts(&v))
         .unwrap_or_default()
+}
+
+/// How many device pixels one unit of `t`'s source space spans.
+fn transform_scale(t: Transform) -> f32 {
+    let det = (t.sx * t.sy - t.kx * t.ky).abs().sqrt();
+    if det.is_finite() && det > 0.0 {
+        det
+    } else {
+        1.0
+    }
+}
+
+/// A parsed shading as a device shader mapped by `transform` (shading
+/// space → device space).
+fn shader_of(parsed: shading::ParsedShading, transform: Transform) -> DeviceShader {
+    match parsed.raster {
+        Some(r) => DeviceShader {
+            kind: ShaderKind::Image(r.pixmap),
+            transform: transform.pre_concat(r.transform),
+        },
+        None => DeviceShader {
+            kind: ShaderKind::Gradient(parsed.shader),
+            transform,
+        },
+    }
 }
 
 fn rect_path(x0: f32, y0: f32, x1: f32, y1: f32) -> Option<Path> {
@@ -230,6 +254,7 @@ impl<'a> Renderer<'a> {
             warnings: Warnings::default(),
             gs: GState::new(ctm),
             stack: Vec::new(),
+            stack_floor: 0,
             depth: 0,
             active_forms: Vec::new(),
             ops: 0,
@@ -300,6 +325,13 @@ impl<'a> Renderer<'a> {
                     ShaderKind::Tile(p) => Pattern::new(
                         p.as_ref(),
                         SpreadMode::Repeat,
+                        FilterQuality::Bilinear,
+                        1.0,
+                        Transform::identity(),
+                    ),
+                    ShaderKind::Image(p) => Pattern::new(
+                        p.as_ref(),
+                        SpreadMode::Pad,
                         FilterQuality::Bilinear,
                         1.0,
                         Transform::identity(),
@@ -424,6 +456,7 @@ impl<'a> Renderer<'a> {
 
     pub(crate) fn run_ops(&mut self, ops: &[Operation], frame: Frame<'a>) {
         let stack_base = self.stack.len();
+        let saved_floor = std::mem::replace(&mut self.stack_floor, stack_base);
         let marked_base = self.marked.len();
         for op in ops {
             self.ops += 1;
@@ -439,6 +472,7 @@ impl<'a> Renderer<'a> {
                 self.gs = gs;
             }
         }
+        self.stack_floor = saved_floor;
         while self.marked.len() > marked_base {
             if self.marked.pop() == Some(true) {
                 self.hidden -= 1;
@@ -584,7 +618,9 @@ impl<'a> Renderer<'a> {
                 }
             }
             "Q" => {
-                if let Some(gs) = self.stack.pop() {
+                if self.stack.len() > self.stack_floor
+                    && let Some(gs) = self.stack.pop()
+                {
                     self.gs = gs;
                 }
             }
@@ -965,7 +1001,13 @@ impl<'a> Renderer<'a> {
                 let Some(sh_obj) = dict.get(b"Shading").ok() else {
                     return PaintSrc::Solid(Some([0.5, 0.5, 0.5]));
                 };
-                match shading::parse(&res, &frame.resources, sh_obj, 1.0) {
+                match shading::parse(
+                    &res,
+                    &frame.resources,
+                    sh_obj,
+                    1.0,
+                    transform_scale(transform),
+                ) {
                     Some(parsed) => {
                         if parsed.approximate {
                             self.warn(
@@ -973,10 +1015,7 @@ impl<'a> Renderer<'a> {
                                 "mesh/function shading approximated by a solid colour",
                             );
                         }
-                        PaintSrc::Shader(Arc::new(DeviceShader {
-                            kind: ShaderKind::Gradient(parsed.shader),
-                            transform,
-                        }))
+                        PaintSrc::Shader(Arc::new(shader_of(parsed, transform)))
                     }
                     None => {
                         self.warn(Some("scn"), "unsupported shading pattern");
@@ -1088,7 +1127,9 @@ impl<'a> Renderer<'a> {
             return;
         }
         let res = self.res;
-        let Some(parsed) = shading::parse(&res, &frame.resources, obj, 1.0) else {
+        let ctm = self.gs.ctm;
+        let Some(parsed) = shading::parse(&res, &frame.resources, obj, 1.0, transform_scale(ctm))
+        else {
             self.warn(Some("sh"), "unsupported shading");
             return;
         };
@@ -1098,16 +1139,13 @@ impl<'a> Renderer<'a> {
                 "mesh/function shading approximated by a solid colour",
             );
         }
-        let ctm = self.gs.ctm;
-        let src = PaintSrc::Shader(Arc::new(DeviceShader {
-            kind: ShaderKind::Gradient(parsed.shader),
-            transform: ctm,
-        }));
+        let bbox = parsed.bbox;
+        let src = PaintSrc::Shader(Arc::new(shader_of(parsed, ctm)));
         let Some(paint) = self.paint_for(&src, self.gs.fill_alpha, ctm) else {
             return;
         };
         let mask = self.mask();
-        let path = match parsed.bbox {
+        let path = match bbox {
             Some(b) => rect_path(b[0], b[1], b[2], b[3]).map(|p| (p, ctm)),
             None => {
                 // Cover the whole target: map the device rectangle back into

@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "harumi-real-pdf-render-compare"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+harumi = { path = "../..", features = ["render-full"] }
+pdfium-render = { version = "=0.9.6", default-features = true }
+png = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

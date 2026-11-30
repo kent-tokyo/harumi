@@ -37,6 +37,10 @@ roxmltree = { version = "0.20", optional = true }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
 jpeg-decoder = { version = "0.3", default-features = false, optional = true }
 fax = { version = "0.3", optional = true }
+miniz_oxide = { version = "0.9", optional = true }
+# Pure-Rust JPEG 2000 / JBIG2 decoders for the renderer; they need Rust 1.92.
+hayro-jpeg2000 = { version = "0.5", default-features = false, features = ["simd"], optional = true }
+hayro-jbig2 = { version = "0.4", default-features = false, features = ["simd"], optional = true }
 
 [features]
 default = []
@@ -48,7 +52,16 @@ html = ["flow"]
 digital-signature = ["dep:sha2", "dep:rsa", "dep:pkcs1", "dep:pkcs8", "dep:x509-cert", "dep:der", "dep:cms", "dep:spki", "dep:rand"]
 json = ["dep:serde", "dep:serde_json"]
 svg = ["draw", "dep:roxmltree"]
-render = ["dep:tiny-skia", "dep:jpeg-decoder", "dep:fax"]
+render = ["dep:tiny-skia", "dep:jpeg-decoder", "dep:fax", "dep:miniz_oxide"]
+# Built-in JPEG 2000 (JPXDecode) decoding for `render` (needs Rust 1.92).
+jpx = ["render", "dep:hayro-jpeg2000"]
+# Built-in JBIG2 (JBIG2Decode) decoding for `render` (needs Rust 1.92).
+jbig2 = ["render", "dep:hayro-jbig2"]
+# Built-in substitutes for the standard 14 fonts (Pdfium's Foxit Type1 fonts,
+# about 290 KB) used for non-embedded Latin fonts without a configured fallback.
+standard-fonts = ["render"]
+# `render` with every built-in codec and the standard fonts.
+render-full = ["render", "jpx", "jbig2", "standard-fonts"]
 
 # getrandom is needed for AES-256 key generation. Backend differs per target family.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -76,4 +89,4 @@ harness = false
 required-features = ["render"]
 
 [package.metadata.docs.rs]
-features = ["draw", "image", "ocr", "flow", "html", "digital-signature", "json", "svg", "render"]
+features = ["draw", "image", "ocr", "flow", "html", "digital-signature", "json", "svg", "render", "jpx", "jbig2", "standard-fonts"]
