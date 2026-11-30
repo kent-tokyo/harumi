@@ -574,17 +574,209 @@ fn rasterise_glyph(
     let top = b.top().floor() as i32 - 1;
     let width = (b.right().ceil() as i32 + 1 - left).max(1) as u32;
     let height = (b.bottom().ceil() as i32 + 1 - top).max(1) as u32;
-    let mut mask = tiny_skia::Mask::new(width, height)?;
-    mask.fill_path(
+    let coverage = accumulate_coverage(
         &device,
-        FillRule::Winding,
-        true,
-        Transform::from_translate(-left as f32, -top as f32),
+        -left as f32,
+        -top as f32,
+        width as usize,
+        height as usize,
     );
     Some(GlyphMask {
         left,
         top,
         width: width as usize,
-        coverage: mask.data().to_vec(),
+        coverage,
     })
+}
+
+/// Anti-aliased non-zero coverage of `path` (offset by `dx`, `dy`) in a
+/// `w`×`h` grid, by exact signed-area accumulation (the font-rs method):
+/// much faster than supersampling for glyph-sized shapes.
+fn accumulate_coverage(path: &tiny_skia::Path, dx: f32, dy: f32, w: usize, h: usize) -> Vec<u8> {
+    use tiny_skia::PathSegment;
+    let stride = w + 2;
+    let mut acc = vec![0f32; stride * h + 2];
+    let mut line = |a: (f32, f32), b: (f32, f32)| {
+        accumulate_line(
+            &mut acc,
+            stride,
+            h,
+            (a.0 + dx, a.1 + dy),
+            (b.0 + dx, b.1 + dy),
+        );
+    };
+    let (mut start, mut cur) = ((0.0, 0.0), (0.0, 0.0));
+    for seg in path.segments() {
+        match seg {
+            PathSegment::MoveTo(p) => {
+                if cur != start {
+                    line(cur, start);
+                }
+                start = (p.x, p.y);
+                cur = start;
+            }
+            PathSegment::LineTo(p) => {
+                line(cur, (p.x, p.y));
+                cur = (p.x, p.y);
+            }
+            PathSegment::QuadTo(c, p) => {
+                let (p0, p1, p2) = (cur, (c.x, c.y), (p.x, p.y));
+                let n = flatten_steps(p0, p2, &[p1]);
+                let mut prev = p0;
+                for i in 1..=n {
+                    let t = i as f32 / n as f32;
+                    let u = 1.0 - t;
+                    let q = (
+                        u * u * p0.0 + 2.0 * u * t * p1.0 + t * t * p2.0,
+                        u * u * p0.1 + 2.0 * u * t * p1.1 + t * t * p2.1,
+                    );
+                    line(prev, q);
+                    prev = q;
+                }
+                cur = p2;
+            }
+            PathSegment::CubicTo(c1, c2, p) => {
+                let (p0, p1, p2, p3) = (cur, (c1.x, c1.y), (c2.x, c2.y), (p.x, p.y));
+                let n = flatten_steps(p0, p3, &[p1, p2]);
+                let mut prev = p0;
+                for i in 1..=n {
+                    let t = i as f32 / n as f32;
+                    let u = 1.0 - t;
+                    let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                    let q = (
+                        a * p0.0 + b * p1.0 + c * p2.0 + d * p3.0,
+                        a * p0.1 + b * p1.1 + c * p2.1 + d * p3.1,
+                    );
+                    line(prev, q);
+                    prev = q;
+                }
+                cur = p3;
+            }
+            PathSegment::Close => {
+                if cur != start {
+                    line(cur, start);
+                }
+                cur = start;
+            }
+        }
+    }
+    if cur != start {
+        line(cur, start);
+    }
+    let mut out = Vec::with_capacity(w * h);
+    for row in acc.chunks_exact(stride).take(h) {
+        let mut sum = 0f32;
+        for &v in &row[..w] {
+            sum += v;
+            out.push((sum.abs().min(1.0) * 255.0 + 0.5) as u8);
+        }
+    }
+    out
+}
+
+/// Line segments for a curve from `a` to `b` with control points `ctrl`,
+/// keeping the flattening error well under a tenth of a pixel.
+fn flatten_steps(a: (f32, f32), b: (f32, f32), ctrl: &[(f32, f32)]) -> usize {
+    // Distance of the control points from the chord bounds the deviation.
+    let dev = ctrl
+        .iter()
+        .map(|c| {
+            let m = ((a.0 + b.0) / 2.0 - c.0, (a.1 + b.1) / 2.0 - c.1);
+            (m.0 * m.0 + m.1 * m.1).sqrt()
+        })
+        .fold(0.0f32, f32::max);
+    ((dev * 10.0).sqrt().ceil() as usize).clamp(1, 64)
+}
+
+/// Add the signed area one line contributes to each cell of `acc`
+/// (`stride` cells per row; each row's cells sum to zero across it).
+fn accumulate_line(acc: &mut [f32], stride: usize, h: usize, p0: (f32, f32), p1: (f32, f32)) {
+    if p0.1 == p1.1
+        || !(p0.0.is_finite() && p0.1.is_finite() && p1.0.is_finite() && p1.1.is_finite())
+    {
+        return;
+    }
+    let (dir, p0, p1) = if p0.1 < p1.1 {
+        (1.0, p0, p1)
+    } else {
+        (-1.0, p1, p0)
+    };
+    let dxdy = (p1.0 - p0.0) / (p1.1 - p0.1);
+    let y0 = p0.1.max(0.0);
+    let y1 = p1.1.min(h as f32);
+    if y0 >= y1 {
+        return;
+    }
+    let max_x = (stride - 2) as f32;
+    let mut x = p0.0 + (y0 - p0.1) * dxdy;
+    for y in (y0 as usize)..(y1.ceil() as usize).min(h) {
+        let ls = y * stride;
+        let dy = ((y + 1) as f32).min(y1) - (y as f32).max(y0);
+        let xnext = x + dxdy * dy;
+        let d = dy * dir;
+        let (xa, xb) = if x < xnext { (x, xnext) } else { (xnext, x) };
+        let (xa, xb) = (xa.clamp(0.0, max_x), xb.clamp(0.0, max_x));
+        let xa_floor = xa.floor();
+        let xa_i = xa_floor as usize;
+        let xb_ceil = xb.ceil();
+        let xb_i = xb_ceil as usize;
+        if xb_i <= xa_i + 1 {
+            let xmf = 0.5 * (xa + xb) - xa_floor;
+            acc[ls + xa_i] += d - d * xmf;
+            acc[ls + xa_i + 1] += d * xmf;
+        } else {
+            let s = 1.0 / (xb - xa);
+            let xa_f = xa - xa_floor;
+            let a0 = 0.5 * s * (1.0 - xa_f) * (1.0 - xa_f);
+            let xb_f = xb - xb_ceil + 1.0;
+            let am = 0.5 * s * xb_f * xb_f;
+            acc[ls + xa_i] += d * a0;
+            if xb_i == xa_i + 2 {
+                acc[ls + xa_i + 1] += d * (1.0 - a0 - am);
+            } else {
+                let a1 = s * (1.5 - xa_f);
+                acc[ls + xa_i + 1] += d * (a1 - a0);
+                for xi in xa_i + 2..xb_i - 1 {
+                    acc[ls + xi] += d * s;
+                }
+                let a2 = a1 + (xb_i - xa_i - 3) as f32 * s;
+                acc[ls + xb_i - 1] += d * (1.0 - a2 - am);
+            }
+            acc[ls + xb_i] += d * am;
+        }
+        x = xnext;
+    }
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::accumulate_coverage;
+
+    #[test]
+    fn square_with_half_pixel_edges() {
+        // Square from (1.5, 1.5) to (4.5, 4.5) in a 6×6 grid, both windings.
+        for flip in [false, true] {
+            let mut pb = tiny_skia::PathBuilder::new();
+            let pts = [(1.5, 1.5), (4.5, 1.5), (4.5, 4.5), (1.5, 4.5)];
+            let order: Vec<_> = if flip {
+                pts.iter().rev().collect()
+            } else {
+                pts.iter().collect()
+            };
+            pb.move_to(order[0].0, order[0].1);
+            for p in &order[1..] {
+                pb.line_to(p.0, p.1);
+            }
+            pb.close();
+            let c = accumulate_coverage(&pb.finish().unwrap(), 0.0, 0.0, 6, 6);
+            let at = |x: usize, y: usize| c[y * 6 + x];
+            assert_eq!(at(2, 2), 255);
+            assert_eq!(at(3, 3), 255);
+            assert_eq!(at(1, 2), 128);
+            assert_eq!(at(2, 4), 128);
+            assert_eq!(at(1, 1), 64);
+            assert_eq!(at(0, 0), 0);
+            assert_eq!(at(5, 3), 0);
+        }
+    }
 }
