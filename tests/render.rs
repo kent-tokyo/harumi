@@ -1151,7 +1151,7 @@ fn repeated_glyphs_match_and_honour_the_clip() {
         }
     }
     assert!(dark_pixels(&out, [10, 10, 40, 40]) > 50);
-    assert!(dark_pixels(&out, [0, 60, 100, 90]) > 300);
+    assert!(dark_pixels(&out, [0, 60, 100, 90]) > 250);
     assert_eq!(dark_pixels(&out, [101, 60, 200, 100]), 0);
 }
 

@@ -129,6 +129,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   The slowest pages of the comparison corpus drop several-fold: 1.7 s to
   0.3 s, 712 ms to 114 ms and 369 ms to 36 ms.
+- Glyphs are rasterised by exact signed-area accumulation instead of
+  supersampling: faster on text-heavy pages and closer to Pdfium's
+  anti-aliasing.
 
 ## [1.27.0] — 2026-11-29
 
