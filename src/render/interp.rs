@@ -144,6 +144,8 @@ pub(crate) struct Renderer<'a> {
     pub(crate) font_dicts: Vec<&'a Dictionary>,
     pub(crate) fonts: &'a FontFallbacks,
     pub(crate) type3_depth: u32,
+    /// Inside a Type3 glyph procedure that began with `d1`.
+    pub(crate) uncoloured_glyph: bool,
     pub(crate) image_decoder: Option<&'a dyn ImageDecoder>,
     pub(crate) cache: &'a RenderCache,
     /// Reduction a built-in JPEG decode may apply to the current image.
@@ -268,6 +270,7 @@ impl<'a> Renderer<'a> {
             font_dicts: Vec::new(),
             fonts,
             type3_depth: 0,
+            uncoloured_glyph: false,
             image_decoder: None,
             cache,
             jpeg_shrink: 1,
@@ -730,6 +733,10 @@ impl<'a> Renderer<'a> {
             "W" => self.pending_clip = Some(FillRule::Winding),
             "W*" => self.pending_clip = Some(FillRule::EvenOdd),
             // --- colour ---
+            // A `d1` glyph is a shape painted in the text's colour: its own
+            // colour operators are ignored.
+            "g" | "G" | "rg" | "RG" | "k" | "K" | "cs" | "CS" | "sc" | "scn" | "SC" | "SCN"
+                if self.uncoloured_glyph => {}
             "g" => self.set_device(op, false, ColorSpace::Gray),
             "G" => self.set_device(op, true, ColorSpace::Gray),
             "rg" => self.set_device(op, false, ColorSpace::Rgb),
@@ -819,6 +826,10 @@ impl<'a> Renderer<'a> {
         if self.res.name(dict.get(b"Type").unwrap_or(&Object::Null)) != Some(b"OCMD") {
             return false;
         }
+        // A visibility expression takes precedence over /OCGs and /P.
+        if let Some(visible) = dict.get(b"VE").ok().and_then(|ve| self.ve_visible(ve, 0)) {
+            return !visible;
+        }
         let ids: Vec<ObjectId> = match dict.get(b"OCGs").ok() {
             Some(Object::Reference(id)) => vec![*id],
             Some(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
@@ -840,6 +851,30 @@ impl<'a> Renderer<'a> {
             _ => ids.iter().any(on),
         };
         !visible
+    }
+
+    /// Evaluate an optional-content visibility expression
+    /// (`[/And|/Or|/Not operand ...]`, operands being OCGs or expressions).
+    fn ve_visible(&self, obj: &Object, depth: usize) -> Option<bool> {
+        if depth > 32 {
+            return None;
+        }
+        if let Object::Reference(id) = obj
+            && !matches!(self.res.resolve(obj), Some(Object::Array(_)))
+        {
+            return Some(!self.ocg_off.contains(id));
+        }
+        let items = self.res.resolve(obj)?.as_array().ok()?;
+        let op = self.res.name(items.first()?)?;
+        let mut vals = items[1..]
+            .iter()
+            .filter_map(|o| self.ve_visible(o, depth + 1));
+        match op {
+            b"And" => Some(vals.all(|v| v)),
+            b"Or" => Some(vals.any(|v| v)),
+            b"Not" => vals.next().map(|v| !v),
+            _ => None,
+        }
     }
 
     fn ext_gstate(&mut self, obj: &'a Object, frame: Frame<'a>) {
@@ -956,11 +991,14 @@ impl<'a> Renderer<'a> {
                 .and_then(|g| g.get(b"CS").ok())
                 .and_then(|cs| ColorSpace::parse(&res, &frame.resources, cs))
                 .unwrap_or_else(|| ColorSpace::device_for(backdrop.len()));
-            let [r, g, b] = if backdrop.is_empty() {
-                [0.0, 0.0, 0.0]
+            // Without /BC every component is 0, as Pdfium and Poppler read
+            // it: black for grey and RGB groups, white for CMYK ones.
+            let backdrop = if backdrop.is_empty() {
+                vec![0.0; group_cs.n_comps().max(1)]
             } else {
-                group_cs.to_rgb(&backdrop).unwrap_or([0.0, 0.0, 0.0])
+                backdrop
             };
+            let [r, g, b] = group_cs.to_rgb(&backdrop).unwrap_or([0.0, 0.0, 0.0]);
             if let Some(c) = Color::from_rgba(r, g, b, 1.0) {
                 layer.fill(c);
             }
@@ -985,7 +1023,25 @@ impl<'a> Renderer<'a> {
         } else {
             MaskType::Alpha
         };
-        let mask = Mask::from_pixmap(layer.as_ref(), kind);
+        let mut mask = Mask::from_pixmap(layer.as_ref(), kind);
+        // Transfer function (/TR) applied to the mask values.
+        if let Some(tr) = dict
+            .get(b"TR")
+            .ok()
+            .filter(|o| res.name(o) != Some(b"Identity"))
+            .and_then(|o| super::function::Function::parse(&res, o))
+        {
+            let lut: Vec<u8> = (0..=255u8)
+                .map(|v| {
+                    let out = tr.eval(&[f32::from(v) / 255.0]);
+                    let y = out.first().copied().unwrap_or(f32::from(v) / 255.0);
+                    (y.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+                })
+                .collect();
+            for v in mask.data_mut() {
+                *v = lut[usize::from(*v)];
+            }
+        }
         self.gs.soft_mask = Some(Arc::new(mask));
     }
 

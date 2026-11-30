@@ -142,6 +142,17 @@ impl Program {
         map
     }
 
+    /// Number of glyphs (sfnt only; otherwise unbounded).
+    fn glyph_count(&self) -> u32 {
+        match self {
+            Program::Sfnt { data, index } => FontRef::from_index(data, *index)
+                .ok()
+                .and_then(|f| f.maxp().ok())
+                .map_or(u32::MAX, |m| u32::from(m.num_glyphs())),
+            _ => u32::MAX,
+        }
+    }
+
     /// The program's own code → glyph mapping (Type1 / CFF built-in
     /// encodings).
     fn builtin_code(&self, code: u8) -> Option<u32> {
@@ -361,28 +372,81 @@ fn flags_of(res: &Res, descriptor: Option<&Dictionary>) -> i64 {
 /// Embedded program from a font descriptor.
 fn embedded_program(res: &Res, descriptor: Option<&Dictionary>) -> Option<Program> {
     let d = descriptor?;
-    if let Some(s) = d.get(b"FontFile2").ok().and_then(|o| res.stream(o)) {
-        let data: Arc<[u8]> = res.stream_data(s)?.into();
-        return FontRef::from_index(&data, 0)
-            .is_ok()
-            .then_some(Program::Sfnt { data, index: 0 });
-    }
-    if let Some(s) = d.get(b"FontFile3").ok().and_then(|o| res.stream(o)) {
-        let data: Arc<[u8]> = res.stream_data(s)?.into();
+    // The key names the intended format, but producers mix them up
+    // (e.g. bare CFF under /FontFile); viewers sniff the data, so try the
+    // named format first and then the others.
+    for key in [&b"FontFile2"[..], b"FontFile3", b"FontFile"] {
+        let Some(s) = d.get(key).ok().and_then(|o| res.stream(o)) else {
+            continue;
+        };
+        let raw = res.stream_data(s)?;
+        let type1 = || {
+            Type1Font::new(&raw)
+                .ok()
+                .map(|t| Program::Type1(Box::new(t)))
+        };
+        if key == b"FontFile"
+            && let Some(p) = type1()
+        {
+            return Some(p);
+        }
+        let data: Arc<[u8]> = repair_sfnt(raw.clone()).into();
         if FontRef::from_index(&data, 0).is_ok() {
             return Some(Program::Sfnt { data, index: 0 });
         }
-        return CffFontRef::new(&data, 0, None)
-            .is_ok()
-            .then_some(Program::Cff { data });
-    }
-    if let Some(s) = d.get(b"FontFile").ok().and_then(|o| res.stream(o)) {
-        let data = res.stream_data(s)?;
-        return Type1Font::new(&data)
-            .ok()
-            .map(|t| Program::Type1(Box::new(t)));
+        let data: Arc<[u8]> = raw.as_slice().into();
+        if CffFontRef::new(&data, 0, None).is_ok() {
+            return Some(Program::Cff { data });
+        }
+        return type1();
     }
     None
+}
+
+/// A stand-in character for one a substitute font may lack (no-break
+/// space and soft hyphen draw as their plain forms).
+fn alias(c: char) -> Option<char> {
+    match c {
+        '\u{a0}' => Some(' '),
+        '\u{ad}' => Some('-'),
+        _ => None,
+    }
+}
+
+/// Fix header fields that FreeType (and so Pdfium) tolerates but that
+/// would make every glyph lookup wrong: an `indexToLocFormat` other than
+/// 0 or 1 is set from the actual `loca` length.
+fn repair_sfnt(mut data: Vec<u8>) -> Vec<u8> {
+    let table = |data: &[u8], tag: &[u8; 4]| -> Option<(usize, usize)> {
+        let n = u16::from_be_bytes([*data.get(4)?, *data.get(5)?]) as usize;
+        (0..n).find_map(|i| {
+            let rec = data.get(12 + 16 * i..28 + 16 * i)?;
+            (&rec[..4] == tag).then(|| {
+                let off = u32::from_be_bytes([rec[8], rec[9], rec[10], rec[11]]) as usize;
+                let len = u32::from_be_bytes([rec[12], rec[13], rec[14], rec[15]]) as usize;
+                (off, len)
+            })
+        })
+    };
+    let (Some((head, head_len)), Some((_, loca_len)), Some((maxp, _))) = (
+        table(&data, b"head"),
+        table(&data, b"loca"),
+        table(&data, b"maxp"),
+    ) else {
+        return data;
+    };
+    if head_len < 54 || head + 52 > data.len() || maxp + 6 > data.len() {
+        return data;
+    }
+    let format = i16::from_be_bytes([data[head + 50], data[head + 51]]);
+    if format == 0 || format == 1 {
+        return data;
+    }
+    let glyphs = u16::from_be_bytes([data[maxp + 4], data[maxp + 5]]) as usize;
+    let long = loca_len >= (glyphs + 1) * 4;
+    data[head + 50] = 0;
+    data[head + 51] = u8::from(long);
+    data
 }
 
 fn is_cjk_name(name: &str) -> bool {
@@ -805,7 +869,7 @@ impl LoadedFont {
         let descriptor = dict.get(b"FontDescriptor").ok().and_then(|o| res.dict(o));
         let flags = flags_of(res, descriptor);
         let symbolic = flags & 4 != 0;
-        let (base, names) = simple_encoding(res, dict);
+        let (base, mut names) = simple_encoding(res, dict);
         let (pdf_widths, missing_width) = simple_widths(res, dict, descriptor);
         let mut program = embedded_program(res, descriptor);
         let substituted = program.is_none();
@@ -815,6 +879,29 @@ impl LoadedFont {
             if let Some((p, styled)) = substitute_program(fallbacks, &name, flags, false) {
                 program = Some(p);
                 styled_face = styled;
+            }
+        }
+        // A non-embedded Symbol or ZapfDingbats without a base encoding
+        // uses that font's built-in encoding; the substitute's own CFF
+        // encoding is StandardEncoding, so name the glyphs explicitly.
+        if substituted && base.is_none() {
+            let lower = base_font_name(res, dict).to_ascii_lowercase();
+            let table = if lower.contains("dingbat") {
+                Some(&super::builtin_enc::ZAPF_DINGBATS)
+            } else if lower == "symbol"
+                || lower.starts_with("symbol,")
+                || lower.starts_with("symbolmt")
+            {
+                Some(&super::builtin_enc::SYMBOL)
+            } else {
+                None
+            };
+            if let Some(table) = table {
+                for (slot, name) in names.iter_mut().zip(table.iter()) {
+                    if slot.is_none() && !name.is_empty() {
+                        *slot = Some(name.as_bytes().to_vec());
+                    }
+                }
             }
         }
         let Some(prog) = program else {
@@ -879,10 +966,41 @@ impl LoadedFont {
                     name.and_then(|n| std::str::from_utf8(n).ok())
                         .and_then(|n| name_map.get(n).copied())
                 };
-                let by_unicode = || ch.and_then(|c| prog.unicode_gid(c));
+                let by_unicode = || {
+                    ch.and_then(|c| {
+                        prog.unicode_gid(c)
+                            .or_else(|| substituted.then(|| prog.unicode_gid(alias(c)?)).flatten())
+                    })
+                };
                 let by_mac = || prog.raw_cmap(1, 0, code as u32);
                 let by_raw = || prog.any_cmap(code as u32);
                 let by_post = || ch.and_then(|c| uni_map.get(&c).copied());
+                // Names like `g123`, `gid123` or `glyph123` that the font
+                // does not define name glyph ids (as Pdfium reads them).
+                let by_gid_name = || {
+                    let n = std::str::from_utf8(name?).ok()?;
+                    let digits = n
+                        .strip_prefix("glyph")
+                        .or_else(|| n.strip_prefix("gid"))
+                        .or_else(|| n.strip_prefix('g'))?;
+                    // `g` + four zero-padded or lettered hex digits
+                    // (`g0024`, `g003a`) is hexadecimal; other all-digit
+                    // forms (`g5167`, `g20383`) are decimal.
+                    let hex4 = n.starts_with('g')
+                        && !n.starts_with("gid")
+                        && digits.len() == 4
+                        && digits.bytes().all(|b| b.is_ascii_hexdigit())
+                        && (digits.starts_with('0')
+                            || digits.bytes().any(|b| b.is_ascii_alphabetic()));
+                    let gid = if hex4 {
+                        u32::from_str_radix(digits, 16).ok()
+                    } else if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                        digits.parse::<u32>().ok()
+                    } else {
+                        None
+                    };
+                    gid.filter(|&g| g < prog.glyph_count())
+                };
                 let found = if substituted {
                     by_unicode()
                 } else if symbolic && names.iter().all(Option::is_none) {
@@ -892,6 +1010,7 @@ impl LoadedFont {
                         .or_else(by_raw)
                 } else {
                     by_name()
+                        .or_else(by_gid_name)
                         .or_else(by_unicode)
                         .or_else(by_symbol)
                         .or_else(by_mac)
@@ -915,6 +1034,11 @@ impl LoadedFont {
                         }
                     })
                     .or_else(|| ch.and_then(|c| uni_map.get(&c).copied()))
+                    .or_else(|| {
+                        substituted
+                            .then(|| uni_map.get(&alias(ch?)?).copied())
+                            .flatten()
+                    })
             };
             gids[code] = gid;
         }
@@ -925,9 +1049,16 @@ impl LoadedFont {
                 *gid = Some(code as u32);
             }
         }
+        // Codes outside /FirstChar../LastChar of a /Widths array take
+        // /MissingWidth (0 by default), as in Pdfium; without /Widths the
+        // program's own advances apply.
+        let has_widths = dict.has(b"Widths");
         let widths = (0..256)
             .map(|c| {
                 pdf_widths[c].map(|w| w / 1000.0).unwrap_or_else(|| {
+                    if has_widths && !substituted {
+                        return missing_width / 1000.0;
+                    }
                     gids[c]
                         .and_then(|g| prog.advance(g))
                         .unwrap_or(missing_width / 1000.0)

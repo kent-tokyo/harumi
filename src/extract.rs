@@ -2013,9 +2013,34 @@ pub(crate) fn page_geometry(doc: &lopdf::Document, page_id: ObjectId) -> PageGeo
         current_id = *parent_id;
     }
 
-    let media = media_box.unwrap_or([0.0, 0.0, 595.0, 842.0]);
+    let normalize = |b: [f32; 4]| {
+        [
+            b[0].min(b[2]),
+            b[1].min(b[3]),
+            b[0].max(b[2]),
+            b[1].max(b[3]),
+        ]
+    };
+    let is_empty = |b: [f32; 4]| b[2] - b[0] <= 0.0 || b[3] - b[1] <= 0.0;
+    // An empty MediaBox falls back to US Letter, as Pdfium and pdf.js do.
+    let media = match media_box.map(normalize) {
+        Some(m) if is_empty(m) => [0.0, 0.0, 612.0, 792.0],
+        Some(m) => m,
+        None => [0.0, 0.0, 595.0, 842.0],
+    };
+    // The CropBox is clipped to the MediaBox; when they do not overlap,
+    // the MediaBox is used.
+    let crop = crop_box.map(normalize).map(|c| {
+        let clipped = [
+            c[0].max(media[0]),
+            c[1].max(media[1]),
+            c[2].min(media[2]),
+            c[3].min(media[3]),
+        ];
+        if is_empty(clipped) { media } else { clipped }
+    });
     PageGeometry {
-        crop_box: crop_box.unwrap_or(media),
+        crop_box: crop.unwrap_or(media),
         user_unit: user_unit
             .filter(|value| value.is_finite() && *value > 0.0)
             .unwrap_or(1.0),
@@ -2312,6 +2337,15 @@ fn xobject_matrix(doc: &lopdf::Document, xobj_id: ObjectId) -> [f32; 6] {
 // Step 1: raw content stream bytes for a page
 // ---------------------------------------------------------------------------
 
+/// `/Contents` given as a reference: a stream, or an indirect array of
+/// stream references.
+fn content_stream_ids(doc: &lopdf::Document, id: ObjectId) -> Vec<ObjectId> {
+    match doc.get_object(id) {
+        Ok(Object::Array(arr)) => arr.iter().filter_map(|o| o.as_reference().ok()).collect(),
+        _ => vec![id],
+    }
+}
+
 pub(crate) fn page_content_streams(doc: &lopdf::Document, page_id: ObjectId) -> Vec<Vec<u8>> {
     let Ok(page_obj) = doc.get_object(page_id) else {
         return vec![];
@@ -2324,7 +2358,7 @@ pub(crate) fn page_content_streams(doc: &lopdf::Document, page_id: ObjectId) -> 
     };
 
     let ids: Vec<ObjectId> = match contents_obj {
-        Object::Reference(id) => vec![*id],
+        Object::Reference(id) => content_stream_ids(doc, *id),
         Object::Array(arr) => arr
             .iter()
             .filter_map(|o| {
@@ -2408,7 +2442,7 @@ pub(crate) fn page_content_streams_verbose(
     };
 
     let ids: Vec<ObjectId> = match contents_obj {
-        Object::Reference(id) => vec![*id],
+        Object::Reference(id) => content_stream_ids(doc, *id),
         Object::Array(arr) => arr
             .iter()
             .filter_map(|o| {

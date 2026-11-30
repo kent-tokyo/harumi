@@ -5,6 +5,8 @@
 //! pure Rust and without C dependencies, so it also works on WASM.
 
 mod annot;
+mod annot_ap;
+mod builtin_enc;
 mod cache;
 mod cmap;
 mod color;

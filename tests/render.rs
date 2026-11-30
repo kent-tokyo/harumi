@@ -749,3 +749,166 @@ fn annotation_is_drawn_over_page_content_after_unbalanced_state() {
     let page = doc.render_page(1, &RenderOptions::new()).unwrap();
     assert_eq!(px(&page, 30, 70), [255, 0, 0, 255]);
 }
+
+#[test]
+fn annotations_without_appearance_streams_are_drawn() {
+    let bytes = pdf_with(
+        "",
+        |_| Dictionary::new(),
+        dictionary! {
+            "Annots" => vec![
+                Object::Dictionary(dictionary! {
+                    "Type" => "Annot", "Subtype" => "Square",
+                    "Rect" => vec![10.into(), 10.into(), 90.into(), 90.into()],
+                    "C" => vec![0.into(), 0.into(), 1.into()],
+                    "IC" => vec![1.into(), 0.into(), 0.into()],
+                    "BS" => dictionary! { "W" => 4 },
+                }),
+                Object::Dictionary(dictionary! {
+                    "Type" => "Annot", "Subtype" => "Ink",
+                    "Rect" => vec![100.into(), 0.into(), 200.into(), 100.into()],
+                    "C" => vec![0.into(), 0.5.into(), 0.into()],
+                    "BS" => dictionary! { "W" => 6 },
+                    "InkList" => vec![Object::Array(vec![
+                        110.into(), 50.into(), 190.into(), 50.into(),
+                    ])],
+                }),
+            ],
+        },
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // Fill (/IC) inside, border (/C) on the edge, ink stroke on the right.
+    assert_eq!(px(&out, 50, 50), [255, 0, 0, 255]);
+    assert_eq!(px(&out, 12, 50), [0, 0, 255, 255]);
+    let ink = px(&out, 150, 50);
+    assert!(ink[0] < 20 && ink[1] > 100 && ink[2] < 20, "{ink:?}");
+    let off = RenderOptions::new().with_annotations(harumi::AnnotationMode::None);
+    let plain = doc.render_page(1, &off).unwrap();
+    assert_eq!(px(&plain, 50, 50), [255, 255, 255, 255]);
+}
+
+#[test]
+fn indirect_contents_array_is_followed() {
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let a = doc.add_object(Stream::new(Dictionary::new(), b"1 0 0 rg".to_vec()));
+    let b = doc.add_object(Stream::new(Dictionary::new(), b"0 0 200 100 re f".to_vec()));
+    let array = doc.add_object(Object::Array(vec![a.into(), b.into()]));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+        "Contents" => array, "Resources" => Dictionary::new(),
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1,
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 100, 50), [255, 0, 0, 255]);
+}
+
+#[test]
+fn filtered_inline_images_are_drawn() {
+    // A 2×1 grey inline image, ASCIIHex-encoded: black then white.
+    let bytes = pdf(
+        "q 200 0 0 100 0 0 cm BI /W 2 /H 1 /CS /G /BPC 8 /F /AHx ID 00FF> EI Q",
+        Dictionary::new(),
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 20, 50), [0, 0, 0, 255]);
+    assert_eq!(px(&out, 180, 50), [255, 255, 255, 255]);
+}
+
+#[test]
+fn visibility_expressions_decide_optional_content() {
+    let bytes = pdf_with(
+        "/OC /ve BDC 1 0 0 rg 0 0 100 100 re f EMC /OC /not BDC 0 0 1 rg 100 0 100 100 re f EMC",
+        |doc| {
+            let on = doc.add_object(
+                dictionary! { "Type" => "OCG", "Name" => Object::string_literal("on") },
+            );
+            let off = doc.add_object(
+                dictionary! { "Type" => "OCG", "Name" => Object::string_literal("off") },
+            );
+            let props = doc.add_object(dictionary! {
+                "Type" => "OCProperties",
+                "OCGs" => vec![on.into(), off.into()],
+                "D" => dictionary! { "OFF" => vec![off.into()] },
+            });
+            let ve = dictionary! {
+                "Type" => "OCMD",
+                "VE" => vec!["Or".into(), on.into(), off.into()],
+            };
+            let not = dictionary! {
+                "Type" => "OCMD",
+                "VE" => vec!["Not".into(), on.into()],
+            };
+            // Stashed in the trailer until the catalog exists.
+            doc.trailer.set("OCHint", props);
+            dictionary! { "Properties" => dictionary! { "ve" => ve, "not" => not } }
+        },
+        Dictionary::new(),
+    );
+    // The catalog needs /OCProperties: patch it in.
+    let mut doc = lopdf::Document::load_mem(&bytes).unwrap();
+    let props = doc.trailer.get(b"OCHint").unwrap().clone();
+    doc.trailer.remove(b"OCHint");
+    doc.catalog_mut().unwrap().set("OCProperties", props);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 50, 50), [255, 0, 0, 255]);
+    assert_eq!(px(&out, 150, 50), [255, 255, 255, 255]);
+}
+
+#[test]
+fn uncoloured_type3_glyphs_take_the_text_colour() {
+    let bytes = pdf_with(
+        "BT 0 0 1 rg /T3 100 Tf 0 0 Td (a) Tj ET",
+        |doc| {
+            let glyph = doc.add_object(Stream::new(
+                Dictionary::new(),
+                b"1000 0 0 0 1000 1000 d1 1 1 1 rg 0 0 1000 1000 re f".to_vec(),
+            ));
+            let font = dictionary! {
+                "Type" => "Font", "Subtype" => "Type3",
+                "FontBBox" => vec![0.into(), 0.into(), 1000.into(), 1000.into()],
+                "FontMatrix" => vec![0.001.into(), 0.into(), 0.into(), 0.001.into(), 0.into(), 0.into()],
+                "CharProcs" => dictionary! { "a" => glyph },
+                "Encoding" => dictionary! { "Differences" => vec![97.into(), "a".into()] },
+                "FirstChar" => 97, "LastChar" => 97, "Widths" => vec![1000.into()],
+            };
+            dictionary! { "Font" => dictionary! { "T3" => font } }
+        },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    // The glyph's own `1 1 1 rg` is ignored: it is painted blue.
+    assert_eq!(px(&out, 50, 50), [0, 0, 255, 255]);
+}
+
+#[test]
+fn empty_media_box_falls_back_to_letter() {
+    let bytes = pdf(
+        "0 g 0 0 10 10 re f",
+        Dictionary::new(),
+        dictionary! { "MediaBox" => vec![0.into(), 0.into(), 0.into(), 0.into()] },
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    assert_eq!(
+        doc.render_size(1, &RenderOptions::new()).unwrap(),
+        (612, 792)
+    );
+}

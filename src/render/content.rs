@@ -3,10 +3,10 @@
 //! Viewers draw what they can of a damaged content stream: a stray `-`
 //! read as a number, an unknown token skipped, an unbalanced `]` ignored.
 //! lopdf's parser stops at the first such error, dropping the rest of the
-//! page, so the renderer parses operations here and only hands inline
-//! images (`BI … ID … EI`) to lopdf.
+//! page (and rejects filtered inline images), so the renderer parses
+//! operations, including inline images, here.
 
-use lopdf::content::{Content, Operation};
+use lopdf::content::Operation;
 use lopdf::{Dictionary, Object, StringFormat};
 
 /// Deepest array / dictionary nesting accepted in an operand.
@@ -407,51 +407,139 @@ impl<'d> Parser<'d> {
         dict
     }
 
-    /// `BI` was read: hand `BI … EI` to lopdf, which knows the inline image
-    /// abbreviations and data length rules.
+    /// `BI` was read: parse the image dictionary up to `ID`, then the data
+    /// up to `EI` (its exact length when unfiltered, otherwise the first
+    /// `EI` that is followed by plausible content).
     fn inline_image(&mut self) -> Option<Operation> {
-        let start = self.pos;
-        let data = self.data;
-        // Find `ID` (as a keyword) after the image dictionary.
-        let mut i = start;
-        let id = loop {
-            if i + 2 > data.len() {
-                self.pos = data.len();
-                self.repaired = true;
-                return None;
-            }
-            if &data[i..i + 2] == b"ID"
-                && data.get(i.wrapping_sub(1)).is_none_or(|&b| !is_regular(b))
-                && data.get(i + 2).is_none_or(|&b| is_whitespace(b))
-            {
-                break i;
-            }
-            i += 1;
-        };
-        // Candidate `EI` ends: after white space, followed by white space or
-        // the end. Try each until lopdf accepts the slice.
-        let mut j = id + 3;
-        while j + 2 <= data.len() {
-            if &data[j..j + 2] == b"EI"
-                && is_whitespace(data[j - 1])
-                && data.get(j + 2).is_none_or(|&b| is_whitespace(b))
-            {
-                let mut slice = b"BI ".to_vec();
-                slice.extend_from_slice(&data[start..j + 2]);
-                slice.push(b'\n');
-                if let Ok(content) = Content::decode(&slice)
-                    && let Some(op) = content.operations.into_iter().next()
-                    && op.operator == "BI"
-                {
-                    self.pos = j + 2;
-                    return Some(op);
+        let mut dict = Dictionary::new();
+        loop {
+            self.skip_space();
+            match self.data.get(self.pos) {
+                None => {
+                    self.repaired = true;
+                    return None;
+                }
+                Some(b'/') => {
+                    self.pos += 1;
+                    let key = self.name();
+                    self.skip_space();
+                    let value = match self.data.get(self.pos) {
+                        Some(&c) if is_regular(c) && !is_number_start(c) => match self.word() {
+                            b"true" => Object::Boolean(true),
+                            b"false" => Object::Boolean(false),
+                            b"ID" => {
+                                // A key without a value right before ID.
+                                self.repaired = true;
+                                break;
+                            }
+                            _ => Object::Null,
+                        },
+                        _ => self.object(0).unwrap_or(Object::Null),
+                    };
+                    dict.set(key, value);
+                }
+                Some(&c) if is_regular(c) && !is_number_start(c) => {
+                    if self.word() == b"ID" {
+                        break;
+                    }
+                    self.repaired = true;
+                }
+                Some(_) => {
+                    self.repaired = true;
+                    if self.object(0).is_none() {
+                        self.pos += 1;
+                    }
                 }
             }
-            j += 1;
         }
-        self.pos = data.len();
-        self.repaired = true;
-        None
+        // One white-space byte separates ID from the data (CR LF as one).
+        let data = self.data;
+        if data.get(self.pos) == Some(&b'\r') && data.get(self.pos + 1) == Some(&b'\n') {
+            self.pos += 2;
+        } else if data.get(self.pos).is_some_and(|&b| is_whitespace(b)) {
+            self.pos += 1;
+        }
+        let start = self.pos;
+        let get = |short: &[u8], long: &[u8]| dict.get(short).or_else(|_| dict.get(long)).ok();
+        let filtered = get(b"F", b"Filter").is_some_and(|f| match f {
+            Object::Array(a) => !a.is_empty(),
+            Object::Null => false,
+            _ => true,
+        });
+        let int = |o: Option<&Object>| o.and_then(|o| o.as_i64().ok()).filter(|v| *v > 0);
+        let length = (!filtered)
+            .then(|| {
+                let w = int(get(b"W", b"Width"))? as usize;
+                let h = int(get(b"H", b"Height"))? as usize;
+                let mask = matches!(get(b"IM", b"ImageMask"), Some(Object::Boolean(true)));
+                let bpc = if mask {
+                    1
+                } else {
+                    int(get(b"BPC", b"BitsPerComponent"))? as usize
+                };
+                let ncomp = if mask {
+                    1
+                } else {
+                    match get(b"CS", b"ColorSpace")? {
+                        Object::Name(n) => match n.as_slice() {
+                            b"G" | b"DeviceGray" | b"CalGray" | b"I" | b"Indexed" => 1,
+                            b"RGB" | b"DeviceRGB" | b"CalRGB" => 3,
+                            b"CMYK" | b"DeviceCMYK" => 4,
+                            _ => return None,
+                        },
+                        Object::Array(a) => match a.first()?.as_name().ok()? {
+                            b"I" | b"Indexed" => 1,
+                            _ => return None,
+                        },
+                        _ => return None,
+                    }
+                };
+                w.checked_mul(ncomp)?
+                    .checked_mul(bpc)?
+                    .div_ceil(8)
+                    .checked_mul(h)
+            })
+            .flatten();
+        let ends_at = |j: usize| -> bool {
+            // `EI` followed by white space (or the end) and then content
+            // that looks like operators, not binary image data.
+            if data.get(j..j + 2) != Some(b"EI")
+                || !data.get(j + 2).is_none_or(|&b| is_whitespace(b))
+            {
+                return false;
+            }
+            data[j + 2..]
+                .iter()
+                .take(32)
+                .all(|&b| b.is_ascii_graphic() || is_whitespace(b))
+        };
+        let end = match length {
+            Some(len) if start + len <= data.len() => {
+                let mut k = start + len;
+                while data.get(k).is_some_and(|&b| is_whitespace(b)) {
+                    k += 1;
+                }
+                if ends_at(k) {
+                    Some((start + len, k))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        let end = end.or_else(|| {
+            (start..data.len().saturating_sub(1))
+                .find(|&j| j > start && is_whitespace(data[j - 1]) && ends_at(j))
+                .map(|j| (j - 1, j))
+        });
+        let Some((data_end, ei)) = end else {
+            self.pos = data.len();
+            self.repaired = true;
+            return None;
+        };
+        self.pos = ei + 2;
+        let stream = lopdf::Stream::new(dict, data[start..data_end.max(start)].to_vec());
+        Some(Operation::new("BI", vec![Object::Stream(stream)]))
     }
 }
 
@@ -504,7 +592,18 @@ mod tests {
     }
 
     #[test]
-    fn inline_image_goes_through_lopdf() {
+    fn filtered_inline_image_keeps_its_data() {
+        let o = ops("q BI /W 2 /H 1 /CS /G /BPC 8 /F /AHx ID 00FF> EI Q");
+        let names: Vec<_> = o.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["q", "BI", "Q"]);
+        let Object::Stream(s) = &o[1].1[0] else {
+            panic!("no stream")
+        };
+        assert_eq!(s.content, b"00FF>");
+    }
+
+    #[test]
+    fn inline_images_are_parsed() {
         let o = ops("q BI /W 1 /H 1 /BPC 8 /CS /G ID A EI Q");
         let names: Vec<&str> = o.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["q", "BI", "Q"]);
