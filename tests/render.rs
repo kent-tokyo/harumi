@@ -1074,3 +1074,83 @@ fn shading_with_a_wrong_input_count_paints_nothing() {
     let out = doc.render_page(1, &RenderOptions::new()).unwrap();
     assert_eq!(px(&out, 100, 50), [255, 255, 255, 255]);
 }
+
+#[test]
+fn non_embedded_chinese_gbk_text_is_drawn() {
+    // GBK "你好" under the predefined GBK-EUC-H CMap, no ToUnicode.
+    let bytes = pdf(
+        "BT /F1 30 Tf 10 40 Td <C4E3BAC3> Tj ET",
+        dictionary! { "Font" => dictionary! {
+            "F1" => cid_font("SimHei", "CIDFontType2", "GBK-EUC-H", "GB1"),
+        } },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::Gothic, NOTO.to_vec());
+    let out = doc
+        .render_page(1, &RenderOptions::new().with_fallback_fonts(fonts))
+        .unwrap();
+    assert!(dark_pixels(&out, [10, 35, 70, 64]) > 100);
+}
+
+#[test]
+fn page_resources_fall_back_to_the_parent_pages_node() {
+    // The page's own /Resources lacks the font its /Pages parent defines.
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let content = doc.add_object(Stream::new(
+        Dictionary::new(),
+        b"BT /F1 30 Tf 10 40 Td (Hello) Tj ET".to_vec(),
+    ));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages_id, "Contents" => content,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+        "Resources" => dictionary! { "XObject" => Dictionary::new() },
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1,
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => dictionary! {
+                "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+            } } },
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::SansSerif, NOTO.to_vec());
+    let out = doc
+        .render_page(1, &RenderOptions::new().with_fallback_fonts(fonts))
+        .unwrap();
+    assert!(dark_pixels(&out, [10, 35, 120, 62]) > 200);
+}
+
+#[test]
+fn repeated_glyphs_match_and_honour_the_clip() {
+    let font = dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+    };
+    // Two copies of "H" 50 units apart, then a row clipped at x = 100.
+    let bytes = pdf(
+        "BT /F1 30 Tf 10 60 Td (H) Tj 50 0 Td (H) Tj ET \
+         q 0 0 100 100 re W n BT /F1 30 Tf 10 10 Td (HHHHHHHHHH) Tj ET Q",
+        dictionary! { "Font" => dictionary! { "F1" => font } },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::SansSerif, NOTO.to_vec());
+    let out = doc
+        .render_page(1, &RenderOptions::new().with_fallback_fonts(fonts))
+        .unwrap();
+    for y in 10..42 {
+        for x in 5..35 {
+            assert_eq!(px(&out, x, y), px(&out, x + 50, y), "at {x},{y}");
+        }
+    }
+    assert!(dark_pixels(&out, [10, 10, 40, 40]) > 50);
+    assert!(dark_pixels(&out, [0, 60, 100, 90]) > 300);
+    assert_eq!(dark_pixels(&out, [101, 60, 200, 100]), 0);
+}

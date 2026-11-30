@@ -673,7 +673,10 @@ impl Document {
         r.run_ops(
             &ops,
             Frame {
-                resources: Resources { dict: resources },
+                resources: Resources {
+                    dict: resources,
+                    parent: inherited_resources(&res, page_id),
+                },
                 base,
             },
         );
@@ -721,6 +724,27 @@ pub(crate) fn page_resources<'a>(
         let dict = res.doc.get_object(id).ok()?.as_dict().ok()?;
         if let Ok(r) = dict.get(b"Resources") {
             return res.dict(r);
+        }
+        id = dict.get(b"Parent").ok()?.as_reference().ok()?;
+    }
+    None
+}
+
+/// Resources of the nearest ancestor above the node `page_resources`
+/// takes them from.
+pub(crate) fn inherited_resources<'a>(
+    res: &Res<'a>,
+    page_id: lopdf::ObjectId,
+) -> Option<&'a lopdf::Dictionary> {
+    let mut id = page_id;
+    let mut found_own = false;
+    for _ in 0..32 {
+        let dict = res.doc.get_object(id).ok()?.as_dict().ok()?;
+        if let Ok(r) = dict.get(b"Resources") {
+            if found_own {
+                return res.dict(r);
+            }
+            found_own = true;
         }
         id = dict.get(b"Parent").ok()?.as_reference().ok()?;
     }

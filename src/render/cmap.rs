@@ -160,6 +160,18 @@ fn offset_text(base: &[u8], offset: u32) -> String {
 /// Cap on codes expanded from one range, against hostile CMaps.
 const MAX_RANGE: u32 = 0x1_0000;
 
+/// Lowest two-byte code of a predefined CMap whose lead bytes start at 0x81.
+fn wide_lead_cmap(name: &[u8]) -> Option<u32> {
+    let has = |p: &[u8]| name.windows(p.len()).any(|w| w == p);
+    if has(b"GBK") || has(b"B5") {
+        Some(0x8140)
+    } else if has(b"UHC") {
+        Some(0x8141)
+    } else {
+        None
+    }
+}
+
 impl CMap {
     /// The predefined CMaps harumi can use without data files.
     pub(crate) fn predefined(name: &[u8]) -> CMap {
@@ -200,6 +212,21 @@ impl CMap {
                     hi: 0xFCFC,
                 },
             ];
+        } else if let Some(lo) = wide_lead_cmap(name) {
+            // GBK, Big Five and Unified Hangul: single bytes below 0x80,
+            // two-byte codes from `lo`.
+            cmap.codespace = vec![
+                CodespaceRange {
+                    len: 1,
+                    lo: 0x00,
+                    hi: 0x80,
+                },
+                CodespaceRange {
+                    len: 2,
+                    lo,
+                    hi: 0xFEFE,
+                },
+            ];
         } else if name.windows(3).any(|w| w == b"EUC") {
             cmap.codespace = vec![
                 CodespaceRange {
@@ -222,6 +249,21 @@ impl CMap {
             cmap.codespace = vec![two];
         }
         cmap
+    }
+
+    /// The legacy encoding a predefined Chinese or Korean CMap's codes
+    /// are in, for reading text of a non-embedded font.
+    pub(crate) fn legacy_encoding(name: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+        let has = |p: &[u8]| name.windows(p.len()).any(|w| w == p);
+        if has(b"GB") {
+            Some(encoding_rs::GBK)
+        } else if has(b"B5") || has(b"Big5") {
+            Some(encoding_rs::BIG5)
+        } else if has(b"KSC") || has(b"UHC") {
+            Some(encoding_rs::EUC_KR)
+        } else {
+            None
+        }
     }
 
     /// Whether codes map to CIDs one-to-one (no cid tables).

@@ -155,11 +155,25 @@ pub(crate) struct Renderer<'a> {
     pub(crate) jpeg_shrink: u32,
     /// Set by image decoding when a grey placeholder should be drawn.
     pub(crate) placeholder: bool,
+    /// Rasterised glyph coverage, keyed by font, glyph, device matrix and
+    /// quarter-pixel offset (see `text.rs`).
+    /// Soft masks already rendered, keyed by mask dictionary, CTM and
+    /// target size: documents often set the same `/SMask` many times.
+    soft_masks: HashMap<(usize, [u32; 6], u32, u32), Arc<Mask>>,
+    /// The last clip × soft mask product, with the masks it came from.
+    combined_mask: std::cell::RefCell<Option<CombinedMask>>,
+    pub(crate) glyph_masks: HashMap<super::text::GlyphKey, Option<Arc<super::text::GlyphMask>>>,
 }
 
 fn to_ts(m: &[f32]) -> Transform {
     Transform::from_row(m[0], m[1], m[2], m[3], m[4], m[5])
 }
+
+/// A clip mask, a soft mask and their product.
+type CombinedMask = (Arc<Mask>, Arc<Mask>, Arc<Mask>);
+
+/// Rendered soft masks kept per page (each is one byte per page pixel).
+const MAX_CACHED_SOFT_MASKS: usize = 8;
 
 pub(crate) const SYNTAX_ERROR: &str = "content stream syntax error; rest of stream skipped";
 
@@ -224,10 +238,17 @@ fn intersect_mask(mask: &mut Mask, path: &Path, rule: FillRule, aa: bool, ctm: T
         mask.clear();
         return;
     }
-    let Some(mut sub) = Mask::new(w as u32, h as u32) else {
+    // Rasterise the path into a mask of just its bounds.
+    let sw = x1 - x0;
+    let Some(mut sub) = Mask::new(sw as u32, (y1 - y0) as u32) else {
         return;
     };
-    sub.fill_path(path, rule, aa, ctm);
+    sub.fill_path(
+        path,
+        rule,
+        aa,
+        ctm.post_translate(-(x0 as f32), -(y0 as f32)),
+    );
     let data = mask.data_mut();
     data[..y0 * w].fill(0);
     data[y1 * w..].fill(0);
@@ -236,7 +257,8 @@ fn intersect_mask(mask: &mut Mask, path: &Path, rule: FillRule, aa: bool, ctm: T
         let row = &mut data[y * w..(y + 1) * w];
         row[..x0].fill(0);
         row[x1..].fill(0);
-        for (a, &m) in row[x0..x1].iter_mut().zip(&sub[y * w + x0..y * w + x1]) {
+        let sub_row = &sub[(y - y0) * sw..(y - y0 + 1) * sw];
+        for (a, &m) in row[x0..x1].iter_mut().zip(sub_row) {
             let p = u16::from(*a) * u16::from(m) + 128;
             *a = ((p + (p >> 8)) >> 8) as u8;
         }
@@ -319,6 +341,9 @@ impl<'a> Renderer<'a> {
             cache,
             jpeg_shrink: 1,
             placeholder: false,
+            soft_masks: HashMap::new(),
+            combined_mask: Default::default(),
+            glyph_masks: HashMap::new(),
         }
     }
 
@@ -332,7 +357,18 @@ impl<'a> Renderer<'a> {
             (None, None) => None,
             (Some(c), None) => Some(c.clone()),
             (None, Some(s)) => Some(s.clone()),
-            (Some(c), Some(s)) => Some(Arc::new(combine_masks(c, s))),
+            (Some(c), Some(s)) => {
+                let mut cached = self.combined_mask.borrow_mut();
+                if let Some((cc, cs, m)) = cached.as_ref()
+                    && Arc::ptr_eq(cc, c)
+                    && Arc::ptr_eq(cs, s)
+                {
+                    return Some(m.clone());
+                }
+                let m = Arc::new(combine_masks(c, s));
+                *cached = Some((c.clone(), s.clone(), m.clone()));
+                Some(m)
+            }
         }
     }
 
@@ -1039,6 +1075,17 @@ impl<'a> Renderer<'a> {
             self.warn(Some("gs"), "soft mask nesting too deep");
             return;
         }
+        let ctm = self.gs.ctm;
+        let key = (
+            dict as *const Dictionary as usize,
+            [ctm.sx, ctm.ky, ctm.kx, ctm.sy, ctm.tx, ctm.ty].map(f32::to_bits),
+            self.target.width(),
+            self.target.height(),
+        );
+        if let Some(mask) = self.soft_masks.get(&key) {
+            self.gs.soft_mask = Some(mask.clone());
+            return;
+        }
         let Some(mut layer) = Pixmap::new(self.target.width(), self.target.height()) else {
             return;
         };
@@ -1103,7 +1150,12 @@ impl<'a> Renderer<'a> {
                 *v = lut[usize::from(*v)];
             }
         }
-        self.gs.soft_mask = Some(Arc::new(mask));
+        let mask = Arc::new(mask);
+        if self.soft_masks.len() >= MAX_CACHED_SOFT_MASKS {
+            self.soft_masks.clear();
+        }
+        self.soft_masks.insert(key, mask.clone());
+        self.gs.soft_mask = Some(mask);
     }
 
     fn pattern_paint(&mut self, obj: &'a Object, frame: Frame<'a>, tint: [f32; 3]) -> PaintSrc {
@@ -1198,6 +1250,7 @@ impl<'a> Renderer<'a> {
         let data = res.stream_data(stream).unwrap_or_default();
         let resources = Resources {
             dict: dict.get(b"Resources").ok().and_then(|o| res.dict(o)),
+            parent: frame.resources.dict,
         };
         let resources = if resources.dict.is_some() {
             resources
@@ -1350,7 +1403,12 @@ impl<'a> Renderer<'a> {
         }
         let dict = &stream.dict;
         let resources = match dict.get(b"Resources").ok().and_then(|o| res.dict(o)) {
-            Some(d) => Resources { dict: Some(d) },
+            // Names a form leaves out are looked up in its caller's
+            // resources, as Pdfium does.
+            Some(d) => Resources {
+                dict: Some(d),
+                parent: frame.resources.dict,
+            },
             None => frame.resources,
         };
         let group = dict.get(b"Group").ok().and_then(|o| res.dict(o));
@@ -1365,6 +1423,8 @@ impl<'a> Renderer<'a> {
         self.stack.push(self.gs.clone());
         let stack_len = self.stack.len();
         self.gs.ctm = self.gs.ctm.pre_concat(matrix_of(&res, dict));
+        // Device pixels the form can touch (its BBox), for compositing.
+        let mut region: Option<tiny_skia::IntRect> = None;
         if let Some(b) = dict
             .get(b"BBox")
             .ok()
@@ -1373,7 +1433,27 @@ impl<'a> Renderer<'a> {
             && let Some(p) = rect_path(b[0], b[1], b[2], b[3])
         {
             let ctm = self.gs.ctm;
-            self.clip_path(&p, FillRule::Winding, ctm);
+            let covers_target = ctm.kx == 0.0 && ctm.ky == 0.0 && {
+                let r = p.clone().transform(ctm).map(|d| d.bounds());
+                r.is_some_and(|r| {
+                    r.left() <= 0.0
+                        && r.top() <= 0.0
+                        && r.right() >= self.target.width() as f32
+                        && r.bottom() >= self.target.height() as f32
+                })
+            };
+            region = p.clone().transform(ctm).and_then(|d| {
+                let r = d.bounds();
+                let x0 = (r.left().floor() - 1.0).max(0.0) as i32;
+                let y0 = (r.top().floor() - 1.0).max(0.0) as i32;
+                let x1 = (r.right().ceil() + 1.0).min(self.target.width() as f32) as i32;
+                let y1 = (r.bottom().ceil() + 1.0).min(self.target.height() as f32) as i32;
+                tiny_skia::IntRect::from_ltrb(x0, y0, x1, y1)
+            });
+            // Clipping to a box around the whole target changes nothing.
+            if !covers_target {
+                self.clip_path(&p, FillRule::Winding, ctm);
+            }
         }
         let inner = Frame {
             resources,
@@ -1398,14 +1478,16 @@ impl<'a> Renderer<'a> {
                     blend_mode: blend,
                     quality: FilterQuality::Nearest,
                 };
-                self.target.draw_pixmap(
-                    0,
-                    0,
-                    layer.as_ref(),
-                    &paint,
-                    Transform::identity(),
-                    smask.as_deref(),
-                );
+                // Composite only the BBox area: nothing is drawn outside it.
+                let part = region
+                    .filter(|r| r.width() < layer.width() || r.height() < layer.height())
+                    .and_then(|r| layer.clone_rect(r).map(|p| (r.x(), r.y(), p)));
+                let (x, y, src) = match &part {
+                    Some((x, y, p)) => (*x, *y, p.as_ref()),
+                    None => (0, 0, layer.as_ref()),
+                };
+                self.target
+                    .draw_pixmap(x, y, src, &paint, Transform::identity(), smask.as_deref());
             }
         } else {
             self.run_stream(id, stream, inner);
