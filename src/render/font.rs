@@ -307,6 +307,9 @@ pub(crate) enum FontKind {
         /// Codes of a non-embedded Adobe-Japan1 font, read through the
         /// collection's CID → Unicode table when ToUnicode gives nothing.
         japan1: Option<crate::cjk_cid::Japan1Codes>,
+        /// Codes of a non-embedded Chinese or Korean font under a legacy
+        /// predefined CMap, read as text in that encoding.
+        legacy: Option<&'static encoding_rs::Encoding>,
     },
     Type3 {
         names: Vec<Option<Vec<u8>>>,
@@ -1261,6 +1264,13 @@ impl LoadedFont {
         } else {
             None
         };
+        let legacy = (substituted
+            && matches!(
+                ordering(res, desc).as_deref(),
+                Some(b"GB1" | b"CNS1" | b"Korea1")
+            ))
+        .then(|| CMap::legacy_encoding(&encoding_name))
+        .flatten();
         let kind = FontKind::Type0 {
             cmap: Box::new(cmap),
             cid_to_gid,
@@ -1272,6 +1282,7 @@ impl LoadedFont {
             codes_are_unicode: encoding_name.starts_with(b"Uni"),
             std_order,
             japan1,
+            legacy,
         };
         let name = base_font_name(res, dict);
         let mut font = Self::finish(kind, program, to_unicode, substituted);
@@ -1353,6 +1364,7 @@ impl LoadedFont {
                 codes_are_unicode,
                 std_order,
                 japan1,
+                legacy,
             } => cmap
                 .codes(bytes)
                 .into_iter()
@@ -1370,6 +1382,13 @@ impl LoadedFont {
                             .and_then(|s| s.chars().next())
                             .or_else(|| char::from_u32(code).filter(|_| *codes_are_unicode))
                             .or_else(|| std_order.and_then(|o| o.unicode(cid)))
+                            .or_else(|| {
+                                let bytes = code.to_be_bytes();
+                                let text = (*legacy)?
+                                    .decode_without_bom_handling(&bytes[4 - len.min(4)..])
+                                    .0;
+                                text.chars().next().filter(|&c| c != '\u{FFFD}')
+                            })
                             .or_else(|| {
                                 (*japan1)?;
                                 crate::cjk_cid::japan1_cid_to_char(u16::try_from(cid).ok()?)

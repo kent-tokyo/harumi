@@ -326,7 +326,9 @@ impl<'a> Renderer<'a> {
         };
         let ctm = self.gs.ctm;
         if fill {
-            self.fill_path_with(&user_path, FillRule::Winding, ctm);
+            if !self.fill_cached_glyph(font, gid, &path, ctm.pre_concat(glyph_to_user)) {
+                self.fill_path_with(&user_path, FillRule::Winding, ctm);
+            }
             if font.synthetic_bold && !stroke {
                 // Embolden a substituted bold font with a thin outline in the
                 // fill colour.
@@ -390,7 +392,10 @@ impl<'a> Renderer<'a> {
             return;
         };
         let resources = match font_dict.get(b"Resources").ok().and_then(|o| res.dict(o)) {
-            Some(d) => Resources { dict: Some(d) },
+            Some(d) => Resources {
+                dict: Some(d),
+                parent: frame.resources.dict,
+            },
             None => frame.resources,
         };
         self.stack.push(self.gs.clone());
@@ -411,4 +416,175 @@ impl<'a> Renderer<'a> {
             self.gs = gs;
         }
     }
+}
+
+/// Glyph cache key: font, glyph id, the bits of the device matrix's linear
+/// part, and the origin's sub-pixel offset.
+pub(crate) type GlyphKey = (usize, u32, [u32; 4], u8, u8);
+
+/// A glyph's anti-aliased coverage, placed relative to the pixel that holds
+/// its (snapped) origin.
+pub(crate) struct GlyphMask {
+    left: i32,
+    top: i32,
+    width: usize,
+    coverage: Vec<u8>,
+}
+
+/// Glyphs larger than this (in device pixels per side) are filled directly.
+const MAX_CACHED_GLYPH: f32 = 160.0;
+const MAX_CACHED_GLYPHS: usize = 8192;
+/// Sub-pixel steps per pixel for glyph origins. Vertical steps are finer:
+/// a line of text shares one baseline, so they cost few extra rasterisations.
+const QX: i64 = 8;
+const QY: i64 = 16;
+
+impl Renderer<'_> {
+    /// Fill a glyph from the coverage cache. Only for plain solid,
+    /// source-over, anti-aliased fills; returns `false` when the caller must
+    /// fill the outline itself.
+    fn fill_cached_glyph(
+        &mut self,
+        font: &Arc<LoadedFont>,
+        gid: u32,
+        path: &tiny_skia::Path,
+        to_device: Transform,
+    ) -> bool {
+        if self.is_hidden() {
+            return true;
+        }
+        let super::interp::PaintSrc::Solid(color) = &self.gs.fill else {
+            return false;
+        };
+        let Some([r, g, b]) = *color else {
+            return true;
+        };
+        if !self.anti_alias || self.gs.blend != tiny_skia::BlendMode::SourceOver {
+            return false;
+        }
+        let (ox, oy) = (to_device.tx, to_device.ty);
+        if !(ox.is_finite() && oy.is_finite()) || ox.abs() > 1.0e6 || oy.abs() > 1.0e6 {
+            return false;
+        }
+        let (fx, fy) = (
+            (ox * QX as f32).round() as i64,
+            (oy * QY as f32).round() as i64,
+        );
+        let (px, py) = (fx.div_euclid(QX), fy.div_euclid(QY));
+        let key: GlyphKey = (
+            Arc::as_ptr(font) as usize,
+            gid,
+            [
+                to_device.sx.to_bits(),
+                to_device.ky.to_bits(),
+                to_device.kx.to_bits(),
+                to_device.sy.to_bits(),
+            ],
+            fx.rem_euclid(QX) as u8,
+            fy.rem_euclid(QY) as u8,
+        );
+        let entry = match self.glyph_masks.get(&key) {
+            Some(e) => e.clone(),
+            None => {
+                let e = rasterise_glyph(path, to_device, key.3, key.4).map(Arc::new);
+                if self.glyph_masks.len() >= MAX_CACHED_GLYPHS {
+                    self.glyph_masks.clear();
+                }
+                self.glyph_masks.insert(key, e.clone());
+                e
+            }
+        };
+        let Some(glyph) = entry else {
+            // Too large or degenerate: fall back to a direct fill.
+            return false;
+        };
+        let alpha = self.gs.fill_alpha.clamp(0.0, 1.0);
+        let a = (alpha * 255.0 + 0.5) as u32;
+        let src = [
+            ((r.clamp(0.0, 1.0) * alpha) * 255.0 + 0.5) as u32,
+            ((g.clamp(0.0, 1.0) * alpha) * 255.0 + 0.5) as u32,
+            ((b.clamp(0.0, 1.0) * alpha) * 255.0 + 0.5) as u32,
+            a,
+        ];
+        let mask = self.mask();
+        let (tw, th) = (self.target.width() as i64, self.target.height() as i64);
+        let height = glyph.coverage.len() / glyph.width.max(1);
+        let x0 = px + glyph.left as i64;
+        let y0 = py + glyph.top as i64;
+        let data = self.target.data_mut();
+        for row in 0..height as i64 {
+            let y = y0 + row;
+            if y < 0 || y >= th {
+                continue;
+            }
+            let cov_row = &glyph.coverage[row as usize * glyph.width..][..glyph.width];
+            for (col, &c) in cov_row.iter().enumerate() {
+                if c == 0 {
+                    continue;
+                }
+                let x = x0 + col as i64;
+                if x < 0 || x >= tw {
+                    continue;
+                }
+                let i = (y * tw + x) as usize;
+                let mut c = c as u32;
+                if let Some(m) = &mask {
+                    c = div255(c * m.data()[i] as u32);
+                    if c == 0 {
+                        continue;
+                    }
+                }
+                let px = &mut data[i * 4..i * 4 + 4];
+                let inv = 255 - div255(src[3] * c);
+                for k in 0..4 {
+                    px[k] = (div255(src[k] * c) + div255(px[k] as u32 * inv)).min(255) as u8;
+                }
+            }
+        }
+        true
+    }
+}
+
+fn div255(v: u32) -> u32 {
+    (v + 128 + ((v + 128) >> 8)) >> 8
+}
+
+/// Rasterise `path` under `to_device` with its origin at the given
+/// sub-pixel offset inside pixel (0, 0).
+fn rasterise_glyph(
+    path: &tiny_skia::Path,
+    to_device: Transform,
+    qx: u8,
+    qy: u8,
+) -> Option<GlyphMask> {
+    let ts = Transform::from_row(
+        to_device.sx,
+        to_device.ky,
+        to_device.kx,
+        to_device.sy,
+        qx as f32 / QX as f32,
+        qy as f32 / QY as f32,
+    );
+    let device = path.clone().transform(ts)?;
+    let b = device.bounds();
+    if b.width() > MAX_CACHED_GLYPH || b.height() > MAX_CACHED_GLYPH {
+        return None;
+    }
+    let left = b.left().floor() as i32 - 1;
+    let top = b.top().floor() as i32 - 1;
+    let width = (b.right().ceil() as i32 + 1 - left).max(1) as u32;
+    let height = (b.bottom().ceil() as i32 + 1 - top).max(1) as u32;
+    let mut mask = tiny_skia::Mask::new(width, height)?;
+    mask.fill_path(
+        &device,
+        FillRule::Winding,
+        true,
+        Transform::from_translate(-left as f32, -top as f32),
+    );
+    Some(GlyphMask {
+        left,
+        top,
+        width: width as usize,
+        coverage: mask.data().to_vec(),
+    })
 }

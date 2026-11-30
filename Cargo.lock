@@ -856,6 +856,7 @@ dependencies = [
  "cms",
  "criterion",
  "der",
+ "encoding_rs",
  "fax",
  "getrandom 0.4.3",
  "hayro-jbig2",

@@ -85,6 +85,7 @@ impl<'a> Renderer<'a> {
                         Frame {
                             resources: Resources {
                                 dict: Some(g.resources),
+                                parent: None,
                             },
                             base,
                         },
@@ -99,7 +100,10 @@ impl<'a> Renderer<'a> {
             self.draw_form(
                 form,
                 Frame {
-                    resources: Resources { dict: None },
+                    resources: Resources {
+                        dict: None,
+                        parent: None,
+                    },
                     base,
                 },
                 false,

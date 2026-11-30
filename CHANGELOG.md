@@ -49,12 +49,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ... under `Identity`, `H`/`V`, `EUC` or `90ms-RKSJ` CMaps) are drawn with a
   configured CJK fallback through the collection's CID → Unicode table, and
   their widths come from the right CIDs.
+- Non-embedded Chinese and Korean CID fonts under the `GBK`, `Big5` (`B5`) or
+  `UHC` CMaps (Adobe-GB1, CNS1, Korea1) are drawn with the CJK fallback: their
+  codes use the right byte widths and are decoded through the legacy encoding.
+- Rendering speed: glyphs are rasterised once per page for each size and
+  sub-pixel position and then blended from a cache (text-heavy pages render
+  about twice as fast); repeated soft masks are reused; a form's page-sized
+  `/BBox` no longer builds a clip mask; and transparency groups and clips only
+  touch the pixels inside their bounds.
 - `real-pdf-render-compare` gives harumi a CJK fallback font
   (`HARUMI_CJK_FALLBACK`, by default the system Japanese font `fc-match`
   picks), as Pdfium and Poppler use system fonts; the report records it.
 
 ### Fixed
 
+- A page's resources fall back to those of its `/Pages` ancestors when a name
+  is missing from the page's own `/Resources`, as Pdfium does.
 - Content streams are parsed leniently: a stray `-`, an unbalanced `]` or an
   unknown token no longer drops the rest of the page.
 - A damaged FlateDecode stream (bad Adler-32 checksum, truncated tail) keeps

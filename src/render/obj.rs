@@ -207,14 +207,17 @@ pub(crate) fn op_num(obj: &Object) -> Option<f32> {
 #[derive(Clone, Copy)]
 pub(crate) struct Resources<'a> {
     pub(crate) dict: Option<&'a Dictionary>,
+    /// An ancestor's resources, tried when `dict` lacks an entry (a page
+    /// whose own `/Resources` leaves out what its `/Pages` parent holds).
+    pub(crate) parent: Option<&'a Dictionary>,
 }
 
 impl<'a> Resources<'a> {
     /// Find `name` inside the resource category `category` (e.g. `XObject`).
     pub(crate) fn lookup(&self, res: &Res<'a>, category: &[u8], name: &[u8]) -> Option<&'a Object> {
-        let dict = self.dict?;
-        let cat = res.dict(dict.get(category).ok()?)?;
-        let obj = cat.get(name).ok()?;
-        Some(obj)
+        let find = |dict: &'a Dictionary| res.dict(dict.get(category).ok()?)?.get(name).ok();
+        self.dict
+            .and_then(find)
+            .or_else(|| self.parent.and_then(find))
     }
 }
