@@ -983,10 +983,23 @@ impl LoadedFont {
                         .strip_prefix("glyph")
                         .or_else(|| n.strip_prefix("gid"))
                         .or_else(|| n.strip_prefix('g'))?;
-                    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-                        .then(|| digits.parse::<u32>().ok())
-                        .flatten()
-                        .filter(|&g| g < prog.glyph_count())
+                    // `g` + four zero-padded or lettered hex digits
+                    // (`g0024`, `g003a`) is hexadecimal; other all-digit
+                    // forms (`g5167`, `g20383`) are decimal.
+                    let hex4 = n.starts_with('g')
+                        && !n.starts_with("gid")
+                        && digits.len() == 4
+                        && digits.bytes().all(|b| b.is_ascii_hexdigit())
+                        && (digits.starts_with('0')
+                            || digits.bytes().any(|b| b.is_ascii_alphabetic()));
+                    let gid = if hex4 {
+                        u32::from_str_radix(digits, 16).ok()
+                    } else if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                        digits.parse::<u32>().ok()
+                    } else {
+                        None
+                    };
+                    gid.filter(|&g| g < prog.glyph_count())
                 };
                 let found = if substituted {
                     by_unicode()
