@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.28.0] — 2026-11-30
+
 ### Added
 
 - `tools/real-pdf-render-compare` and `scripts/check-real-pdf-render-compare.sh`:
