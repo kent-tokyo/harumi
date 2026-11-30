@@ -8,7 +8,8 @@ use lopdf::content::Operation;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, MaskType, Paint, Path,
-    PathBuilder, Pattern, Pixmap, PixmapPaint, Shader, SpreadMode, Stroke, StrokeDash, Transform,
+    PathBuilder, PathSegment, Pattern, Pixmap, PixmapPaint, Rect, Shader, SpreadMode, Stroke,
+    StrokeDash, Transform,
 };
 
 use super::color::ColorSpace;
@@ -216,14 +217,111 @@ fn shader_of(parsed: shading::ParsedShading, transform: Transform) -> DeviceShad
     }
 }
 
+/// Source-over `src` (premultiplied) onto `dst` at (`x`, `y`), scaled by
+/// `alpha` and the device-space `mask`. Transparent source pixels are
+/// skipped, which makes compositing a sparse group layer cheap.
+fn composite_over(
+    dst: &mut Pixmap,
+    x: i32,
+    y: i32,
+    src: tiny_skia::PixmapRef,
+    alpha: f32,
+    mask: Option<&Mask>,
+) {
+    let a = (alpha.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    if a == 0 {
+        return;
+    }
+    let dw = dst.width() as usize;
+    let (sw, sh) = (src.width() as usize, src.height() as usize);
+    let (x, y) = (x.max(0) as usize, y.max(0) as usize);
+    let w = sw.min(dw.saturating_sub(x));
+    let h = sh.min((dst.height() as usize).saturating_sub(y));
+    let m = mask.map(|m| m.data());
+    let sd = src.data();
+    let dd = dst.data_mut();
+    for row in 0..h {
+        let s_row = sd[row * sw * 4..][..w * 4].as_chunks::<4>().0;
+        let base = (y + row) * dw + x;
+        let d_row = dd[base * 4..(base + w) * 4].as_chunks_mut::<4>().0;
+        for (i, (sp, dp)) in s_row.iter().zip(d_row.iter_mut()).enumerate() {
+            if sp[3] == 0 {
+                continue;
+            }
+            let mut c = a;
+            if let Some(m) = m {
+                c = (c * m[base + i] as u32 + 127) / 255;
+                if c == 0 {
+                    continue;
+                }
+            }
+            if c == 255 && sp[3] == 255 {
+                *dp = *sp;
+                continue;
+            }
+            let s = sp.map(|v| (v as u32 * c + 127) / 255);
+            let inv = 255 - s[3];
+            for k in 0..4 {
+                dp[k] = (s[k] + (dp[k] as u32 * inv + 127) / 255).min(255) as u8;
+            }
+        }
+    }
+}
+
+/// The device-space rectangle `path` covers under `ctm`, when it is an
+/// axis-aligned rectangle there.
+fn device_rect(path: &Path, ctm: Transform) -> Option<[f32; 4]> {
+    let pts = path.points();
+    let mut moves = 0;
+    let mut curved = false;
+    for seg in path.segments() {
+        match seg {
+            PathSegment::MoveTo(_) => moves += 1,
+            PathSegment::LineTo(_) | PathSegment::Close => {}
+            _ => curved = true,
+        }
+    }
+    if !(4..=5).contains(&pts.len()) || curved || moves != 1 {
+        return None;
+    }
+    let dev: Vec<(f32, f32)> = pts
+        .iter()
+        .map(|p| {
+            let mut q = *p;
+            ctm.map_point(&mut q);
+            (q.x, q.y)
+        })
+        .collect();
+    let (l, r) = dev
+        .iter()
+        .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
+    let (t, b) = dev
+        .iter()
+        .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+    let on = |v: f32, a: f32, b: f32| (v - a).abs() < 1e-3 || (v - b).abs() < 1e-3;
+    let corners = dev.iter().all(|p| on(p.0, l, r) && on(p.1, t, b));
+    // All four corners present.
+    let distinct = [(l, t), (r, t), (l, b), (r, b)].iter().all(|c| {
+        dev.iter()
+            .any(|p| (p.0 - c.0).abs() < 1e-3 && (p.1 - c.1).abs() < 1e-3)
+    });
+    // Four distinct corners, consecutive points sharing an edge.
+    let edges = dev
+        .windows(2)
+        .all(|w| (w[0].0 - w[1].0).abs() < 1e-3 || (w[0].1 - w[1].1).abs() < 1e-3);
+    (corners && distinct && edges && r > l && b > t && [l, t, r, b].iter().all(|v| v.is_finite()))
+        .then_some([l, t, r, b])
+}
+
 /// `Mask::intersect_path`, but only blending inside the path's device
 /// bounds (everything outside them is cleared): clipping to a small path
 /// on a large page then costs little more than the path itself.
-fn intersect_mask(mask: &mut Mask, path: &Path, rule: FillRule, aa: bool, ctm: Transform) {
+fn intersect_mask(mask: &Mask, path: &Path, rule: FillRule, aa: bool, ctm: Transform) -> Mask {
     let (w, h) = (mask.width() as usize, mask.height() as usize);
+    // A fresh (zeroed) mask: only the path's bounds need writing.
+    let mut out = Mask::new(w as u32, h as u32).expect("same size as an existing mask");
     let Some(b) = path.clone().transform(ctm).map(|p| p.bounds()) else {
-        mask.clear();
-        return;
+        return out;
     };
     let clamp = |v: f32, hi: usize| (v.max(0.0) as usize).min(hi);
     let (x0, x1) = (
@@ -235,13 +333,12 @@ fn intersect_mask(mask: &mut Mask, path: &Path, rule: FillRule, aa: bool, ctm: T
         clamp(b.bottom().ceil() + 1.0, h),
     );
     if x0 >= x1 || y0 >= y1 {
-        mask.clear();
-        return;
+        return out;
     }
     // Rasterise the path into a mask of just its bounds.
     let sw = x1 - x0;
     let Some(mut sub) = Mask::new(sw as u32, (y1 - y0) as u32) else {
-        return;
+        return out;
     };
     sub.fill_path(
         path,
@@ -249,20 +346,19 @@ fn intersect_mask(mask: &mut Mask, path: &Path, rule: FillRule, aa: bool, ctm: T
         aa,
         ctm.post_translate(-(x0 as f32), -(y0 as f32)),
     );
-    let data = mask.data_mut();
-    data[..y0 * w].fill(0);
-    data[y1 * w..].fill(0);
+    let old = mask.data();
+    let data = out.data_mut();
     let sub = sub.data();
     for y in y0..y1 {
-        let row = &mut data[y * w..(y + 1) * w];
-        row[..x0].fill(0);
-        row[x1..].fill(0);
+        let row = &mut data[y * w + x0..y * w + x1];
+        let old_row = &old[y * w + x0..y * w + x1];
         let sub_row = &sub[(y - y0) * sw..(y - y0 + 1) * sw];
-        for (a, &m) in row[x0..x1].iter_mut().zip(sub_row) {
-            let p = u16::from(*a) * u16::from(m) + 128;
+        for ((a, &o), &m) in row.iter_mut().zip(old_row).zip(sub_row) {
+            let p = u16::from(o) * u16::from(m) + 128;
             *a = ((p + (p >> 8)) >> 8) as u8;
         }
     }
+    out
 }
 
 fn rect_path(x0: f32, y0: f32, x1: f32, y1: f32) -> Option<Path> {
@@ -445,6 +541,35 @@ impl<'a> Renderer<'a> {
             return;
         };
         let mask = self.mask();
+        // A rectangle reaching past the clip (a page-sized pattern fill
+        // under a small clip) is cut to the clip's bounds first, so only
+        // pixels that can show are shaded.
+        if let Some(cb) = self.gs.clip_bounds
+            && let Some(r) = device_rect(path, ctm)
+            && (r[0] < cb[0] - 1.0
+                || r[1] < cb[1] - 1.0
+                || r[2] > cb[2] + 1.0
+                || r[3] > cb[3] + 1.0)
+        {
+            let cut = [
+                r[0].max(cb[0].floor() - 1.0),
+                r[1].max(cb[1].floor() - 1.0),
+                r[2].min(cb[2].ceil() + 1.0),
+                r[3].min(cb[3].ceil() + 1.0),
+            ];
+            if cut[0] < cut[2]
+                && cut[1] < cut[3]
+                && let Some(rect) = Rect::from_ltrb(cut[0], cut[1], cut[2], cut[3])
+            {
+                let paint = match self.paint_for(&src, self.gs.fill_alpha, Transform::identity()) {
+                    Some(p) => p,
+                    None => return,
+                };
+                self.target
+                    .fill_rect(rect, &paint, Transform::identity(), mask.as_deref());
+            }
+            return;
+        }
         self.target
             .fill_path(path, &paint, rule, ctm, mask.as_deref());
     }
@@ -484,12 +609,30 @@ impl<'a> Renderer<'a> {
 
     /// Intersect the clip with `path` drawn under `ctm`.
     pub(crate) fn clip_path(&mut self, path: &Path, rule: FillRule, ctm: Transform) {
-        let mask = match &self.gs.clip {
-            Some(existing) => {
-                let mut m = (**existing).clone();
-                intersect_mask(&mut m, path, rule, self.anti_alias, ctm);
-                m
+        // A rectangle around everything the clip lets through (the whole
+        // target when there is no clip yet) changes nothing.
+        if let Some(r) = device_rect(path, ctm) {
+            let cb = match (&self.gs.clip, self.gs.clip_bounds) {
+                // Geometrically the clip lies within its bounds, so a
+                // rectangle containing them leaves it as it is.
+                (Some(_), Some(cb)) => {
+                    Some([cb[0] + 0.01, cb[1] + 0.01, cb[2] - 0.01, cb[3] - 0.01])
+                }
+                (None, _) => Some([
+                    0.0,
+                    0.0,
+                    self.target.width() as f32,
+                    self.target.height() as f32,
+                ]),
+                (Some(_), None) => None,
+            };
+            if cb.is_some_and(|cb| r[0] <= cb[0] && r[1] <= cb[1] && r[2] >= cb[2] && r[3] >= cb[3])
+            {
+                return;
             }
+        }
+        let mask = match &self.gs.clip {
+            Some(existing) => intersect_mask(existing, path, rule, self.anti_alias, ctm),
             None => {
                 let Some(mut m) = Mask::new(self.target.width(), self.target.height()) else {
                     return;
@@ -1086,9 +1229,35 @@ impl<'a> Renderer<'a> {
             self.gs.soft_mask = Some(mask.clone());
             return;
         }
-        let Some(mut layer) = Pixmap::new(self.target.width(), self.target.height()) else {
+        // Only the group's /BBox can differ from the backdrop: draw it into
+        // a layer of just that area.
+        let (tw, th) = (self.target.width(), self.target.height());
+        let region = res
+            .stream(group_obj)
+            .and_then(|st| {
+                let b = st
+                    .dict
+                    .get(b"BBox")
+                    .ok()
+                    .and_then(|o| num_array(&res, o))
+                    .filter(|v| v.len() == 4)?;
+                let m = ctm.pre_concat(matrix_of(&res, &st.dict));
+                let r = rect_path(b[0], b[1], b[2], b[3])?.transform(m)?.bounds();
+                let x0 = (r.left().floor() - 1.0).max(0.0);
+                let y0 = (r.top().floor() - 1.0).max(0.0);
+                let x1 = (r.right().ceil() + 1.0).min(tw as f32);
+                let y1 = (r.bottom().ceil() + 1.0).min(th as f32);
+                Some(if x1 > x0 && y1 > y0 {
+                    [x0 as u32, y0 as u32, x1 as u32, y1 as u32]
+                } else {
+                    [0, 0, 1, 1]
+                })
+            })
+            .unwrap_or([0, 0, tw, th]);
+        let Some(mut layer) = Pixmap::new(region[2] - region[0], region[3] - region[1]) else {
             return;
         };
+        let mut backdrop_color = None;
         if luminosity {
             // The backdrop colour (default black) fills the area outside the
             // group; it is given in the group's colour space.
@@ -1107,7 +1276,8 @@ impl<'a> Renderer<'a> {
                 backdrop
             };
             let [r, g, b] = group_cs.to_rgb(&backdrop).unwrap_or([0.0, 0.0, 0.0]);
-            if let Some(c) = Color::from_rgba(r, g, b, 1.0) {
+            backdrop_color = Color::from_rgba(r, g, b, 1.0);
+            if let Some(c) = backdrop_color {
                 layer.fill(c);
             }
         }
@@ -1115,7 +1285,11 @@ impl<'a> Renderer<'a> {
         let saved_gs = self.gs.clone();
         let saved_stack = std::mem::take(&mut self.stack);
         // The mask group is drawn with a fresh graphics state, except the CTM.
-        let mut fresh = GState::new(self.gs.ctm);
+        let mut fresh = GState::new(
+            self.gs
+                .ctm
+                .post_translate(-(region[0] as f32), -(region[1] as f32)),
+        );
         fresh.text = self.gs.text.clone();
         self.gs = fresh;
         let saved_text = std::mem::take(&mut self.text);
@@ -1131,7 +1305,35 @@ impl<'a> Renderer<'a> {
         } else {
             MaskType::Alpha
         };
-        let mut mask = Mask::from_pixmap(layer.as_ref(), kind);
+        let mut mask = if [layer.width(), layer.height()] == [tw, th] {
+            Mask::from_pixmap(layer.as_ref(), kind)
+        } else {
+            // Outside the layer the mask takes the backdrop's value.
+            let sub = Mask::from_pixmap(layer.as_ref(), kind);
+            let outside = match (luminosity, layer.pixel(0, 0)) {
+                (true, Some(_)) => {
+                    let mut probe = Pixmap::new(1, 1).expect("1x1 pixmap");
+                    if let Some(c) = backdrop_color {
+                        probe.fill(c);
+                    }
+                    Mask::from_pixmap(probe.as_ref(), kind).data()[0]
+                }
+                _ => 0,
+            };
+            let Some(mut full) = Mask::new(tw, th) else {
+                return;
+            };
+            let data = full.data_mut();
+            if outside != 0 {
+                data.fill(outside);
+            }
+            let w = layer.width() as usize;
+            for (y, row) in sub.data().chunks_exact(w).enumerate() {
+                let start = (region[1] as usize + y) * tw as usize + region[0] as usize;
+                data[start..start + w].copy_from_slice(row);
+            }
+            full
+        };
         // Transfer function (/TR) applied to the mask values.
         if let Some(tr) = dict
             .get(b"TR")
@@ -1478,16 +1680,46 @@ impl<'a> Renderer<'a> {
                     blend_mode: blend,
                     quality: FilterQuality::Nearest,
                 };
-                // Composite only the BBox area: nothing is drawn outside it.
-                let part = region
-                    .filter(|r| r.width() < layer.width() || r.height() < layer.height())
-                    .and_then(|r| layer.clone_rect(r).map(|p| (r.x(), r.y(), p)));
-                let (x, y, src) = match &part {
-                    Some((x, y, p)) => (*x, *y, p.as_ref()),
-                    None => (0, 0, layer.as_ref()),
+                // Composite only the BBox area within the clip: nothing is
+                // drawn outside it.
+                let clip = self.gs.clip_bounds.map(|c| {
+                    tiny_skia::IntRect::from_ltrb(
+                        (c[0].floor() - 1.0).max(0.0) as i32,
+                        (c[1].floor() - 1.0).max(0.0) as i32,
+                        (c[2].ceil() + 1.0).min(layer.width() as f32) as i32,
+                        (c[3].ceil() + 1.0).min(layer.height() as f32) as i32,
+                    )
+                });
+                let full = tiny_skia::IntRect::from_xywh(0, 0, layer.width(), layer.height());
+                let visible = match clip {
+                    Some(c) => c,
+                    None => full,
                 };
-                self.target
-                    .draw_pixmap(x, y, src, &paint, Transform::identity(), smask.as_deref());
+                let region = region
+                    .or(full)
+                    .zip(visible)
+                    .and_then(|(r, v)| r.intersect(&v));
+                if let Some(r) = region {
+                    let part = (r.width() < layer.width() || r.height() < layer.height())
+                        .then(|| layer.clone_rect(r))
+                        .flatten();
+                    let (x, y, src) = match &part {
+                        Some(p) => (r.x(), r.y(), p.as_ref()),
+                        None => (0, 0, layer.as_ref()),
+                    };
+                    if blend == BlendMode::SourceOver {
+                        composite_over(&mut self.target, x, y, src, alpha, smask.as_deref());
+                    } else {
+                        self.target.draw_pixmap(
+                            x,
+                            y,
+                            src,
+                            &paint,
+                            Transform::identity(),
+                            smask.as_deref(),
+                        );
+                    }
+                }
             }
         } else {
             self.run_stream(id, stream, inner);

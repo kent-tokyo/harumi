@@ -117,6 +117,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shadings painted with `sh` only cover the clip's bounds, and clipping only
   blends the mask inside the clip path's bounds: a page with 3,500 clipped
   shadings renders in 3 s instead of 64 s.
+- Faster pages with clips, soft masks and transparency groups:
+  - a rectangle that contains the current clip (or the whole page) no
+    longer builds a new clip mask;
+  - a page-sized rectangle filled under a small clip only shades the clip's
+    area;
+  - a soft mask group is drawn into a layer of its `/BBox` only;
+  - source-over transparency groups are composited directly, skipping
+    empty pixels, and only within the clip;
+  - a pattern-filled image mask only touches the image's area.
+
+  The slowest pages of the comparison corpus drop several-fold: 1.7 s to
+  0.3 s, 712 ms to 114 ms and 369 ms to 36 ms.
 
 ## [1.27.0] — 2026-11-29
 

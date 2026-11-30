@@ -4,9 +4,7 @@
 use std::sync::Arc;
 
 use lopdf::{Dictionary, Object, ObjectId, Stream};
-use tiny_skia::{
-    Color, FilterQuality, IntSize, Mask, MaskType, Paint, Pixmap, PixmapPaint, Rect, Transform,
-};
+use tiny_skia::{Color, FilterQuality, IntSize, Mask, Paint, Pixmap, PixmapPaint, Rect, Transform};
 
 use super::color::ColorSpace;
 use super::interp::{Frame, PaintSrc, Renderer};
@@ -965,18 +963,36 @@ impl<'a> Renderer<'a> {
                 let saved = std::mem::replace(&mut self.target, layer);
                 self.draw_pixmap_unit(stencil, interpolate, 1.0);
                 layer = std::mem::replace(&mut self.target, saved);
-                let mut mask = Mask::from_pixmap(layer.as_ref(), MaskType::Alpha);
-                if let Some(clip) = self.mask() {
-                    for (a, b) in mask.data_mut().iter_mut().zip(clip.data()) {
-                        *a = ((*a as u16 * *b as u16 + 127) / 255) as u8;
+                // Only the stencil's device bounds can be painted.
+                let (tw, th) = (self.target.width() as usize, self.target.height() as usize);
+                let Some(b) =
+                    Rect::from_ltrb(0.0, 0.0, 1.0, 1.0).and_then(|r| r.transform(self.gs.ctm))
+                else {
+                    return;
+                };
+                let x0 = (b.left().floor() - 1.0).clamp(0.0, tw as f32) as usize;
+                let y0 = (b.top().floor() - 1.0).clamp(0.0, th as f32) as usize;
+                let x1 = (b.right().ceil() + 1.0).clamp(0.0, tw as f32) as usize;
+                let y1 = (b.bottom().ceil() + 1.0).clamp(0.0, th as f32) as usize;
+                if x0 >= x1 || y0 >= y1 {
+                    return;
+                }
+                let Some(mut mask) = Mask::new(tw as u32, th as u32) else {
+                    return;
+                };
+                let clip = self.mask();
+                let (md, ld) = (mask.data_mut(), layer.data());
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let i = y * tw + x;
+                        let mut a = ld[i * 4 + 3];
+                        if let Some(c) = &clip {
+                            a = ((a as u16 * c.data()[i] as u16 + 127) / 255) as u8;
+                        }
+                        md[i] = a;
                     }
                 }
-                let Some(rect) = Rect::from_xywh(
-                    0.0,
-                    0.0,
-                    self.target.width() as f32,
-                    self.target.height() as f32,
-                ) else {
+                let Some(rect) = Rect::from_ltrb(x0 as f32, y0 as f32, x1 as f32, y1 as f32) else {
                     return;
                 };
                 if let Some(paint) = self.paint_for(&src, self.gs.fill_alpha, Transform::identity())
