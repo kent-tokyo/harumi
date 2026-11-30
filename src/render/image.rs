@@ -160,10 +160,13 @@ fn decode_jpx(
     data: &[u8],
     has_color_space: bool,
     smask_in_data: bool,
+    indexed: bool,
 ) -> Option<(DecodedImage, Option<Vec<u8>>)> {
     use hayro_jpeg2000::{ColorSpace as Jcs, DecodeSettings, DecoderContext, Image};
     let settings = DecodeSettings {
-        resolve_palette_indices: true,
+        // With an /Indexed colour space the PDF palette applies to the raw
+        // indices (a codestream palette is ignored, as Pdfium does).
+        resolve_palette_indices: !indexed,
         strict: false,
         target_resolution: None,
     };
@@ -188,7 +191,15 @@ fn decode_jpx(
         return None;
     }
     let mut ctx = DecoderContext::default();
-    let bitmap = image.decode(&mut ctx).ok()?.data_u8();
+    let mut bitmap = image.decode(&mut ctx).ok()?.data_u8();
+    // Samples are scaled to 8 bits; palette indices must keep their value.
+    let depth = image.original_bit_depth();
+    if indexed && (1..8).contains(&depth) {
+        let max = f32::from((1u16 << depth) as u8 - 1);
+        for v in &mut bitmap {
+            *v = (f32::from(*v) * max / 255.0).round() as u8;
+        }
+    }
     let px = width as usize * height as usize;
     if bitmap.len() < px * total {
         return None;
@@ -431,6 +442,13 @@ impl<'a> Renderer<'a> {
                                 .ok()
                                 .and_then(|o| res.int(o))
                                 .is_some_and(|v| v != 0),
+                            dict.get(b"ColorSpace")
+                                .ok()
+                                .and_then(|o| res.resolve(o))
+                                .and_then(|o| o.as_array().ok())
+                                .and_then(|a| a.first())
+                                .and_then(|o| res.name(o))
+                                .is_some_and(|n| n == b"Indexed" || n == b"I"),
                         )
                         .map(|(img, alpha)| {
                             codec_alpha = alpha;
@@ -756,10 +774,19 @@ impl<'a> Renderer<'a> {
             .and_then(|o| res.stream(o))
             .map(|m| (m, true))
             .or_else(|| {
-                dict.get(b"Mask")
-                    .ok()
-                    .and_then(|o| res.stream(o))
-                    .map(|m| (m, false))
+                // A /Mask stream is a stencil (ImageMask); a plain grey
+                // image there is read as a soft mask, as Pdfium and
+                // Poppler do.
+                dict.get(b"Mask").ok().and_then(|o| res.stream(o)).map(|m| {
+                    let stencil = m
+                        .dict
+                        .get(b"ImageMask")
+                        .ok()
+                        .and_then(|o| res.resolve(o))
+                        .and_then(|o| o.as_bool().ok())
+                        .unwrap_or(false);
+                    (m, !stencil)
+                })
             });
         // JPEG 2000 alpha applies when /SMaskInData asks for it and no
         // /SMask overrides it.
@@ -776,6 +803,20 @@ impl<'a> Renderer<'a> {
         let alpha = match alpha_src {
             Some((mask_stream, soft)) => self.mask_alpha(mask_stream, soft),
             None => codec_alpha,
+        };
+        // A mask finer than the image: bring the colours up to the mask's
+        // resolution so its edges stay sharp.
+        let (mut rgba, w, h) = match &alpha {
+            Some((mw, mh, _))
+                if (*mw as usize > w || *mh as usize > h)
+                    && (*mw as u64) * (*mh as u64) <= MAX_MASK_UPSCALE_PIXELS =>
+            {
+                match upscale_rgba(rgba, w, h, *mw as usize, *mh as usize) {
+                    Ok(up) => (up, *mw as usize, *mh as usize),
+                    Err(orig) => (orig, w, h),
+                }
+            }
+            _ => (rgba, w, h),
         };
         if let Some(alpha) = alpha {
             let (mw, mh) = (alpha.0 as usize, alpha.1 as usize);
@@ -798,7 +839,10 @@ impl<'a> Renderer<'a> {
                 }
             }
         }
-        Some(Pixmap::from_vec(rgba, IntSize::from_wh(s.width, s.height)?))
+        Some(Pixmap::from_vec(
+            rgba,
+            IntSize::from_wh(w as u32, h as u32)?,
+        ))
     }
 
     /// Alpha values (0–255) of a /SMask (`soft`) or stencil /Mask image.
@@ -841,11 +885,22 @@ impl<'a> Renderer<'a> {
         let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
         // Image pixels → user space (row 0 at the top of the unit square).
         let to_user = Transform::from_row(1.0 / w, 0.0, 0.0, -1.0 / h, 0.0, 1.0);
-        let to_device = self.gs.ctm.pre_concat(to_user);
-        let sx = (to_device.sx * to_device.sx + to_device.ky * to_device.ky).sqrt();
-        let sy = (to_device.kx * to_device.kx + to_device.sy * to_device.sy).sqrt();
+        let mut to_device = self.gs.ctm.pre_concat(to_user);
+        let mut sx = (to_device.sx * to_device.sx + to_device.ky * to_device.ky).sqrt();
+        let mut sy = (to_device.kx * to_device.kx + to_device.sy * to_device.sy).sqrt();
         if !(sx.is_finite() && sy.is_finite()) || sx == 0.0 || sy == 0.0 {
             return;
+        }
+        // An image thinner than a device pixel (a rule drawn as a 1×1
+        // image) is widened to one pixel about its centre, as Pdfium does.
+        let (fx, fy) = ((1.0 / (sx * w)).max(1.0), (1.0 / (sy * h)).max(1.0));
+        if fx > 1.0 || fy > 1.0 {
+            to_device = to_device
+                .pre_translate(w / 2.0, h / 2.0)
+                .pre_scale(fx, fy)
+                .pre_translate(-w / 2.0, -h / 2.0);
+            sx *= fx;
+            sy *= fy;
         }
         // Box-filter large reductions first: bilinear sampling alone
         // aliases badly when many source pixels fall on one device pixel.
@@ -922,6 +977,37 @@ impl<'a> Renderer<'a> {
             }
         }
     }
+}
+
+/// Largest mask (in pixels) an image is upscaled to.
+const MAX_MASK_UPSCALE_PIXELS: u64 = 16 << 20;
+
+/// Bilinear resample of opaque RGBA rows (`w`×`h`) to `nw`×`nh`; the
+/// input comes back unchanged when that is not possible.
+fn upscale_rgba(
+    rgba: Vec<u8>,
+    w: usize,
+    h: usize,
+    nw: usize,
+    nh: usize,
+) -> Result<Vec<u8>, Vec<u8>> {
+    let (Some(src_size), Some(mut dst)) = (
+        IntSize::from_wh(w as u32, h as u32),
+        Pixmap::new(nw as u32, nh as u32),
+    ) else {
+        return Err(rgba);
+    };
+    let Some(src) = Pixmap::from_vec(rgba.clone(), src_size) else {
+        return Err(rgba);
+    };
+    let paint = PixmapPaint {
+        opacity: 1.0,
+        blend_mode: tiny_skia::BlendMode::Source,
+        quality: FilterQuality::Bilinear,
+    };
+    let ts = Transform::from_scale(nw as f32 / w as f32, nh as f32 / h as f32);
+    dst.draw_pixmap(0, 0, src.as_ref(), &paint, ts, None);
+    Ok(dst.take())
 }
 
 /// An ImageMask as a white pixmap whose alpha marks painted pixels.

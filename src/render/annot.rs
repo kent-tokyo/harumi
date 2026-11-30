@@ -3,6 +3,7 @@
 use lopdf::{Dictionary, Object};
 use tiny_skia::Transform;
 
+use super::annot_ap;
 use super::interp::{Frame, Renderer, matrix_of};
 use super::obj::{Res, Resources, num_array};
 
@@ -53,6 +54,12 @@ impl<'a> Renderer<'a> {
         else {
             return;
         };
+        let acroform = res
+            .doc
+            .catalog()
+            .ok()
+            .and_then(|c| c.get(b"AcroForm").ok())
+            .and_then(|o| res.dict(o));
         for annot in annots.iter().take(MAX_ANNOTATIONS) {
             let Some(dict) = res.dict(annot) else {
                 continue;
@@ -65,7 +72,24 @@ impl<'a> Renderer<'a> {
             {
                 continue;
             }
-            let Some(form) = appearance(&res, dict) else {
+            let form =
+                appearance(&res, dict).filter(|_| !annot_ap::needs_rebuild(&res, dict, acroform));
+            let Some(form) = form else {
+                if let Some(g) = annot_ap::generate(&res, dict, acroform) {
+                    self.reset_state(base);
+                    self.gs.fill_alpha = g.alpha;
+                    self.gs.stroke_alpha = g.alpha;
+                    self.gs.blend = g.blend;
+                    self.run(
+                        g.content.as_bytes(),
+                        Frame {
+                            resources: Resources {
+                                dict: Some(g.resources),
+                            },
+                            base,
+                        },
+                    );
+                }
                 continue;
             };
             let Some(placement) = placement(&res, dict, form) else {

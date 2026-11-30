@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Function-based (Type 1) and mesh (Types 4–7: free-form and lattice
   triangles, Coons and tensor-product patches) shadings are rasterised instead
   of being approximated by a solid colour.
+- Annotations without an appearance stream are drawn from their dictionary,
+  as Pdfium and pdf.js do: `Square`, `Circle`, `Line`, `Polygon`,
+  `PolyLine`, `Ink`, text markup (`Highlight`, `Underline`, `StrikeOut`,
+  `Squiggly`), the `Text` note icon, `FreeText`, and text, choice and check
+  box field values (also when the form sets `/NeedAppearances`).
+- Optional-content visibility expressions (`/VE` of an OCMD) are evaluated.
+- Soft-mask transfer functions (`/TR`) are applied.
 
 ### Fixed
 
@@ -46,6 +53,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Unicode cmap are looked up by raw code.
 - A form XObject's unbalanced `Q` no longer restores its caller's graphics
   state.
+- Inline images are parsed by the renderer itself: filtered inline images
+  (DCT, CCITT, Flate, …) and named colour spaces were dropped before.
+- `/Contents` given as a reference to an array of streams is followed (the
+  page was blank).
+- Glyphs of a Type3 font that start with `d1` are painted in the text colour,
+  ignoring their own colour operators.
+- Non-embedded Symbol and ZapfDingbats use their built-in encodings.
+- JPEG 2000 images with an `/Indexed` colour space keep their palette
+  indices (the codestream palette, or 8-bit scaling, turned them black).
+- A `/Mask` image without `/ImageMask` is read as a soft mask, and a mask
+  finer than its image keeps its resolution.
+- A luminosity soft mask without `/BC` uses an all-zero backdrop in the group
+  colour space (white for CMYK groups).
+- Embedded fonts are recognised by their data when the `/FontFile*` key
+  names the wrong format; a TrueType `head.indexToLocFormat` outside 0–1 is
+  repaired from the `loca` size; `gNNN` / `gidNNN` glyph names map to glyph
+  ids.
+- Codes outside `/FirstChar`–`/LastChar` of an embedded simple font take
+  `/MissingWidth`; a no-break space or soft hyphen missing from a substitute
+  font draws as a space or hyphen.
+- An empty MediaBox falls back to US Letter, and a CropBox that does not
+  overlap the MediaBox to the MediaBox (rendering failed before).
+- Images thinner than a device pixel are widened to one pixel.
 
 ## [1.27.0] — 2026-11-29
 

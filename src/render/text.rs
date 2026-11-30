@@ -241,7 +241,11 @@ impl<'a> Renderer<'a> {
         }
     }
 
-    pub(crate) fn glyph_metrics_op(&mut self, _op: &Operation) {}
+    pub(crate) fn glyph_metrics_op(&mut self, op: &Operation) {
+        if op.operator == "d1" && self.type3_depth > 0 {
+            self.uncoloured_glyph = true;
+        }
+    }
 
     fn show_text(&mut self, bytes: &[u8], frame: Frame<'a>) {
         let Some((font, slot)) = self.gs.text.font.clone() else {
@@ -396,8 +400,10 @@ impl<'a> Renderer<'a> {
         self.gs.text = TextState::default();
         let saved_text = std::mem::take(&mut self.text);
         self.type3_depth += 1;
+        let saved_uncoloured = std::mem::replace(&mut self.uncoloured_glyph, false);
         let base = self.gs.ctm;
         self.run(&data, Frame { resources, base });
+        self.uncoloured_glyph = saved_uncoloured;
         self.type3_depth -= 1;
         self.text = saved_text;
         self.stack.truncate(depth);
