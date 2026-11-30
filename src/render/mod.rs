@@ -21,6 +21,7 @@ mod obj;
 mod shading;
 #[cfg(feature = "standard-fonts")]
 mod std_fonts;
+mod std_glyph_map;
 mod text;
 
 use tiny_skia::{Color, Pixmap, Transform};

@@ -301,6 +301,12 @@ pub(crate) enum FontKind {
         via_unicode: bool,
         /// Codes are Unicode (a predefined `Uni…` CMap).
         codes_are_unicode: bool,
+        /// Codes are glyph ids of a well-known Windows font whose glyph
+        /// order is known (read when ToUnicode gives nothing).
+        std_order: Option<StdOrder>,
+        /// Codes of a non-embedded Adobe-Japan1 font, read through the
+        /// collection's CID → Unicode table when ToUnicode gives nothing.
+        japan1: Option<crate::cjk_cid::Japan1Codes>,
     },
     Type3 {
         names: Vec<Option<Vec<u8>>>,
@@ -390,7 +396,8 @@ fn embedded_program(res: &Res, descriptor: Option<&Dictionary>) -> Option<Progra
         {
             return Some(p);
         }
-        let data: Arc<[u8]> = repair_sfnt(raw.clone()).into();
+        // A TrueType too damaged to draw is substituted by name.
+        let data: Arc<[u8]> = repair_sfnt(raw.clone())?.into();
         if FontRef::from_index(&data, 0).is_ok() {
             return Some(Program::Sfnt { data, index: 0 });
         }
@@ -416,7 +423,10 @@ fn alias(c: char) -> Option<char> {
 /// Fix header fields that FreeType (and so Pdfium) tolerates but that
 /// would make every glyph lookup wrong: an `indexToLocFormat` other than
 /// 0 or 1 is set from the actual `loca` length.
-fn repair_sfnt(mut data: Vec<u8>) -> Vec<u8> {
+/// Fix an out-of-range `head.indexToLocFormat` from the `loca` length;
+/// `None` when the tables are too inconsistent to trust (for example
+/// byte-swapped `head`/`maxp`/`loca`), so the font is substituted instead.
+fn repair_sfnt(mut data: Vec<u8>) -> Option<Vec<u8>> {
     let table = |data: &[u8], tag: &[u8; 4]| -> Option<(usize, usize)> {
         let n = u16::from_be_bytes([*data.get(4)?, *data.get(5)?]) as usize;
         (0..n).find_map(|i| {
@@ -433,20 +443,23 @@ fn repair_sfnt(mut data: Vec<u8>) -> Vec<u8> {
         table(&data, b"loca"),
         table(&data, b"maxp"),
     ) else {
-        return data;
+        return Some(data);
     };
     if head_len < 54 || head + 52 > data.len() || maxp + 6 > data.len() {
-        return data;
+        return Some(data);
     }
     let format = i16::from_be_bytes([data[head + 50], data[head + 51]]);
     if format == 0 || format == 1 {
-        return data;
+        return Some(data);
     }
     let glyphs = u16::from_be_bytes([data[maxp + 4], data[maxp + 5]]) as usize;
+    if loca_len < (glyphs + 1) * 2 {
+        return None;
+    }
     let long = loca_len >= (glyphs + 1) * 4;
     data[head + 50] = 0;
     data[head + 51] = u8::from(long);
-    data
+    Some(data)
 }
 
 fn is_cjk_name(name: &str) -> bool {
@@ -788,6 +801,76 @@ fn cid_vertical(res: &Res, obj: Option<&Object>) -> HashMap<u32, (f32, f32, f32)
         }
     }
     map
+}
+
+/// Which glyph order table applies to a non-embedded Identity CID TrueType.
+#[derive(Clone, Copy)]
+pub(crate) enum StdOrder {
+    Standard,
+    Calibri,
+    ArialBlack,
+}
+
+impl StdOrder {
+    /// The glyph order for a font name, as pdf.js recognises it: the
+    /// Windows core fonts share one order for their first few thousand
+    /// glyphs.
+    fn for_name(name: &str) -> Option<Self> {
+        let n: String = name
+            .chars()
+            .filter(|c| !c.is_whitespace() && !matches!(c, ',' | '-' | '_'))
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if n.starts_with("arialblack") {
+            return Some(Self::ArialBlack);
+        }
+        if n.starts_with("calibri") {
+            return Some(Self::Calibri);
+        }
+        const FAMILIES: [&str; 12] = [
+            "arial",
+            "helvetica",
+            "times",
+            "courier",
+            "verdana",
+            "tahoma",
+            "centurygothic",
+            "comicsans",
+            "gillsans",
+            "impact",
+            "lucidaconsole",
+            "georgia",
+        ];
+        FAMILIES
+            .iter()
+            .any(|f| n.starts_with(f))
+            .then_some(Self::Standard)
+    }
+
+    fn unicode(self, gid: u32) -> Option<char> {
+        let gid = u16::try_from(gid).ok()?;
+        let find = |t: &[(u16, u16)]| {
+            t.binary_search_by_key(&gid, |e| e.0)
+                .ok()
+                .map(|i| t[i].1 as u32)
+        };
+        let extra = match self {
+            Self::Standard => None,
+            Self::Calibri => find(super::std_glyph_map::CALIBRI),
+            Self::ArialBlack => find(super::std_glyph_map::ARIAL_BLACK),
+        };
+        char::from_u32(extra.or_else(|| find(super::std_glyph_map::STANDARD))?)
+    }
+}
+
+/// `/CIDSystemInfo /Ordering` of a CIDFont.
+fn ordering(res: &Res, desc: &Dictionary) -> Option<Vec<u8>> {
+    let info = desc.get(b"CIDSystemInfo").ok().and_then(|o| res.dict(o))?;
+    match info.get(b"Ordering").ok().and_then(|o| res.resolve(o))? {
+        Object::String(s, _) => Some(s.clone()),
+        Object::Name(n) => Some(n.clone()),
+        _ => None,
+    }
 }
 
 fn base_font_name(res: &Res, dict: &Dictionary) -> String {
@@ -1163,6 +1246,21 @@ impl LoadedFont {
         // Fallback fonts are reached through Unicode: from ToUnicode, or the
         // codes themselves under a Unicode CMap.
         let via_unicode = substituted;
+        let truetype = desc.get(b"Subtype").ok().and_then(|o| res.name(o)) == Some(b"CIDFontType2");
+        let std_order = (substituted && truetype && encoding_name.starts_with(b"Identity"))
+            .then(|| StdOrder::for_name(&base_font_name(res, dict)))
+            .flatten();
+        let japan1 = if substituted && ordering(res, desc).as_deref() == Some(b"Japan1".as_slice())
+        {
+            use crate::cjk_cid::{Japan1Codes, MixedCMap};
+            match encoding_name.as_slice() {
+                b"" | b"Identity-H" | b"Identity-V" => Some(Japan1Codes::Identity),
+                b"H" | b"V" => Some(Japan1Codes::Jis),
+                name => MixedCMap::from_encoding_name(name).map(Japan1Codes::Mixed),
+            }
+        } else {
+            None
+        };
         let kind = FontKind::Type0 {
             cmap: Box::new(cmap),
             cid_to_gid,
@@ -1172,6 +1270,8 @@ impl LoadedFont {
             w2,
             via_unicode,
             codes_are_unicode: encoding_name.starts_with(b"Uni"),
+            std_order,
+            japan1,
         };
         let name = base_font_name(res, dict);
         let mut font = Self::finish(kind, program, to_unicode, substituted);
@@ -1251,18 +1351,29 @@ impl LoadedFont {
                 w2,
                 via_unicode,
                 codes_are_unicode,
+                std_order,
+                japan1,
             } => cmap
                 .codes(bytes)
                 .into_iter()
                 .map(|(code, len)| {
-                    let cid = cmap.cid(code);
+                    // A predefined Japanese CMap is only split into codes
+                    // here; its CIDs come from the Adobe-Japan1 tables.
+                    let cid = japan1
+                        .and_then(|j| j.cid(u16::try_from(code).ok()?))
+                        .map_or_else(|| cmap.cid(code), u32::from);
                     let gid = if *via_unicode {
                         let text = self
                             .to_unicode
                             .as_ref()
                             .and_then(|t| t.unicode(code))
                             .and_then(|s| s.chars().next())
-                            .or_else(|| char::from_u32(code).filter(|_| *codes_are_unicode));
+                            .or_else(|| char::from_u32(code).filter(|_| *codes_are_unicode))
+                            .or_else(|| std_order.and_then(|o| o.unicode(cid)))
+                            .or_else(|| {
+                                (*japan1)?;
+                                crate::cjk_cid::japan1_cid_to_char(u16::try_from(cid).ok()?)
+                            });
                         text.and_then(|c| {
                             self.program
                                 .as_ref()?
@@ -1315,5 +1426,44 @@ impl LoadedFont {
             cache.insert(gid, path.clone());
         }
         path
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An sfnt with `head`, `loca` (`loca_len` bytes) and `maxp` tables.
+    fn sfnt(format: i16, glyphs: u16, loca_len: usize) -> Vec<u8> {
+        let tables: [(&[u8; 4], usize); 3] = [(b"head", 54), (b"loca", loca_len), (b"maxp", 6)];
+        let mut out = vec![0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0];
+        let mut off = 12 + 16 * tables.len();
+        for (tag, len) in tables {
+            out.extend_from_slice(tag);
+            out.extend_from_slice(&[0; 4]);
+            out.extend_from_slice(&(off as u32).to_be_bytes());
+            out.extend_from_slice(&(len as u32).to_be_bytes());
+            off += len;
+        }
+        let mut head = vec![0; 54];
+        head[50..52].copy_from_slice(&format.to_be_bytes());
+        out.extend_from_slice(&head);
+        out.extend(std::iter::repeat_n(0, loca_len));
+        out.extend_from_slice(&[0, 0, 0x50, 0, 0, 0]);
+        let n = out.len();
+        out[n - 2..].copy_from_slice(&glyphs.to_be_bytes());
+        out
+    }
+
+    #[test]
+    fn index_to_loc_format_is_repaired_or_rejected() {
+        let format = |d: &[u8]| i16::from_be_bytes([d[12 + 48 + 50], d[12 + 48 + 51]]);
+        // Valid: untouched.
+        assert_eq!(format(&repair_sfnt(sfnt(1, 10, 44)).unwrap()), 1);
+        // Out of range, but the loca length tells the format.
+        assert_eq!(format(&repair_sfnt(sfnt(256, 10, 44)).unwrap()), 1);
+        assert_eq!(format(&repair_sfnt(sfnt(256, 10, 22)).unwrap()), 0);
+        // Byte-swapped tables: the glyph count does not fit the loca table.
+        assert!(repair_sfnt(sfnt(256, 10240, 5284)).is_none());
     }
 }

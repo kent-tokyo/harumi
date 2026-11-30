@@ -53,6 +53,8 @@ pub(crate) enum ShaderKind {
 pub(crate) struct GState {
     pub(crate) ctm: Transform,
     pub(crate) clip: Option<Arc<Mask>>,
+    /// Device-space bounds of `clip` (`[x0, y0, x1, y1]`), when clipped.
+    pub(crate) clip_bounds: Option<[f32; 4]>,
     pub(crate) soft_mask: Option<Arc<Mask>>,
     pub(crate) fill: PaintSrc,
     pub(crate) stroke: PaintSrc,
@@ -74,6 +76,7 @@ impl GState {
         Self {
             ctm,
             clip: None,
+            clip_bounds: None,
             soft_mask: None,
             fill: PaintSrc::Solid(Some([0.0, 0.0, 0.0])),
             stroke: PaintSrc::Solid(Some([0.0, 0.0, 0.0])),
@@ -196,6 +199,47 @@ fn shader_of(parsed: shading::ParsedShading, transform: Transform) -> DeviceShad
             kind: ShaderKind::Gradient(parsed.shader),
             transform,
         },
+    }
+}
+
+/// `Mask::intersect_path`, but only blending inside the path's device
+/// bounds (everything outside them is cleared): clipping to a small path
+/// on a large page then costs little more than the path itself.
+fn intersect_mask(mask: &mut Mask, path: &Path, rule: FillRule, aa: bool, ctm: Transform) {
+    let (w, h) = (mask.width() as usize, mask.height() as usize);
+    let Some(b) = path.clone().transform(ctm).map(|p| p.bounds()) else {
+        mask.clear();
+        return;
+    };
+    let clamp = |v: f32, hi: usize| (v.max(0.0) as usize).min(hi);
+    let (x0, x1) = (
+        clamp(b.left().floor() - 1.0, w),
+        clamp(b.right().ceil() + 1.0, w),
+    );
+    let (y0, y1) = (
+        clamp(b.top().floor() - 1.0, h),
+        clamp(b.bottom().ceil() + 1.0, h),
+    );
+    if x0 >= x1 || y0 >= y1 {
+        mask.clear();
+        return;
+    }
+    let Some(mut sub) = Mask::new(w as u32, h as u32) else {
+        return;
+    };
+    sub.fill_path(path, rule, aa, ctm);
+    let data = mask.data_mut();
+    data[..y0 * w].fill(0);
+    data[y1 * w..].fill(0);
+    let sub = sub.data();
+    for y in y0..y1 {
+        let row = &mut data[y * w..(y + 1) * w];
+        row[..x0].fill(0);
+        row[x1..].fill(0);
+        for (a, &m) in row[x0..x1].iter_mut().zip(&sub[y * w + x0..y * w + x1]) {
+            let p = u16::from(*a) * u16::from(m) + 128;
+            *a = ((p + (p >> 8)) >> 8) as u8;
+        }
     }
 }
 
@@ -377,8 +421,12 @@ impl<'a> Renderer<'a> {
         let Some(paint) = self.paint_for(&src, self.gs.stroke_alpha, ctm) else {
             return;
         };
+        // Like Pdfium and Poppler, never stroke thinner than one device
+        // pixel: thin rules stay solid instead of fading to grey.
+        let scale = transform_scale(ctm);
+        let min_width = if scale > 0.0 { 1.0 / scale } else { 0.0 };
         let mut stroke = Stroke {
-            width: self.gs.line_width.max(0.0),
+            width: self.gs.line_width.max(min_width),
             miter_limit: self.gs.miter_limit.max(1.0),
             line_cap: self.gs.line_cap,
             line_join: self.gs.line_join,
@@ -403,7 +451,7 @@ impl<'a> Renderer<'a> {
         let mask = match &self.gs.clip {
             Some(existing) => {
                 let mut m = (**existing).clone();
-                m.intersect_path(path, rule, self.anti_alias, ctm);
+                intersect_mask(&mut m, path, rule, self.anti_alias, ctm);
                 m
             }
             None => {
@@ -415,12 +463,25 @@ impl<'a> Renderer<'a> {
             }
         };
         self.gs.clip = Some(Arc::new(mask));
+        if let Some(b) = path.clone().transform(ctm).map(|p| p.bounds()) {
+            let new = [b.left(), b.top(), b.right(), b.bottom()];
+            self.gs.clip_bounds = Some(match self.gs.clip_bounds {
+                Some(o) => [
+                    o[0].max(new[0]),
+                    o[1].max(new[1]),
+                    o[2].min(new[2]),
+                    o[3].min(new[3]),
+                ],
+                None => new,
+            });
+        }
     }
 
     /// Clip to an empty region (nothing will paint).
     pub(crate) fn clip_empty(&mut self) {
         if let Some(m) = Mask::new(self.target.width(), self.target.height()) {
             self.gs.clip = Some(Arc::new(m));
+            self.gs.clip_bounds = Some([0.0; 4]);
         }
     }
 
@@ -1148,6 +1209,10 @@ impl<'a> Renderer<'a> {
         let saved_gs = std::mem::replace(&mut self.gs, GState::new(cell_ctm));
         let saved_stack = std::mem::take(&mut self.stack);
         let saved_hidden = std::mem::replace(&mut self.hidden, 0);
+        // `scn` may come between building a path and painting it: keep the
+        // caller's pending path out of the cell.
+        let saved_path = std::mem::replace(&mut self.path, PathBuilder::new());
+        let saved_clip = self.pending_clip.take();
         if uncolored {
             self.gs.fill = PaintSrc::Solid(Some(tint));
             self.gs.stroke = PaintSrc::Solid(Some(tint));
@@ -1166,6 +1231,8 @@ impl<'a> Renderer<'a> {
         );
         self.depth -= 1;
         self.text = saved_text;
+        self.path = saved_path;
+        self.pending_clip = saved_clip;
         self.hidden = saved_hidden;
         self.stack = saved_stack;
         self.gs = saved_gs;
@@ -1204,11 +1271,24 @@ impl<'a> Renderer<'a> {
         let path = match bbox {
             Some(b) => rect_path(b[0], b[1], b[2], b[3]).map(|p| (p, ctm)),
             None => {
-                // Cover the whole target: map the device rectangle back into
-                // user space so the path is drawn with the CTM.
+                // Cover the whole target (or just the clip's bounds): map the
+                // device rectangle back into user space so the path is drawn
+                // with the CTM.
                 let inv = ctm.invert();
                 let (w, h) = (self.target.width() as f32, self.target.height() as f32);
-                inv.and_then(|_| rect_path(0.0, 0.0, w, h))
+                let [x0, y0, x1, y1] = match self.gs.clip_bounds {
+                    Some([x0, y0, x1, y1]) => [
+                        (x0.floor() - 1.0).max(0.0),
+                        (y0.floor() - 1.0).max(0.0),
+                        (x1.ceil() + 1.0).min(w),
+                        (y1.ceil() + 1.0).min(h),
+                    ],
+                    None => [0.0, 0.0, w, h],
+                };
+                if x1 <= x0 || y1 <= y0 {
+                    return;
+                }
+                inv.and_then(|_| rect_path(x0, y0, x1, y1))
                     .and_then(|p| p.transform(inv?))
                     .map(|p| (p, ctm))
             }

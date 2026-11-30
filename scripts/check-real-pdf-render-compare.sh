@@ -8,6 +8,8 @@
 #
 # usage: scripts/check-real-pdf-render-compare.sh [output.json]
 # env:   CORPUS_DIR, PDFIUM_LIBRARY_PATH (skip the Pdfium download),
+#        HARUMI_CJK_FALLBACK (CJK font file for harumi; defaults to the
+#        system Japanese font fc-match picks, as Pdfium and Poppler use one),
 #        SCALE (default 1.5), MAX_PAGES (default 3), DIFF_DIR (side-by-side
 #        PNGs of disagreeing pages)
 set -euo pipefail
@@ -64,6 +66,11 @@ if skipped:
 PY
 fi
 
+if [[ -z "${HARUMI_CJK_FALLBACK:-}" ]] && command -v fc-match >/dev/null; then
+    cjk="$(fc-match -f '%{file}' 'sans:lang=ja' 2>/dev/null || true)"
+    if [[ -f "$cjk" ]]; then export HARUMI_CJK_FALLBACK="$cjk"; fi
+fi
+
 cargo build --release --manifest-path "$tool_root/Cargo.toml" --quiet
 target_dir="${CARGO_TARGET_DIR:-$tool_root/target}"
 if [[ "$target_dir" != /* ]]; then target_dir="$repo_root/$target_dir"; fi
@@ -73,7 +80,7 @@ if [[ -n "${DIFF_DIR:-}" ]]; then args+=(--diff-dir "$DIFF_DIR"); fi
 
 python3 "$repo_root/scripts/real-pdf-report.py" provenance "$output_path" release
 python3 - "$output_path" "$(pdftoppm -v 2>&1 | head -1)" "$PDFIUM_LIBRARY_PATH" <<'PY'
-import hashlib, json, pathlib, sys
+import hashlib, json, os, pathlib, sys
 path = pathlib.Path(sys.argv[1])
 report = json.loads(path.read_text())
 lib = pathlib.Path(sys.argv[3])
@@ -85,5 +92,10 @@ report["provenance"]["pdfium"] = {
     "library_sha256": hashlib.sha256(lib.read_bytes()).hexdigest(),
 }
 report["provenance"]["poppler"] = sys.argv[2]
+cjk = os.environ.get("HARUMI_CJK_FALLBACK")
+report["provenance"]["harumi_cjk_fallback"] = (
+    {"file": pathlib.Path(cjk).name, "sha256": hashlib.sha256(pathlib.Path(cjk).read_bytes()).hexdigest()}
+    if cjk else None
+)
 path.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n")
 PY
