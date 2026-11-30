@@ -1154,3 +1154,55 @@ fn repeated_glyphs_match_and_honour_the_clip() {
     assert!(dark_pixels(&out, [0, 60, 100, 90]) > 300);
     assert_eq!(dark_pixels(&out, [101, 60, 200, 100]), 0);
 }
+
+#[test]
+fn small_luminosity_soft_mask_keeps_its_backdrop_outside_the_group() {
+    // A 20×20 mask group with a white backdrop: the page outside the group's
+    // BBox stays visible, the black square inside it hides the fill.
+    let bytes = pdf_with(
+        "/GS1 gs 1 0 0 rg 0 0 200 100 re f",
+        |doc| {
+            let group = doc.add_object(Stream::new(
+                dictionary! {
+                    "Type" => "XObject", "Subtype" => "Form",
+                    "BBox" => vec![10.into(), 10.into(), 30.into(), 30.into()],
+                    "Group" => dictionary! { "S" => "Transparency", "CS" => "DeviceGray" },
+                },
+                b"0 g 10 10 20 20 re f".to_vec(),
+            ));
+            dictionary! { "ExtGState" => dictionary! { "GS1" => dictionary! {
+                "SMask" => dictionary! { "S" => "Luminosity", "G" => group, "BC" => vec![1.into()] },
+            } } }
+        },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 150, 50), [255, 0, 0, 255]);
+    assert_eq!(px(&out, 20, 80), [255, 255, 255, 255]);
+}
+
+#[test]
+fn page_sized_pattern_fill_under_a_small_clip() {
+    // A pattern fill of the whole page, clipped to a small rectangle.
+    let bytes = pdf_with(
+        "q 20 20 40 40 re W n /Pattern cs /P1 scn 0 0 200 100 re f Q",
+        |doc| {
+            let pat = doc.add_object(Stream::new(
+                dictionary! {
+                    "PatternType" => 1, "PaintType" => 1, "TilingType" => 1,
+                    "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+                    "XStep" => 10, "YStep" => 10, "Resources" => Dictionary::new(),
+                },
+                b"0 0 1 rg 0 0 10 10 re f".to_vec(),
+            ));
+            dictionary! { "Pattern" => dictionary! { "P1" => pat } }
+        },
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let out = doc.render_page(1, &RenderOptions::new()).unwrap();
+    assert_eq!(px(&out, 40, 60), [0, 0, 255, 255]);
+    assert_eq!(px(&out, 100, 50), [255, 255, 255, 255]);
+    assert_eq!(px(&out, 10, 60), [255, 255, 255, 255]);
+}
