@@ -169,7 +169,7 @@ pub(crate) fn generate<'a>(
         b"Highlight" | b"Underline" | b"StrikeOut" | b"Squiggly" => {
             let q = points(res, annot, b"QuadPoints")?;
             let c = stroke?;
-            for quad in q.chunks_exact(8) {
+            for quad in q.as_chunks::<8>().0 {
                 markup(out, subtype, quad, c);
             }
             if subtype == b"Highlight" {
@@ -303,7 +303,7 @@ fn points(res: &Res, annot: &Dictionary, key: &[u8]) -> Option<Vec<f32>> {
 }
 
 fn polyline(out: &mut String, v: &[f32]) {
-    for (i, p) in v.chunks_exact(2).enumerate() {
+    for (i, p) in v.as_chunks::<2>().0.iter().enumerate() {
         let _ = writeln!(out, "{} {} {}", p[0], p[1], if i == 0 { "m" } else { "l" });
     }
 }
@@ -455,8 +455,10 @@ fn text_string(res: &Res, obj: &Object) -> Option<String> {
     };
     if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
         let units: Vec<u16> = rest
-            .chunks_exact(2)
-            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_be_bytes(*c))
             .collect();
         return Some(String::from_utf16_lossy(&units));
     }
