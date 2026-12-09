@@ -1,0 +1,13 @@
+name: harumi CodeQL config
+
+# Analyze only code that ships (the library, harumi-ai, harumi-mcp) plus
+# workflows and helper scripts. The tools/ crates are dev-only benchmarks and
+# comparison harnesses with their own large dependency graphs (pdfium etc.);
+# loading their manifests dominated Rust extraction time under default setup.
+paths-ignore:
+  - tools
+  - wasm-demo
+  - benches
+  - examples
+  - tests
+  - target
