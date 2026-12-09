@@ -9,6 +9,7 @@ quick start. Use these documents for focused reference:
 - [PDF ecosystem contract](PDF_ECOSYSTEM.md): comparison rules and evidence assets
 - [Roadmap](../ROADMAP.md): current priorities and open work
 - [Changelog](../CHANGELOG.md): version history
+- [Migration guide](MIGRATION.md): upgrading from 1.1.x
 - [Security policy](../SECURITY.md): how to report vulnerabilities
 
 Companion crates:
