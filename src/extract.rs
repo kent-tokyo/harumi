@@ -3246,7 +3246,10 @@ fn collect_simple_font(
             .collect()
     });
 
-    let (w_runs, dw) = collect_simple_font_widths(fd, doc);
+    let (mut w_runs, dw) = collect_simple_font_widths(fd, doc);
+    if let Some(widths) = standard_font_widths(fd, doc) {
+        w_runs = merge_standard_widths(w_runs, &widths, dw);
+    }
     let (ascent, descent) = font_ascent_descent(doc, fd);
     FontInfo {
         to_unicode,
@@ -3348,6 +3351,94 @@ fn collect_simple_font_widths(fd: &Dictionary, doc: &lopdf::Document) -> (Vec<Wi
         }],
         dw,
     )
+}
+
+/// AFM advances of a non-embedded standard 14 font (or a common alias such
+/// as Arial), per code, through the font's encoding. `None` when the font
+/// is embedded or is not one of them.
+fn standard_font_widths(fd: &Dictionary, doc: &lopdf::Document) -> Option<[Option<u32>; 256]> {
+    if !matches!(
+        fd.get(b"Subtype").ok(),
+        Some(Object::Name(n)) if matches!(n.as_slice(), b"Type1" | b"MMType1" | b"TrueType")
+    ) {
+        return None;
+    }
+    let base_font = match fd
+        .get(b"BaseFont")
+        .ok()
+        .and_then(|o| resolve_object(doc, o))
+    {
+        Some(Object::Name(n)) => std::str::from_utf8(n).ok()?,
+        _ => return None,
+    };
+    let std = crate::std_metrics::StdFont::from_base_font(base_font)?;
+    let descriptor = fd
+        .get(b"FontDescriptor")
+        .ok()
+        .and_then(|o| resolve_dict(doc, o));
+    if descriptor.is_some_and(|d| d.has(b"FontFile") || d.has(b"FontFile2") || d.has(b"FontFile3"))
+    {
+        return None;
+    }
+    let encoding = fd
+        .get(b"Encoding")
+        .ok()
+        .and_then(|o| resolve_object(doc, o));
+    let enc_dict = encoding.and_then(|o| o.as_dict().ok());
+    let has_base_encoding = match encoding {
+        Some(Object::Name(_)) => true,
+        Some(Object::Dictionary(d)) => d.has(b"BaseEncoding"),
+        _ => false,
+    };
+    let mut names: Vec<Option<&[u8]>> = vec![None; 256];
+    if let Some(Ok(Object::Array(diffs))) = enc_dict.map(|d| d.get(b"Differences")) {
+        let mut code = 0usize;
+        for obj in diffs {
+            match obj {
+                Object::Integer(n) => code = (*n).clamp(0, 256) as usize,
+                Object::Name(n) => {
+                    if let Some(slot) = names.get_mut(code) {
+                        *slot = Some(n.as_slice());
+                    }
+                    code += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    let chars = build_encoding_map(fd, doc);
+    let mut out = [None; 256];
+    for (code, slot) in out.iter_mut().enumerate() {
+        *slot = std
+            .width_for_code(
+                code as u8,
+                names[code],
+                chars.get(&(code as u16)).copied(),
+                has_base_encoding,
+            )
+            .map(u32::from);
+    }
+    Some(out)
+}
+
+/// One width run over all 256 codes: `/Widths` where it gives a width,
+/// the standard font's AFM advance elsewhere, the default width last.
+fn merge_standard_widths(runs: Vec<WidthRun>, std: &[Option<u32>; 256], dw: u32) -> Vec<WidthRun> {
+    let widths = (0..256u16)
+        .map(|code| {
+            runs.iter()
+                .find_map(|r| {
+                    let idx = usize::from(code.checked_sub(r.start_gid)?);
+                    r.widths.get(idx).copied()
+                })
+                .or(std[usize::from(code)])
+                .unwrap_or(dw)
+        })
+        .collect();
+    vec![WidthRun {
+        start_gid: 0,
+        widths,
+    }]
 }
 
 fn missing_width_from_descriptor(fd: &Dictionary, doc: &lopdf::Document) -> u32 {
