@@ -27,7 +27,7 @@ complementary roles, not a single universal ranking. See
 contract.
 
 [![Crates.io](https://img.shields.io/crates/v/harumi.svg)](https://crates.io/crates/harumi)
-[![docs.rs](https://img.shields.io/badge/docs.rs-passing-brightgreen)](https://docs.rs/harumi)
+[![docs.rs](https://docs.rs/harumi/badge.svg)](https://docs.rs/harumi)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/kent-tokyo/harumi#license)
 
 ---
@@ -46,6 +46,14 @@ doc.page(1)?
 
 doc.save("searchable.pdf")?;
 ```
+
+## Highlights
+
+- Position-aware extraction: `extract_text_runs`, per-glyph `extract_text_chars`,
+  reading-order `extract_text_ordered`, column and table detection
+- Replacement that keeps the line layout (`ReplaceOptions::fit_to_original_width`)
+- CJK TrueType/TTC embedding with subsetting and ToUnicode maps
+- Optional Pure Rust page rendering (`render`, `render-full`)
 
 ## More Info
 

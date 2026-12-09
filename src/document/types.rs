@@ -36,7 +36,7 @@ impl From<[f32; 4]> for Color {
     }
 }
 
-/// A single text placement descriptor for use with [`PageHandle::add_invisible_text_runs`].
+/// A single text placement descriptor for use with [`PageHandle::add_invisible_text_runs`](crate::PageHandle::add_invisible_text_runs).
 ///
 /// # Example
 /// ```no_run
@@ -312,7 +312,7 @@ pub struct TextFieldOptions {
     pub read_only: bool,
 }
 
-/// Options for [`PageHandle::replace_text_opts`].
+/// Options for [`PageHandle::replace_text_opts`](crate::PageHandle::replace_text_opts).
 #[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct ReplaceOptions {
@@ -400,7 +400,7 @@ impl ReplaceOptions {
     }
 }
 
-/// Placement options for [`PageHandle::replace_text_fragments_opts`].
+/// Placement options for [`PageHandle::replace_text_fragments_opts`](crate::PageHandle::replace_text_fragments_opts).
 ///
 /// Controls how the replacement text is sized, wrapped, and positioned.
 /// Construct with `FragmentReplaceOpts::default()` and override specific fields.
@@ -451,7 +451,7 @@ impl Default for FragmentReplaceOpts {
     }
 }
 
-/// One entry for [`PageHandle::replace_text_fragments_batch_opts`].
+/// One entry for [`PageHandle::replace_text_fragments_batch_opts`](crate::PageHandle::replace_text_fragments_batch_opts).
 ///
 /// Carries its own [`FragmentReplaceOpts`], enabling per-cell font size,
 /// max width, shrink-to-fit, and colour in a single batch call.
@@ -464,7 +464,7 @@ pub struct BatchEntry<'a> {
     pub opts: FragmentReplaceOpts,
 }
 
-/// Options for [`PageHandle::replace_fragments_fit_to_bbox`].
+/// Options for [`PageHandle::replace_fragments_fit_to_bbox`](crate::PageHandle::replace_fragments_fit_to_bbox).
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct FitOptions {
@@ -579,9 +579,9 @@ impl FitResult {
 }
 
 /// Reason why a [`TextFragment`](crate::TextFragment) cannot be suppressed
-/// by [`PageHandle::replace_text_fragments`].
+/// by [`PageHandle::replace_text_fragments`](crate::PageHandle::replace_text_fragments).
 ///
-/// Returned by [`PageHandle::can_suppress_fragment`].
+/// Returned by [`PageHandle::can_suppress_fragment`](crate::PageHandle::can_suppress_fragment).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FragmentReplaceFailureReason {

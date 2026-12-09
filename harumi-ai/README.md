@@ -17,11 +17,11 @@ Current release: **v0.11.0**.
 
 ```toml
 [dependencies]
-harumi-ai = "0.10"
+harumi-ai = "0.11"
 
 # optional built-in providers
-# harumi-ai = { version = "0.10", features = ["anthropic"] }
-# harumi-ai = { version = "0.10", features = ["openai"] }
+# harumi-ai = { version = "0.11", features = ["anthropic"] }
+# harumi-ai = { version = "0.11", features = ["openai"] }
 ```
 
 ```rust

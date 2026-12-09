@@ -46,6 +46,7 @@ differences are diagnostic; they are not pixel-parity evidence across renderers.
 | Poppler rendering | [`scripts/check-poppler-render-fixture.sh`](../scripts/check-poppler-render-fixture.sh) |
 | Pdfium probe | [`scripts/check-pdfium-render-fixture.sh`](../scripts/check-pdfium-render-fixture.sh), [`docs/fixtures/pdfium-render.json`](fixtures/pdfium-render.json) |
 | Render comparison | [`scripts/compare-render-artifacts.py`](../scripts/compare-render-artifacts.py), [`docs/fixtures/render-compatibility.json`](fixtures/render-compatibility.json) |
+| Real-PDF rendering vs Pdfium and Poppler | [`scripts/check-real-pdf-render-compare.sh`](../scripts/check-real-pdf-render-compare.sh), [`docs/fixtures/real-pdf-render-corpus.json`](fixtures/real-pdf-render-corpus.json), [`docs/fixtures/real-pdf-render-compare.json`](fixtures/real-pdf-render-compare.json) |
 | Real-PDF round trip | [`scripts/check-real-pdf-roundtrip.sh`](../scripts/check-real-pdf-roundtrip.sh), [`docs/fixtures/real-pdf-corpus.json`](fixtures/real-pdf-corpus.json), [`docs/fixtures/real-pdf-roundtrip.json`](fixtures/real-pdf-roundtrip.json) |
 | Same-corpus extraction | [`scripts/check-real-pdf-extract-compare.sh`](../scripts/check-real-pdf-extract-compare.sh), [`docs/fixtures/real-pdf-extract-compare.json`](fixtures/real-pdf-extract-compare.json) |
 | Flow benchmark | [`scripts/check-flow-benchmark.sh`](../scripts/check-flow-benchmark.sh), [`docs/fixtures/flow-benchmark.json`](fixtures/flow-benchmark.json) |

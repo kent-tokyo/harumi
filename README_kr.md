@@ -48,12 +48,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | 작업 | API 또는 feature |
 |---|---|
-| 텍스트와 좌표 추출 | `extract_text_runs`, `extract_text_chunks` |
+| 텍스트와 좌표 추출 | `extract_text_runs`, `extract_text_chars`, `extract_text_chunks` |
+| 읽기 순서와 다단 | `extract_text_ordered`, `detect_text_columns`, `extract_table_cells` |
 | 기존 텍스트 교체 | `replace_text`, `replace_text_preserve_font`, `replace_text_resubset` |
+| 레이아웃을 유지한 교체 | `ReplaceOptions::fit_to_original_width`(같은 줄의 뒤 텍스트는 움직이지 않음) |
 | OCR 검색 레이어 | `add_invisible_text`, `add_invisible_text_runs` |
+| CJK 글꼴 | TrueType/TTC 임베드, 서브셋, ToUnicode |
 | 페이지 조작 | 병합, 분할, 회전, 순서 변경, 북마크, 폼, 메타데이터 |
 | 도형·이미지 | `draw`, `image` feature |
 | 보고서·HTML | `flow`, `html` feature |
+| 일괄 추출 | JSON/Markdown, 페이지별 경고 |
+| 전자 서명 | `digital-signature` feature |
+| 페이지 래스터화 | `render` / `render-full` feature: `Document::render_page` |
+| 대용량·원격 파일 | `LazyDocument`는 필요한 객체만 읽음 |
 
 자세한 내용은 [기능 목록](docs/FEATURES.md), [예제](docs/EXAMPLES.md),
 [API 개요](docs/API.md)를 참조하세요.
@@ -62,6 +69,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 [`harumi-ai`](harumi-ai/README.md)는 디지털 PDF와 OCR JSON을 번역합니다. 번역 영역을
 오버레이하거나 교체하고, 넘침과 겹침을 경고합니다. 픽셀 단위 일치는 보장하지 않습니다.
+
+```toml
+[dependencies]
+harumi-ai = "0.11"
+```
 
 ## MCP 서버
 
@@ -77,7 +89,7 @@ harumi-mcp
 
 - 완전한 Unicode 줄바꿈, RTL, 세로쓰기, 브라우저 수준 CSS는 미완성 또는 제한적입니다.
 - OpenType CFF 서브셋은 지원하지 않습니다. TrueType 글꼴을 사용하세요.
-- `render` feature로 페이지를 래스터화할 수 있습니다(Pure Rust, WASM 지원). Pdfium/Poppler와 같은 출력이 필요하면 그쪽을 사용하세요.
+- `render` feature로 페이지를 래스터화할 수 있습니다(Pure Rust, WASM 지원). `render-full`은 JPEG 2000 / JBIG2 디코딩과 표준 14 글꼴 대체 글꼴을 추가합니다. Pdfium/Poppler와의 일치도는 실제 PDF 705개로 측정합니다([보고서](docs/fixtures/real-pdf-render-compare.json)). 완전히 같은 출력이 필요하면 Pdfium이나 Poppler를 사용하세요.
 - 복잡한 다단, 회전, 세로쓰기, 이미지 기반 문서는 저장 후 확인하세요.
 
 ## 문서와 개발

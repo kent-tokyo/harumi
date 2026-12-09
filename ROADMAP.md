@@ -20,8 +20,10 @@ PDF viewer or pixel-identical rendering.
    fixtures with raster comparisons.
 4. **Unicode layout** — extend line breaking, vertical writing, and bidi support
    only with explicit fixtures and bounded claims.
-5. **Renderer compatibility** — keep Poppler smoke checks and add pinned Pdfium,
-   Chrome, or Acrobat evidence when runtimes are available.
+5. **Renderer compatibility** — keep the pinned Pdfium/Poppler comparison on the
+   705-file corpus (`scripts/check-real-pdf-render-compare.sh`) free of
+   regressions, close the remaining outlier pages, and add Chrome or Acrobat
+   evidence when runtimes are available.
 
 ## Evidence policy
 
@@ -36,3 +38,8 @@ comparison contract and evidence status.
 - Existing-PDF extraction, overlay, replacement, page operations, and repairs
 - Flow/HTML pagination, tables, templates, footnotes, and layout diagnostics
 - Bulk extraction, JSON/Markdown handoff, structure audits, and WASM checks
+- Reading-order extraction (`extract_text_ordered`), per-glyph boxes, links,
+  outlines, and lazy loading of large or remote files (`LazyDocument`)
+- Layout-preserving text replacement (`ReplaceOptions::fit_to_original_width`)
+- Pure Rust page rendering (`render`, `render-full`) measured against Pdfium and
+  Poppler on real PDFs

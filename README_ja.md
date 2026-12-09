@@ -53,13 +53,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | 用途 | API・feature |
 |---|---|
-| 文字と座標の抽出 | `extract_text_runs`, `extract_text_chunks` |
+| 文字と座標の抽出 | `extract_text_runs`, `extract_text_chars`, `extract_text_chunks` |
+| 読み順・段組み | `extract_text_ordered`, `detect_text_columns`, `extract_table_cells` |
 | 既存文字の置換 | `replace_text`, `replace_text_preserve_font`, `replace_text_resubset` |
+| レイアウトを保った置換 | `ReplaceOptions::fit_to_original_width`（同じ行の後続テキストは動かない） |
 | OCR検索レイヤー | `add_invisible_text`, `add_invisible_text_runs` |
+| CJKフォント | TrueType/TTC の埋め込み、サブセット化、ToUnicode |
 | ページ操作 | 結合、分割、回転、並べ替え、しおり、フォーム、メタデータ |
 | 図形・画像 | `draw`、`image` feature |
 | 帳票・HTML | `flow`、`html` feature |
 | 一括抽出 | JSON/Markdown、ページ単位の警告 |
+| 電子署名 | `digital-signature` feature |
+| ページのラスター化 | `render` / `render-full` feature: `Document::render_page` |
+| 大きなファイル・リモートファイル | `LazyDocument` は必要なオブジェクトだけを読む |
 
 詳細は[機能一覧](docs/FEATURES.md)、[コード例](docs/EXAMPLES.md)、
 [API概要](docs/API.md)を参照してください。
@@ -72,7 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```toml
 [dependencies]
-harumi-ai = "0.10"
+harumi-ai = "0.11"
 ```
 
 ## MCPサーバー
@@ -89,7 +95,7 @@ harumi-mcp
 
 - 完全なUnicode改行、RTL、縦書き、ブラウザ相当のCSSは未完了または限定対応です。
 - OpenType CFFのサブセット化には対応していません。TrueTypeを使用してください。
-- `render` feature でページをラスター化できます（Pure Rust・WASM 対応）。Pdfium や Poppler と同一の出力が必要な場合はそれらを使ってください。
+- `render` feature でページをラスター化できます（Pure Rust・WASM 対応）。`render-full` は JPEG 2000 / JBIG2 のデコードと標準14フォントの代替フォントを追加します。Pdfium・Poppler との一致度は実PDF 705件で測定しています（[レポート](docs/fixtures/real-pdf-render-compare.json)）。完全に同一の出力が必要な場合は Pdfium や Poppler を使ってください。
 - 複雑な段組み、回転、縦書き、画像上の文字は保存後に目視確認してください。
 
 ## ドキュメントと開発

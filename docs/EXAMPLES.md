@@ -58,6 +58,68 @@ let n = doc.page(1)?.replace_text("Hello", "こんにちは", font)?;
 doc.save("translated.pdf")?;
 ```
 
+## Replace text without moving the rest of the line
+
+`fit_to_original_width` compresses (and, if needed, shrinks) a longer
+replacement into the width of the original text. Text after it on the same
+line keeps its position.
+
+```rust
+use harumi::{Document, ReplaceOptions};
+
+let mut doc = Document::from_file("form.pdf")?;
+// `ReplaceOptions` is non-exhaustive: start from the default and set fields.
+let mut opts = ReplaceOptions::default();
+opts.fit_to_original_width = true;
+opts.fit_min_horizontal_scale = Some(0.8); // compress to 80 % first
+opts.fit_min_font_scale = Some(0.6);       // then shrink the font to 60 %
+let n = doc.page(1)?.replace_text_preserve_font_opts("Name", "Full legal name", opts)?;
+doc.save("form-edited.pdf")?;
+```
+
+## Text in reading order and column detection
+
+```rust
+use harumi::{Document, detect_text_columns};
+
+let doc = Document::from_file("paper.pdf")?;
+
+// Lines with word spacing; columns, vertical CJK and RTL lines in reading order.
+for line in doc.extract_text_ordered(1)?.lines() {
+    println!("{line}");
+}
+
+// Column zones from positioned fragments.
+let (page_w, _) = doc.page_size(1)?;
+let runs = doc.extract_text_runs(1)?;
+for col in detect_text_columns(&runs, page_w) {
+    println!("column {:.0}..{:.0} pt", col.x_start, col.x_end);
+}
+
+// One box per glyph, e.g. for highlights or hit testing.
+for ch in doc.extract_text_chars(1)? {
+    println!("{:?} {:?}", ch.text, ch.bbox);
+}
+```
+
+## Render a page (`render` feature)
+
+```rust
+use harumi::{Document, RenderOptions};
+
+let doc = Document::from_file("input.pdf")?;
+let page = doc.render_page(1, &RenderOptions::new().with_fit(800, 800))?;
+// page.data is RGBA8, page.width x page.height pixels.
+for w in &page.warnings {
+    eprintln!("{w:?}");
+}
+```
+
+Enable `render-full` for built-in JPEG 2000 / JBIG2 decoding and standard 14
+font substitutes. `doc.fallback_families(1)?` lists the non-embedded font
+families a page needs; pass font bytes for them with
+`RenderOptions::with_fallback_fonts`.
+
 ## FlowDocument with auto-pagination (`flow` feature)
 
 ```rust

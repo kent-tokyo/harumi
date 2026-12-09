@@ -10,6 +10,8 @@
 | CJK font subsetting is complex | One `embed_font()` call — only used glyphs are included, GIDs correctly remapped; GSUB/GPOS/variable-font tables stripped for macOS Preview and PSPDFKit compatibility |
 | Need to preserve existing page content | Overlay mode appends new content; replacement modes rewrite only targeted content streams |
 | Need page previews or thumbnails | `doc.render_page(n, &RenderOptions::new().with_fit(w, h))` returns RGBA8 (`render` feature); tiles via `with_region`, shared `RenderCache` across renders and threads |
+| Need full-fidelity rasterization (JPEG 2000, JBIG2, non-embedded standard fonts) | `render-full` feature (`render` + `jpx` + `jbig2` + `standard-fonts`; needs Rust 1.92). Agreement with Pdfium and Poppler is measured on 705 real PDFs ([report](fixtures/real-pdf-render-compare.json)) |
+| Need to know which system fonts a page needs for rendering | `doc.fallback_families(page)` / `fallback_families_all()` (`render` feature) list the non-embedded font families to supply through `FontFallbacks` |
 | Need to run in WASM / Lambda / cross-compile | Pure Rust — zero C/C++ dependencies |
 | Need OCR text at specific coordinates | `add_invisible_text` / batch `add_invisible_text_runs` |
 | Need to stamp a watermark on PDFs | `add_text(color)` overlays visible text in any RGB color |
@@ -25,9 +27,14 @@
 | Need to create a PDF from scratch (no existing file) | `Document::new(size)` creates a blank 1-page PDF; add pages with `insert_blank_page` |
 | Need to split a PDF into separate files | `extract_pages` returns a new `Document` with the specified pages in any order |
 | Need to extract text positions from an existing PDF | `extract_text_runs` decodes CID fonts and standard simple fonts (Type1, TrueType, Type3, WinAnsi, etc.) |
+| Need per-glyph boxes (highlight, hit testing, redaction) | `doc.extract_text_chars(page)` returns one `TextChar` per glyph with `origin`, `advance`, and `bbox` |
+| Need page text in reading order | `doc.extract_text_ordered(page)` returns lines with word spacing, multi-column blocks, vertical CJK columns (right to left), and RTL lines in logical order |
+| Need the displayed page size | `doc.page_size(page)` returns the CropBox size with `/Rotate` and `/UserUnit` applied |
+| Need to open a large or remote PDF without reading all of it | `LazyDocument::open(source)` + `load_page(n)` fetch only the objects a page uses; `ChunkedSource` reports the byte ranges still missing |
 | Need to read or write PDF metadata (title, author…) | `doc.metadata()` reads `/Info`; `doc.set_metadata(&meta)` writes it |
 | Need to replace text in an existing PDF (new font) | `page.replace_text(old, new, font)` rewrites the content stream in-place; returns the match count as `usize`; automatic font-switching and width compensation |
 | Need to replace text using the original font | `page.replace_text_preserve_font(old, new)` — no `FontHandle` needed; returns match count; validates glyphs eagerly (not at `save()`) |
+| Need replaced text to keep the line layout | `ReplaceOptions::fit_to_original_width = true` with `replace_text_preserve_font_opts` compresses (`Tz`) and then shrinks a longer replacement into the original width; text after it on the same line does not move. `fit_width_factor` allows extra room; `replace_text_resubset_opts` with `wrap_to_original_width` wraps instead |
 | Need to check replaceability without modifying | `page.can_replace_text(old, new)` — pure read-only scan; returns match count or `Err(FontCharNotMapped)` |
 | Need to draw an ellipse or circle | `add_ellipse(rect, color, opacity, filled, stroke_width)` (`draw` feature) |
 | Need fill + stroke on same shape | pass `filled=true` and `stroke_width>0` to `add_ellipse` / `add_polygon` / `add_path` — uses PDF `B` operator |
@@ -37,7 +44,9 @@
 | Need to extract an embedded image from a scanned PDF | `extract_page_image` returns JPEG or PNG bytes (`image` feature); scanned PDFs only |
 | Need clickable URL links in a PDF | `add_link_url([x, y, w, h], url)` — invisible URI annotation; click opens the URL in any viewer |
 | Need internal navigation links (TOC) | `add_link_internal([x, y, w, h], target_page)` — jumps to a page within the same document |
+| Need to read existing links | `doc.links(page)` returns `Link { rect, quad_points, target }` with `LinkTarget::Uri` or `LinkTarget::Page` |
 | Need a bookmarks / navigation outline | `add_bookmark(title, page, y)` — flat PDF outline entries; CJK titles stored as UTF-16BE automatically |
+| Need to read an existing outline | `doc.outline()` returns a tree of `OutlineItem { title, page, y, children }` |
 | Need page numbers / running headers–footers on every page | `FlowOptions { header: Some(hf), footer: Some(hf), .. }` with `HeaderFooter` (`flow` feature); `{{page}}` / `{{total}}` substituted at render |
 | Need headings to auto-generate outline entries | `FlowOptions { auto_bookmarks: true, .. }` (default) — every `push_heading` creates a bookmark |
 | Need a named bookmark at a Flow position | `FlowDocument::push_bookmark(title, level)` records a deterministic outline destination at the current page position |
