@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A dead-code warning when building with only the `draw` feature.
+- Non-embedded standard 14 fonts (and aliases such as `Arial`,
+  `TimesNewRoman`, `CourierNew`) without `/Widths`, or with codes outside
+  `FirstChar..LastChar`, now advance by Adobe's AFM metrics in both text
+  extraction and rendering. Character boxes from `extract_text_chars` no
+  longer advance by 1 em per glyph and line up with the drawn text (#166).
 
 ## [1.28.0] — 2026-11-30
 

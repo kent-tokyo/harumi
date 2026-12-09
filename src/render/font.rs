@@ -990,13 +990,34 @@ impl LoadedFont {
                 }
             }
         }
+        // A non-embedded standard 14 font (or an alias such as Arial)
+        // without a /Widths entry for a code advances by Adobe's AFM
+        // metrics, the same widths text extraction uses.
+        let std_widths: Option<Vec<Option<f32>>> = substituted
+            .then(|| crate::std_metrics::StdFont::from_base_font(&base_font_name(res, dict)))
+            .flatten()
+            .map(|std| {
+                let base_table = base.unwrap_or(&crate::extract::STANDARD_ENCODING);
+                (0..256usize)
+                    .map(|code| {
+                        let name = names[code].as_deref();
+                        let ch = name
+                            .and_then(crate::extract::glyph_name_to_char)
+                            .or(base_table[code]);
+                        std.width_for_code(code as u8, name, ch, base.is_some())
+                            .map(f32::from)
+                    })
+                    .collect()
+            });
+        let std_width = |code: usize| std_widths.as_ref().and_then(|w| w[code]);
         let Some(prog) = program else {
             return Self::finish(
                 FontKind::Simple {
                     gids: vec![None; 256],
                     widths: pdf_widths
                         .iter()
-                        .map(|w| w.unwrap_or(missing_width) / 1000.0)
+                        .enumerate()
+                        .map(|(c, w)| w.or_else(|| std_width(c)).unwrap_or(missing_width) / 1000.0)
                         .collect(),
                 },
                 None,
@@ -1142,6 +1163,9 @@ impl LoadedFont {
         let widths = (0..256)
             .map(|c| {
                 pdf_widths[c].map(|w| w / 1000.0).unwrap_or_else(|| {
+                    if let Some(w) = std_width(c) {
+                        return w / 1000.0;
+                    }
                     if has_widths && !substituted {
                         return missing_width / 1000.0;
                     }
@@ -1472,6 +1496,25 @@ mod tests {
         let n = out.len();
         out[n - 2..].copy_from_slice(&glyphs.to_be_bytes());
         out
+    }
+
+    /// A non-embedded standard 14 font without /Widths advances by the
+    /// AFM metrics, as text extraction does (issue #166).
+    #[test]
+    fn standard14_without_widths_uses_afm_advances() {
+        let doc = lopdf::Document::with_version("1.7");
+        let res = Res::new(&doc);
+        let mut dict = Dictionary::new();
+        dict.set("Type", "Font");
+        dict.set("Subtype", "Type1");
+        dict.set("BaseFont", "Helvetica");
+        let font = LoadedFont::load(&res, &dict, &FontFallbacks::default());
+        let widths: Vec<f32> = font
+            .decode(b"Hello")
+            .iter()
+            .map(|g| (g.width * 1000.0).round())
+            .collect();
+        assert_eq!(widths, [722.0, 556.0, 222.0, 222.0, 556.0]);
     }
 
     #[test]

@@ -83,6 +83,7 @@ mod lazy;
 mod reading_text;
 mod replace;
 mod resubset;
+mod std_metrics;
 
 #[cfg(feature = "svg")]
 mod svg;
