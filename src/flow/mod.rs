@@ -3475,7 +3475,7 @@ impl FlowDocument {
     /// Applies page decoration to the current page and all pages created later.
     ///
     /// Call this before adding body content to the current page so the
-    /// background is emitted behind text. Use [`push_section_with_decoration`]
+    /// background is emitted behind text. Use [`push_section_with_decoration`](Self::push_section_with_decoration)
     /// when changing decoration at a section boundary.
     pub fn set_page_decoration(&mut self, decoration: PageDecoration) -> Result<()> {
         if self.content_y > 0.0 {

@@ -96,7 +96,7 @@ pub struct TextFragment {
     ///
     /// Use together with [`source_op_start`](Self::source_op_start) and
     /// [`source_op_end`](Self::source_op_end) to locate the originating `Tj`/`TJ`
-    /// operator for [`PageHandle::replace_text_fragments`].
+    /// operator for [`PageHandle::replace_text_fragments`](crate::PageHandle::replace_text_fragments).
     pub source_stream: Option<usize>,
     /// Byte offset of the first byte of the `Tj` or `TJ` keyword in the
     /// decompressed content stream identified by `source_stream`.
@@ -116,18 +116,18 @@ pub struct TextFragment {
     /// 2. **Unsupported XObject nesting** — the fragment came from a deeply-nested
     ///    Form XObject whose stream could not be located during extraction.
     ///
-    /// Use [`PageHandle::can_suppress_fragment`] to detect unsuppressible fragments
-    /// before calling [`PageHandle::replace_text_fragments_batch`] or
-    /// [`PageHandle::replace_text_fragments_batch_opts`].
+    /// Use [`PageHandle::can_suppress_fragment`](crate::PageHandle::can_suppress_fragment) to detect unsuppressible fragments
+    /// before calling [`PageHandle::replace_text_fragments_batch`](crate::PageHandle::replace_text_fragments_batch) or
+    /// [`PageHandle::replace_text_fragments_batch_opts`](crate::PageHandle::replace_text_fragments_batch_opts).
     /// For per-character PDFs, fall back to an **overlay approach**: draw a cover
-    /// rectangle with [`PageHandle::add_rect`] and place translated text on top
-    /// with [`PageHandle::add_text`].
+    /// rectangle with [`PageHandle::add_rect`](crate::PageHandle::add_rect) and place translated text on top
+    /// with [`PageHandle::add_text`](crate::PageHandle::add_text).
     pub source_op_end: Option<usize>,
     /// `lopdf` `ObjectId` `(object_number, generation_number)` of the Form XObject
     /// stream that produced this fragment.  `None` for fragments extracted from page
     /// content streams.  When set, `source_stream` is `None`.
     ///
-    /// Pass to [`PageHandle::replace_text_fragments`] alongside `source_op_start` /
+    /// Pass to [`PageHandle::replace_text_fragments`](crate::PageHandle::replace_text_fragments) alongside `source_op_start` /
     /// `source_op_end` to suppress this fragment's originating operator inside the
     /// XObject stream.
     pub source_xobject: Option<(u32, u16)>,
@@ -1489,8 +1489,8 @@ impl TableCell {
 ///
 /// A merged fragment retains only the **predecessor's** `source_op_start` /
 /// `source_op_end`.  The tail fragment's operator offset is discarded.  If you
-/// pass merged fragments to [`PageHandle::replace_text_fragments_batch`] or
-/// [`PageHandle::suppress_text_where`], only the predecessor's `Tj` is
+/// pass merged fragments to [`PageHandle::replace_text_fragments_batch`](crate::PageHandle::replace_text_fragments_batch) or
+/// [`PageHandle::suppress_text_where`](crate::PageHandle::suppress_text_where), only the predecessor's `Tj` is
 /// suppressed; the tail's `Tj` remains in the content stream.
 ///
 /// To avoid incomplete suppression, apply suppression on the **original**
@@ -6390,8 +6390,8 @@ pub struct LayoutIssue {
 /// Page-level aggregate quality summary derived from a batch of [`RegionFitPlan`]s.
 ///
 /// Build one with [`PageFitSummary::from_plans`] after calling
-/// [`Document::plan_text_for_regions`] or
-/// [`Document::plan_text_for_regions_with_policy`].  Use the summary to decide
+/// [`Document::plan_text_for_regions`](crate::Document::plan_text_for_regions) or
+/// [`Document::plan_text_for_regions_with_policy`](crate::Document::plan_text_for_regions_with_policy).  Use the summary to decide
 /// whether a translated page meets quality gates before writing the final PDF.
 ///
 /// # Example
@@ -6411,15 +6411,15 @@ pub struct LayoutIssue {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct PageFitSummary {
-    /// Number of regions where [`FitResult::overflow`] is `true`.
+    /// Number of regions where [`FitResult::overflow`](crate::FitResult::overflow) is `true`.
     pub overflow_count: usize,
     /// Number of unique classified collisions across all regions in the batch.
     ///
     /// Each `(index_a, index_b)` pair is counted once, even if it appears in
     /// multiple `RegionFitPlan.collisions` lists.
     pub collision_count: usize,
-    /// Number of regions where [`FitResult::status`] is [`PlacementStatus::Shrunk`]
-    /// or [`PlacementStatus::ShrunkToMin`].
+    /// Number of regions where [`FitResult::status`](crate::FitResult::status) is [`PlacementStatus::Shrunk`](crate::PlacementStatus::Shrunk)
+    /// or [`PlacementStatus::ShrunkToMin`](crate::PlacementStatus::ShrunkToMin).
     pub shrunk_count: usize,
     /// The largest [`Collision::overlap_area`] across all unique collisions, or `0.0`
     /// if there are none.

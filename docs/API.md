@@ -171,6 +171,13 @@ let pt    = harumi::ocr::pixel_size_to_pt(pixel_size, image_dpi);
 | `svg` | Supported SVG subset → one vector PDF page |
 | `digital-signature` | `verify_signatures`, `add_signature_field`, `sign_document` |
 | `json` | Versioned bulk-extraction JSON |
+| `render` | `Document::render_page`, `render_size`, `RenderOptions`, `RenderCache`, `fallback_families` — Pure Rust rasterization to RGBA8 |
+| `jpx` | Built-in JPEG 2000 (`JPXDecode`) decoding for `render` (Rust 1.92) |
+| `jbig2` | Built-in JBIG2 (`JBIG2Decode`) decoding for `render` (Rust 1.92) |
+| `standard-fonts` | Built-in substitutes for the non-embedded standard 14 fonts (about 290 KB) |
+| `render-full` | `render` + `jpx` + `jbig2` + `standard-fonts` |
+
+The MSRV is Rust 1.88. Only `jpx`, `jbig2` and `render-full` need Rust 1.92.
 
 ---
 
@@ -199,7 +206,8 @@ NotoSansCJKkr-Regular.ttf  (Korean)
 harumi
 ├── lopdf v0.46          — parse and modify existing PDF object graph
 ├── skrifa               — font metadata and glyph metrics
-└── [internal TTF subsetter] — pure-Rust TrueType subsetting (no external crates)
+├── [internal TTF subsetter] — pure-Rust TrueType subsetting (no external crates)
+└── tiny-skia (`render`)  — rasterization
 ```
 
 Flow/HTML generation is a new-document typesetting path. It does not promise

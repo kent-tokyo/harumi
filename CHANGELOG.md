@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- READMEs (English, Japanese, Korean, Chinese) list reading-order
+  extraction, column detection, layout-preserving replacement,
+  `render-full` and `LazyDocument`, and point to `harumi-ai` 0.11.
+- `docs/FEATURES.md`, `docs/EXAMPLES.md` and `docs/API.md` cover
+  `extract_text_ordered`, `extract_text_chars`, `links`, `outline`,
+  `page_size`, `LazyDocument`, `ReplaceOptions::fit_to_original_width`,
+  `render_page`, `fallback_families` and the `render`, `jpx`, `jbig2`,
+  `standard-fonts` and `render-full` features.
+- `docs/PDF_ECOSYSTEM.md` lists the real-PDF render comparison; the roadmap
+  reflects it.
+- Crate docs list the newer APIs and every feature flag, and 30 broken
+  intra-doc links are fixed (`cargo doc` builds without warnings).
+
 ## [1.28.1] — 2026-12-09
 
 ### Added

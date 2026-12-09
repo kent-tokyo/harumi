@@ -65,8 +65,10 @@ or manipulate pages. `save_to_bytes()` is available for in-memory workflows.
 
 | Task | API or feature |
 |---|---|
-| Extract text and coordinates | `extract_text_runs`, `extract_text_chunks` |
+| Extract text and coordinates | `extract_text_runs`, `extract_text_chars`, `extract_text_chunks` |
+| Reading order and columns | `extract_text_ordered`, `detect_text_columns`, `extract_table_cells` |
 | Replace existing text | `replace_text`, `replace_text_preserve_font`, `replace_text_resubset` |
+| Keep the layout when replacing | `ReplaceOptions::fit_to_original_width`: later text on the line stays put |
 | Add OCR/search text | `add_invisible_text`, `add_invisible_text_runs` |
 | CJK fonts | TrueType/TTC embedding, subsetting, ToUnicode maps |
 | Pages and structure | merge, split, rotate, reorder, bookmarks, forms, metadata |
@@ -74,7 +76,8 @@ or manipulate pages. `save_to_bytes()` is available for in-memory workflows.
 | New paginated documents | `flow` and `html` features |
 | Bulk handoff | JSON/Markdown extraction and page-level warnings |
 | Digital signatures | `digital-signature` feature |
-| Page rasterization | `render` feature: `Document::render_page` |
+| Page rasterization | `render` / `render-full` features: `Document::render_page` |
+| Large or remote files | `LazyDocument` reads only the objects it needs |
 
 See [FEATURES.md](docs/FEATURES.md) for the complete API list and
 [EXAMPLES.md](docs/EXAMPLES.md) for focused code samples.
@@ -88,7 +91,7 @@ It does not perform OCR or guarantee pixel-identical output.
 
 ```toml
 [dependencies]
-harumi-ai = "0.10"
+harumi-ai = "0.11"
 ```
 
 ## MCP server

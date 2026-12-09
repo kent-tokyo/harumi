@@ -256,7 +256,7 @@ impl<'doc> PageHandle<'doc> {
     ///
     /// Bold is simulated with PDF render mode 2 (fill+stroke).
     /// Italic is simulated with a 12° horizontal shear text matrix.
-    /// Both may be combined. Color and font size work the same as [`add_text`].
+    /// Both may be combined. Color and font size work the same as [`add_text`](Self::add_text).
     ///
     /// `position` is `[x, y]` in PDF points (origin: bottom-left of page).
     /// `color` is `[r, g, b]` where each component is in `0.0..=1.0`.
@@ -290,7 +290,7 @@ impl<'doc> PageHandle<'doc> {
         Ok(())
     }
 
-    /// Like [`add_text_styled`] but also sets the PDF `Tc` (character spacing) operator.
+    /// Like [`add_text_styled`](Self::add_text_styled) but also sets the PDF `Tc` (character spacing) operator.
     ///
     /// `char_spacing` is in PDF text-space points. Negative values compress characters
     /// (useful when translated text is slightly wider than the original bounding box);
@@ -630,7 +630,7 @@ impl<'doc> PageHandle<'doc> {
         Ok(count)
     }
 
-    /// Like [`replace_text_resubset`], but wraps `new_text` to multiple lines if it exceeds the line width.
+    /// Like [`replace_text_resubset`](Self::replace_text_resubset), but wraps `new_text` to multiple lines if it exceeds the line width.
     ///
     /// # Parameters
     /// - `old_text`: Text to find
@@ -883,7 +883,7 @@ impl<'doc> PageHandle<'doc> {
     /// glyph is no longer rendered.  `new_text` is then queued as a new visible
     /// text run at the position of the first trackable fragment.
     ///
-    /// Equivalent to [`replace_text_fragments_opts`] with
+    /// Equivalent to [`replace_text_fragments_opts`](Self::replace_text_fragments_opts) with
     /// [`FragmentReplaceOpts::default()`].
     ///
     /// **Offset stability warning:** This method rewrites the content stream in-place.
@@ -1039,7 +1039,7 @@ impl<'doc> PageHandle<'doc> {
 
     /// Replace text for multiple logical lines in a single content-stream pass.
     ///
-    /// Unlike calling [`replace_text_fragments`] or [`replace_text_fragments_opts`]
+    /// Unlike calling [`replace_text_fragments`](Self::replace_text_fragments) or [`replace_text_fragments_opts`](Self::replace_text_fragments_opts)
     /// repeatedly, this method collects **all** suppression targets up-front and
     /// rewrites each content stream **exactly once**.  This prevents byte-offset
     /// shift: after one rewrite, subsequent entries that target the same stream would
@@ -2724,7 +2724,7 @@ impl<'doc> PageHandle<'doc> {
     }
 
     /// Draws debug overlay rectangles on this page showing source boxes,
-    /// placement boxes, and collision rectangles from a set of [`RegionFitPlan`]s.
+    /// placement boxes, and collision rectangles from a set of [`RegionFitPlan`](crate::RegionFitPlan)s.
     ///
     /// Useful for visually inspecting layout quality after a planning pass —
     /// e.g. load the original PDF, call `plan_text_for_regions_with_policy`, then

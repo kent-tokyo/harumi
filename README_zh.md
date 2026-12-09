@@ -46,12 +46,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | 用途 | API 或 feature |
 |---|---|
-| 提取文本和坐标 | `extract_text_runs`、`extract_text_chunks` |
+| 提取文本和坐标 | `extract_text_runs`、`extract_text_chars`、`extract_text_chunks` |
+| 阅读顺序与分栏 | `extract_text_ordered`、`detect_text_columns`、`extract_table_cells` |
 | 替换现有文本 | `replace_text`、`replace_text_preserve_font`、`replace_text_resubset` |
+| 保持版面的替换 | `ReplaceOptions::fit_to_original_width`（同一行后面的文本不移动） |
 | OCR 搜索层 | `add_invisible_text`、`add_invisible_text_runs` |
+| CJK 字体 | TrueType/TTC 嵌入、子集化、ToUnicode |
 | 页面操作 | 合并、拆分、旋转、排序、书签、表单、元数据 |
 | 图形与图像 | `draw`、`image` feature |
 | 报告与 HTML | `flow`、`html` feature |
+| 批量提取 | JSON/Markdown、按页警告 |
+| 数字签名 | `digital-signature` feature |
+| 页面光栅化 | `render` / `render-full` feature：`Document::render_page` |
+| 大文件与远程文件 | `LazyDocument` 只读取需要的对象 |
 
 详情请看[功能列表](docs/FEATURES.md)、[代码示例](docs/EXAMPLES.md)和
 [API 概览](docs/API.md)。
@@ -60,6 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 [`harumi-ai`](harumi-ai/README.md) 可翻译数字 PDF 和 OCR JSON。它可以覆盖或替换翻译
 区域，并报告溢出与重叠。它不保证像素级一致。
+
+```toml
+[dependencies]
+harumi-ai = "0.11"
+```
 
 ## MCP 服务器
 
@@ -75,7 +87,7 @@ harumi-mcp
 
 - 完整 Unicode 换行、RTL、竖排和浏览器级 CSS 尚未完成或仅有限支持。
 - 不支持 OpenType CFF 子集化，请使用 TrueType 字体。
-- 可通过 `render` feature 将页面光栅化（纯 Rust，支持 WASM）。需要与 Pdfium/Poppler 完全一致的输出时请使用它们。
+- 可通过 `render` feature 将页面光栅化（纯 Rust，支持 WASM）。`render-full` 增加 JPEG 2000 / JBIG2 解码和标准 14 字体的替代字体。与 Pdfium/Poppler 的一致程度在 705 个真实 PDF 上测量（[报告](docs/fixtures/real-pdf-render-compare.json)）。需要完全一致的输出时请使用 Pdfium 或 Poppler。
 - 复杂分栏、旋转、竖排或图像文字应在保存后检查。
 
 ## 文档与开发

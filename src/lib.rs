@@ -1,7 +1,8 @@
 //! # harumi
 //!
 //! Pure-Rust PDF library — CJK font embedding (Chinese/Japanese/Korean),
-//! OCR text overlay, text extraction, HTML→PDF, page merge/split.
+//! OCR text overlay, position-aware text extraction, layout-preserving text
+//! replacement, HTML→PDF, page merge/split, and optional page rendering.
 //! Zero C/C++ dependencies. WASM-compatible.
 //!
 //! ## Use cases
@@ -13,7 +14,11 @@
 //! | PDF watermark / stamp | `add_text` · `add_text_with_rotation` |
 //! | Scanned PDF → searchable | `add_invisible_text` + hOCR helpers (`ocr` feature) |
 //! | HTML → PDF | `render_html_to_pdf` (`html` feature) |
-//! | PDF text replacement | `replace_text` · `replace_text_resubset` |
+//! | Reading order / columns | `extract_text_ordered` · `extract_text_chars` · [`detect_text_columns`] · [`extract_table_cells`] |
+//! | PDF text replacement | `replace_text` · `replace_text_preserve_font` · `replace_text_resubset` |
+//! | Layout-preserving replacement | `replace_text_preserve_font_opts` with [`ReplaceOptions::fit_to_original_width`] |
+//! | Page previews / thumbnails | `render_page` (`render` feature) |
+//! | Large or remote files | [`LazyDocument`] reads only the objects a page needs |
 //! | Page merge / split | `merge_from` · `extract_pages` |
 //! | Digital signature creation | `sign_document` · `add_signature_field` (`digital-signature` feature) |
 //! | WASM / Edge / Lambda | All APIs — zero C/C++ dependencies |
@@ -69,7 +74,13 @@
 //! | `flow`              | `FlowDocument` auto-pagination builder + headers/footers | none |
 //! | `html`              | HTML→PDF renderer; enables `flow` | none (internal tokenizer) |
 //! | `digital-signature` | Create and verify PKCS#7/CMS signatures | RustCrypto crates |
-//! | `render`            | Page rasterisation to RGBA8 (`render_page`) | `tiny-skia` |
+//! | `json`              | Versioned bulk-extraction JSON | `serde`, `serde_json` |
+//! | `svg`               | Supported SVG subset → one vector PDF page; enables `draw` | `roxmltree` |
+//! | `render`            | Page rasterisation to RGBA8 (`render_page`) | `tiny-skia` and Pure Rust decoders |
+//! | `jpx`               | JPEG 2000 decoding for `render` (Rust 1.92) | `hayro-jpeg2000` |
+//! | `jbig2`             | JBIG2 decoding for `render` (Rust 1.92) | `hayro-jbig2` |
+//! | `standard-fonts`    | Built-in standard 14 font substitutes for `render` (~290 KB) | none |
+//! | `render-full`       | `render` + `jpx` + `jbig2` + `standard-fonts` | as above |
 
 mod agl;
 mod chunk;
