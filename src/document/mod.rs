@@ -1075,7 +1075,7 @@ impl Document {
     /// This is crate-private because it is used by the SVG converter to model
     /// SVG group opacity. The group's children are composited first, then the
     /// resulting group is blended once with the destination page.
-    #[cfg(feature = "draw")]
+    #[cfg(feature = "svg")]
     pub(crate) fn overlay_from_with_opacity(
         &mut self,
         other: Document,

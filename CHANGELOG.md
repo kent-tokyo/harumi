@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `docs/MIGRATION.md`: upgrade guide from 1.1.x to the current 1.x, including
+  WebAssembly notes.
+- CI builds the `draw` feature alone for `wasm32-unknown-unknown` with warnings
+  as errors.
+
+### Fixed
+
+- A dead-code warning when building with only the `draw` feature.
+
 ## [1.28.0] — 2026-11-30
 
 ### Added

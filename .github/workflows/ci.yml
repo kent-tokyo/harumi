@@ -79,6 +79,9 @@ jobs:
       - name: Build (wasm32, default features)
         if: ${{ !cancelled() }}
         run: cargo build --target wasm32-unknown-unknown
+      - name: Build (wasm32, draw only, warnings are errors)
+        if: ${{ !cancelled() }}
+        run: cargo rustc --lib --target wasm32-unknown-unknown --features draw -- -D warnings
       - name: Build (wasm32, draw+ocr+flow features)
         if: ${{ !cancelled() }}
         run: cargo build --target wasm32-unknown-unknown --features draw,ocr,flow
