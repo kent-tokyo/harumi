@@ -114,7 +114,7 @@ harumi-mcp
   ([report](docs/fixtures/real-pdf-render-compare.json)).
 - Always inspect complex edited output with a renderer.
 
-Current releases: **harumi v1.28.0**, **harumi-ai v0.11.0**.
+Current releases: **harumi v1.28.1**, **harumi-ai v0.11.0**.
 See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), and the
 [documentation index](docs/README.md) for priorities and history.
 

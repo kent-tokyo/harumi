@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.28.1] — 2026-12-09
+
 ### Added
 
 - `docs/MIGRATION.md`: upgrade guide from 1.1.x to the current 1.x, including
