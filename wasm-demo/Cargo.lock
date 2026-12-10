@@ -363,6 +363,7 @@ name = "harumi"
 version = "1.28.1"
 dependencies = [
  "aes",
+ "encoding_rs",
  "getrandom",
  "lopdf",
  "skrifa",
