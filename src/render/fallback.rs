@@ -15,7 +15,7 @@ const MAX_DEPTH: usize = 16;
 #[derive(Default)]
 struct Scan {
     seen: HashSet<ObjectId>,
-    found: [bool; 5],
+    found: [bool; FallbackFamily::COUNT],
 }
 
 impl Scan {

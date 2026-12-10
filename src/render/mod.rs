@@ -263,19 +263,47 @@ pub enum FallbackFamily {
     SansSerif,
     /// Monospaced Latin text (Courier and similar).
     Monospace,
-    /// Japanese / CJK serif (Mincho, Song, Ming, Batang).
+    /// Japanese serif (Mincho), and the serif for any CJK script whose own
+    /// family below is not set.
     Mincho,
-    /// Japanese / CJK sans-serif (Gothic, Hei, Gulim).
+    /// Japanese sans-serif (Gothic), and the sans-serif for any CJK script
+    /// whose own family below is not set.
     Gothic,
+    /// Simplified Chinese serif (Song, e.g. SimSun). Falls back to
+    /// [`Mincho`](Self::Mincho) when not set.
+    SongSC,
+    /// Simplified Chinese sans-serif (Hei, e.g. SimHei). Falls back to
+    /// [`Gothic`](Self::Gothic) when not set.
+    HeiSC,
+    /// Traditional Chinese serif (Ming, e.g. MingLiU). Falls back to
+    /// [`Mincho`](Self::Mincho) when not set.
+    MingTC,
+    /// Traditional Chinese sans-serif (Hei, e.g. Microsoft JhengHei). Falls
+    /// back to [`Gothic`](Self::Gothic) when not set.
+    HeiTC,
+    /// Korean serif (Batang, Myeongjo). Falls back to
+    /// [`Mincho`](Self::Mincho) when not set.
+    BatangKR,
+    /// Korean sans-serif (Gulim, Dotum, Gothic). Falls back to
+    /// [`Gothic`](Self::Gothic) when not set.
+    GothicKR,
 }
 
 impl FallbackFamily {
-    pub(crate) const ALL: [FallbackFamily; 5] = [
+    pub(crate) const COUNT: usize = 11;
+
+    pub(crate) const ALL: [FallbackFamily; Self::COUNT] = [
         FallbackFamily::SansSerif,
         FallbackFamily::Serif,
         FallbackFamily::Monospace,
         FallbackFamily::Gothic,
         FallbackFamily::Mincho,
+        FallbackFamily::HeiSC,
+        FallbackFamily::SongSC,
+        FallbackFamily::HeiTC,
+        FallbackFamily::MingTC,
+        FallbackFamily::GothicKR,
+        FallbackFamily::BatangKR,
     ];
 
     fn slot(self) -> usize {
@@ -285,6 +313,31 @@ impl FallbackFamily {
             FallbackFamily::Monospace => 2,
             FallbackFamily::Mincho => 3,
             FallbackFamily::Gothic => 4,
+            FallbackFamily::SongSC => 5,
+            FallbackFamily::HeiSC => 6,
+            FallbackFamily::MingTC => 7,
+            FallbackFamily::HeiTC => 8,
+            FallbackFamily::BatangKR => 9,
+            FallbackFamily::GothicKR => 10,
+        }
+    }
+
+    /// The family used in place of this one when it has no font: the
+    /// script-specific CJK families map to [`Mincho`](Self::Mincho) (serif)
+    /// or [`Gothic`](Self::Gothic) (sans-serif); the rest map to themselves.
+    ///
+    /// Callers that only supply Mincho / Gothic can map the families that
+    /// [`Document::fallback_families`](crate::Document::fallback_families)
+    /// reports through this.
+    pub fn generic(self) -> FallbackFamily {
+        match self {
+            FallbackFamily::SongSC | FallbackFamily::MingTC | FallbackFamily::BatangKR => {
+                FallbackFamily::Mincho
+            }
+            FallbackFamily::HeiSC | FallbackFamily::HeiTC | FallbackFamily::GothicKR => {
+                FallbackFamily::Gothic
+            }
+            other => other,
         }
     }
 }
@@ -306,7 +359,7 @@ impl FallbackFamily {
 /// ```
 #[derive(Clone, Default)]
 pub struct FontFallbacks {
-    fonts: [Option<(std::sync::Arc<[u8]>, u32)>; 5],
+    fonts: [Option<(std::sync::Arc<[u8]>, u32)>; FallbackFamily::COUNT],
 }
 
 impl std::fmt::Debug for FontFallbacks {
@@ -359,67 +412,145 @@ impl FontFallbacks {
     /// Families with no font found stay empty.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_system() -> Self {
-        let candidates: [(FallbackFamily, &[&str]); 5] = [
+        // `(path, face index)`; the Noto CJK collections hold JP, KR, SC, TC
+        // and HK faces in that order.
+        let candidates: [(FallbackFamily, &[(&str, u32)]); FallbackFamily::COUNT] = [
             (
                 FallbackFamily::Serif,
                 &[
-                    "C:\\Windows\\Fonts\\times.ttf",
-                    "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
-                    "/Library/Fonts/Times New Roman.ttf",
-                    "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
-                    "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf",
-                    "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+                    ("C:\\Windows\\Fonts\\times.ttf", 0),
+                    ("/System/Library/Fonts/Supplemental/Times New Roman.ttf", 0),
+                    ("/Library/Fonts/Times New Roman.ttf", 0),
+                    (
+                        "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+                        0,
+                    ),
+                    ("/usr/share/fonts/liberation/LiberationSerif-Regular.ttf", 0),
+                    ("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", 0),
                 ],
             ),
             (
                 FallbackFamily::SansSerif,
                 &[
-                    "C:\\Windows\\Fonts\\arial.ttf",
-                    "/System/Library/Fonts/Supplemental/Arial.ttf",
-                    "/Library/Fonts/Arial.ttf",
-                    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-                    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                    ("C:\\Windows\\Fonts\\arial.ttf", 0),
+                    ("/System/Library/Fonts/Supplemental/Arial.ttf", 0),
+                    ("/Library/Fonts/Arial.ttf", 0),
+                    (
+                        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                        0,
+                    ),
+                    ("/usr/share/fonts/liberation/LiberationSans-Regular.ttf", 0),
+                    ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
                 ],
             ),
             (
                 FallbackFamily::Monospace,
                 &[
-                    "C:\\Windows\\Fonts\\cour.ttf",
-                    "/System/Library/Fonts/Supplemental/Courier New.ttf",
-                    "/Library/Fonts/Courier New.ttf",
-                    "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-                    "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
-                    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+                    ("C:\\Windows\\Fonts\\cour.ttf", 0),
+                    ("/System/Library/Fonts/Supplemental/Courier New.ttf", 0),
+                    ("/Library/Fonts/Courier New.ttf", 0),
+                    (
+                        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+                        0,
+                    ),
+                    ("/usr/share/fonts/liberation/LiberationMono-Regular.ttf", 0),
+                    ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
                 ],
             ),
             (
                 FallbackFamily::Mincho,
                 &[
-                    "C:\\Windows\\Fonts\\yumin.ttf",
-                    "C:\\Windows\\Fonts\\msmincho.ttc",
-                    "/System/Library/Fonts/ヒラギノ明朝 ProN.ttc",
-                    "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
-                    "/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc",
-                    "/usr/share/fonts/opentype/ipafont-mincho/ipam.ttf",
+                    ("C:\\Windows\\Fonts\\yumin.ttf", 0),
+                    ("C:\\Windows\\Fonts\\msmincho.ttc", 0),
+                    ("/System/Library/Fonts/ヒラギノ明朝 ProN.ttc", 0),
+                    ("/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc", 0),
+                    ("/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc", 0),
+                    ("/usr/share/fonts/opentype/ipafont-mincho/ipam.ttf", 0),
                 ],
             ),
             (
                 FallbackFamily::Gothic,
                 &[
-                    "C:\\Windows\\Fonts\\YuGothR.ttc",
-                    "C:\\Windows\\Fonts\\msgothic.ttc",
-                    "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
-                    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-                    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-                    "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
+                    ("C:\\Windows\\Fonts\\YuGothR.ttc", 0),
+                    ("C:\\Windows\\Fonts\\msgothic.ttc", 0),
+                    ("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", 0),
+                    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
+                    ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 0),
+                    ("/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", 0),
+                ],
+            ),
+            (
+                FallbackFamily::SongSC,
+                &[
+                    ("C:\\Windows\\Fonts\\simsun.ttc", 0),
+                    ("/System/Library/Fonts/Supplemental/Songti.ttc", 0),
+                    ("/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc", 2),
+                    ("/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc", 2),
+                ],
+            ),
+            (
+                FallbackFamily::HeiSC,
+                &[
+                    ("C:\\Windows\\Fonts\\msyh.ttc", 0),
+                    ("C:\\Windows\\Fonts\\simhei.ttf", 0),
+                    ("/System/Library/Fonts/PingFang.ttc", 0),
+                    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2),
+                    ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 2),
+                ],
+            ),
+            (
+                FallbackFamily::MingTC,
+                &[
+                    ("C:\\Windows\\Fonts\\mingliu.ttc", 0),
+                    ("/System/Library/Fonts/Supplemental/Songti.ttc", 0),
+                    ("/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc", 3),
+                    ("/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc", 3),
+                ],
+            ),
+            (
+                FallbackFamily::HeiTC,
+                &[
+                    ("C:\\Windows\\Fonts\\msjh.ttc", 0),
+                    ("/System/Library/Fonts/PingFang.ttc", 0),
+                    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 3),
+                    ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 3),
+                ],
+            ),
+            (
+                FallbackFamily::BatangKR,
+                &[
+                    ("C:\\Windows\\Fonts\\batang.ttc", 0),
+                    ("/System/Library/Fonts/Supplemental/AppleMyungjo.ttf", 0),
+                    ("/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc", 1),
+                    ("/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc", 1),
+                ],
+            ),
+            (
+                FallbackFamily::GothicKR,
+                &[
+                    ("C:\\Windows\\Fonts\\malgun.ttf", 0),
+                    ("C:\\Windows\\Fonts\\gulim.ttc", 0),
+                    ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0),
+                    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 1),
+                    ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 1),
                 ],
             ),
         ];
         let mut out = Self::new();
+        // One collection file serves several families; read it once.
+        let mut loaded: std::collections::HashMap<&str, std::sync::Arc<[u8]>> =
+            std::collections::HashMap::new();
         for (family, paths) in candidates {
-            if let Some(data) = paths.iter().find_map(|p| std::fs::read(p).ok()) {
-                out = out.with(family, data);
+            let found = paths.iter().find_map(|&(path, index)| {
+                if let Some(data) = loaded.get(path) {
+                    return Some((data.clone(), index));
+                }
+                let data: std::sync::Arc<[u8]> = std::fs::read(path).ok()?.into();
+                loaded.insert(path, data.clone());
+                Some((data, index))
+            });
+            if let Some((data, index)) = found {
+                out = out.with_index(family, data, index);
             }
         }
         out

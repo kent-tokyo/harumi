@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cjk-gb1`, `cjk-cns1` and `cjk-korea1` features (and `cjk-tables` for all
+  three, included in `render-full`): Adobe-GB1, CNS1 and Korea1 CID → Unicode
+  tables, delta-encoded (about 38 / 28 / 23 KB). Non-embedded Chinese and
+  Korean CID fonts under `Identity-H/V` without `/ToUnicode` are now
+  extracted and drawn with a fallback font, as Adobe-Japan1 fonts already
+  were (#182).
+- `FallbackFamily::SongSC`, `HeiSC`, `MingTC`, `HeiTC`, `BatangKR` and
+  `GothicKR`: per-script CJK fallback fonts, chosen from `/CIDSystemInfo
+  /Ordering`, then the CMap name, then the font name (SimSun, MingLiU,
+  Batang…). When a script's family is not set, `Mincho` / `Gothic` are used
+  as before. `fallback_families` reports the script-specific family;
+  `FallbackFamily::generic` maps it to `Mincho` / `Gothic`.
+  `FontFallbacks::from_system` looks for Chinese and Korean system fonts
+  (#184).
+
+### Fixed
+
+- Text extraction decodes predefined Unicode CMaps (`Uni…-UCS2`, `-UTF16`
+  with surrogate pairs, `-UTF8`, `-UTF32`) and legacy Chinese / Korean CMaps
+  (`GBK-EUC`, `GB-EUC`, `GB-H`, `ETen-B5`, `B5pc`, `HKscs-B5`, `KSC-EUC`,
+  `KSCms-UHC`, …) of fonts without `/ToUnicode`, with character boxes split
+  like the renderer's codes (#181). The renderer reads `-UTF8` / `-UTF32`
+  codes correctly.
+- CIDs of a GB1 / CNS1 / Korea1 font are no longer emitted as Unicode code
+  points; without the collection's table they stay unmapped and a warning
+  names the feature to enable (#182).
+- The predefined CMap named just `V` is drawn vertically (#183).
+
 ### Documentation
 
 - READMEs (English, Japanese, Korean, Chinese) list reading-order

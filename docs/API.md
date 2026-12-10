@@ -175,7 +175,9 @@ let pt    = harumi::ocr::pixel_size_to_pt(pixel_size, image_dpi);
 | `jpx` | Built-in JPEG 2000 (`JPXDecode`) decoding for `render` (Rust 1.92) |
 | `jbig2` | Built-in JBIG2 (`JBIG2Decode`) decoding for `render` (Rust 1.92) |
 | `standard-fonts` | Built-in substitutes for the non-embedded standard 14 fonts (about 290 KB) |
-| `render-full` | `render` + `jpx` + `jbig2` + `standard-fonts` |
+| `cjk-gb1`, `cjk-cns1`, `cjk-korea1` | Adobe-GB1 / CNS1 / Korea1 CID → Unicode tables (about 38 / 28 / 23 KB) for non-embedded Chinese / Korean CID fonts under `Identity-H/V` without `/ToUnicode`, used by extraction and rendering (Adobe-Japan1 is always built in) |
+| `cjk-tables` | `cjk-gb1` + `cjk-cns1` + `cjk-korea1` |
+| `render-full` | `render` + `jpx` + `jbig2` + `standard-fonts` + `cjk-tables` |
 
 The MSRV is Rust 1.88. Only `jpx`, `jbig2` and `render-full` need Rust 1.92.
 

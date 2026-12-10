@@ -299,8 +299,8 @@ pub(crate) enum FontKind {
         w2: HashMap<u32, (f32, f32, f32)>,
         /// Fallback fonts are reached through Unicode, not CIDs.
         via_unicode: bool,
-        /// Codes are Unicode (a predefined `Uni…` CMap).
-        codes_are_unicode: bool,
+        /// Codes are Unicode (a predefined `Uni…` CMap) in this form.
+        unicode: Option<crate::cjk_cid::UnicodeForm>,
         /// Codes are glyph ids of a well-known Windows font whose glyph
         /// order is known (read when ToUnicode gives nothing).
         std_order: Option<StdOrder>,
@@ -309,7 +309,10 @@ pub(crate) enum FontKind {
         japan1: Option<crate::cjk_cid::Japan1Codes>,
         /// Codes of a non-embedded Chinese or Korean font under a legacy
         /// predefined CMap, read as text in that encoding.
-        legacy: Option<&'static encoding_rs::Encoding>,
+        legacy: Option<crate::cjk_cid::LegacyCodes>,
+        /// CIDs of a non-embedded Adobe-GB1 / CNS1 / Korea1 font under
+        /// `Identity-H/V`, read through the collection's CID → Unicode table.
+        collection: Option<crate::cjk_cid::Collection>,
     },
     Type3 {
         names: Vec<Option<Vec<u8>>>,
@@ -499,9 +502,81 @@ fn is_cjk_name(name: &str) -> bool {
         || !name.is_ascii()
 }
 
-/// Whether a Type0 font is CJK, from its descendant's CIDSystemInfo
-/// ordering or a Unicode CMap name.
-fn is_cjk_cid_font(res: &Res, desc: &Dictionary, encoding_name: &[u8]) -> bool {
+/// The CJK script of a non-embedded font, which picks its fallback family.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CjkScript {
+    Japanese,
+    Simplified,
+    Traditional,
+    Korean,
+}
+
+/// Script implied by a font name (SimSun, MingLiU, Batang…), if any.
+fn script_from_name(name: &str) -> Option<CjkScript> {
+    let lower = name.to_ascii_lowercase().replace([' ', '-', '_'], "");
+    let any = |keys: &[&str]| keys.iter().any(|k| lower.contains(k));
+    if any(&[
+        "batang",
+        "gulim",
+        "dotum",
+        "gungsuh",
+        "malgun",
+        "myeongjo",
+        "hygothic",
+        "hymyeongjo",
+        "nanum",
+        "applegothic",
+        "applemyungjo",
+        "sdgothic",
+        "kr",
+        "korea",
+    ]) {
+        Some(CjkScript::Korean)
+    } else if lower.starts_with("msung")
+        || lower.starts_with("mhei")
+        || any(&[
+            "mingliu", "pmingliu", "jhenghei", "dfkai", "biaukai", "heititc", "songtitc", "tc",
+            "hk", "taiwan",
+        ])
+    {
+        Some(CjkScript::Traditional)
+    } else if any(&[
+        "simsun",
+        "simhei",
+        "nsimsun",
+        "fangsong",
+        "simkai",
+        "kaiti",
+        "yahei",
+        "stsong",
+        "stheiti",
+        "stkaiti",
+        "stfangsong",
+        "songti",
+        "dengxian",
+        "sc",
+        "gb",
+    ]) {
+        Some(CjkScript::Simplified)
+    } else if any(&[
+        "mincho", "gothic", "ryumin", "kozmin", "kozgo", "heisei", "hiragino", "meiryo", "yugoth",
+        "yumin", "jp",
+    ]) {
+        Some(CjkScript::Japanese)
+    } else {
+        None
+    }
+}
+
+/// CJK script of a Type0 font, from its descendant's CIDSystemInfo
+/// ordering, then the CMap name, then the font name; `None` when the font
+/// is not CJK.
+fn cjk_script(
+    res: &Res,
+    desc: &Dictionary,
+    encoding_name: &[u8],
+    base_font: &str,
+) -> Option<CjkScript> {
     let ordering = desc
         .get(b"CIDSystemInfo")
         .ok()
@@ -510,8 +585,30 @@ fn is_cjk_cid_font(res: &Res, desc: &Dictionary, encoding_name: &[u8]) -> bool {
         .and_then(|o| res.resolve(o))
         .and_then(|o| o.as_str().ok())
         .unwrap_or(b"");
-    matches!(ordering, b"Japan1" | b"GB1" | b"CNS1" | b"Korea1")
-        || encoding_name.starts_with(b"Uni") && !encoding_name.starts_with(b"Identity")
+    match ordering {
+        b"Japan1" => return Some(CjkScript::Japanese),
+        b"GB1" => return Some(CjkScript::Simplified),
+        b"CNS1" => return Some(CjkScript::Traditional),
+        b"Korea1" => return Some(CjkScript::Korean),
+        _ => {}
+    }
+    let has = |p: &[u8]| encoding_name.windows(p.len()).any(|w| w == p);
+    if has(b"UniGB") || has(b"GBK") || has(b"GB-") || has(b"GBT-") || has(b"GBpc") {
+        return Some(CjkScript::Simplified);
+    }
+    if has(b"UniCNS") || has(b"B5") || has(b"CNS") {
+        return Some(CjkScript::Traditional);
+    }
+    if has(b"UniKS") || has(b"KSC") || has(b"UHC") {
+        return Some(CjkScript::Korean);
+    }
+    if has(b"UniJIS") || has(b"RKSJ") || has(b"EUC-") || matches!(encoding_name, b"H" | b"V") {
+        return Some(CjkScript::Japanese);
+    }
+    if encoding_name.starts_with(b"Uni") || is_cjk_name(base_font) {
+        return Some(script_from_name(base_font).unwrap_or(CjkScript::Japanese));
+    }
+    None
 }
 
 /// The fallback family the renderer would reach for first when drawing
@@ -554,7 +651,7 @@ pub(crate) fn needed_fallback(res: &Res, dict: &Dictionary) -> Option<FallbackFa
             if has_program(descriptor) {
                 return None;
             }
-            let cjk = is_cjk_cid_font(res, desc, encoding_name);
+            let cjk = cjk_script(res, desc, encoding_name, &name);
             fallback_order(&name, flags_of(res, descriptor), cjk)
                 .first()
                 .copied()
@@ -564,27 +661,53 @@ pub(crate) fn needed_fallback(res: &Res, dict: &Dictionary) -> Option<FallbackFa
             if has_program(descriptor) {
                 return None;
             }
-            fallback_order(&name, flags_of(res, descriptor), false)
+            fallback_order(&name, flags_of(res, descriptor), None)
                 .first()
                 .copied()
         }
     }
 }
 
-/// Preferred fallback families for a non-embedded font.
-fn fallback_order(base_font: &str, flags: i64, cjk: bool) -> Vec<FallbackFamily> {
+/// Preferred fallback families for a non-embedded font.  `cjk` is the
+/// script of a CJK CID font; a simple font with a CJK name is treated as
+/// CJK too.
+fn fallback_order(base_font: &str, flags: i64, cjk: Option<CjkScript>) -> Vec<FallbackFamily> {
     let lower = base_font.to_ascii_lowercase();
-    if cjk || is_cjk_name(base_font) {
+    let script = cjk.or_else(|| {
+        is_cjk_name(base_font).then(|| script_from_name(base_font).unwrap_or(CjkScript::Japanese))
+    });
+    if let Some(script) = script {
         let serif = [
-            "mincho", "ming", "song", "batang", "ryumin", "kozmin", "serif",
+            "mincho", "ming", "song", "batang", "ryumin", "kozmin", "serif", "kai", "gungsuh",
+            "myeongjo", "myungjo",
         ]
         .iter()
         .any(|k| lower.contains(k));
-        return if serif {
-            vec![FallbackFamily::Mincho, FallbackFamily::Gothic]
-        } else {
-            vec![FallbackFamily::Gothic, FallbackFamily::Mincho]
+        let (own_serif, own_sans) = match script {
+            CjkScript::Japanese => (None, None),
+            CjkScript::Simplified => (Some(FallbackFamily::SongSC), Some(FallbackFamily::HeiSC)),
+            CjkScript::Traditional => (Some(FallbackFamily::MingTC), Some(FallbackFamily::HeiTC)),
+            CjkScript::Korean => (
+                Some(FallbackFamily::BatangKR),
+                Some(FallbackFamily::GothicKR),
+            ),
         };
+        let order = if serif {
+            [
+                own_serif,
+                own_sans,
+                Some(FallbackFamily::Mincho),
+                Some(FallbackFamily::Gothic),
+            ]
+        } else {
+            [
+                own_sans,
+                own_serif,
+                Some(FallbackFamily::Gothic),
+                Some(FallbackFamily::Mincho),
+            ]
+        };
+        return order.into_iter().flatten().collect();
     }
     let mono = flags & 1 != 0 || lower.contains("courier") || lower.contains("mono");
     let serif = flags & 2 != 0
@@ -613,14 +736,14 @@ fn substitute_program(
     fallbacks: &FontFallbacks,
     base_font: &str,
     flags: i64,
-    cjk: bool,
+    cjk: Option<CjkScript>,
 ) -> Option<(Program, bool)> {
     let order = fallback_order(base_font, flags, cjk);
     if let Some(p) = sfnt_fallback(fallbacks, order.iter()) {
         return Some((p, false));
     }
     #[cfg(feature = "standard-fonts")]
-    if !cjk && !is_cjk_name(base_font) {
+    if cjk.is_none() && !is_cjk_name(base_font) {
         let (bold, italic) = style_of(base_font, flags);
         if let Some(p) = super::std_fonts::program(base_font, flags, bold, italic) {
             return Some((p, true));
@@ -962,7 +1085,7 @@ impl LoadedFont {
         let mut styled_face = false;
         if program.is_none() {
             let name = base_font_name(res, dict);
-            if let Some((p, styled)) = substitute_program(fallbacks, &name, flags, false) {
+            if let Some((p, styled)) = substitute_program(fallbacks, &name, flags, None) {
                 program = Some(p);
                 styled_face = styled;
             }
@@ -1230,7 +1353,7 @@ impl LoadedFont {
         let desc = desc.unwrap_or(&empty);
         let descriptor = desc.get(b"FontDescriptor").ok().and_then(|o| res.dict(o));
         let flags = flags_of(res, descriptor);
-        let cjk = is_cjk_cid_font(res, desc, &encoding_name);
+        let cjk = cjk_script(res, desc, &encoding_name, &base_font_name(res, dict));
         let cid_to_gid = match desc.get(b"CIDToGIDMap").ok().and_then(|o| res.resolve(o)) {
             Some(Object::Stream(s)) => res.stream_data(s),
             _ => None,
@@ -1293,8 +1416,18 @@ impl LoadedFont {
                 ordering(res, desc).as_deref(),
                 Some(b"GB1" | b"CNS1" | b"Korea1")
             ))
-        .then(|| CMap::legacy_encoding(&encoding_name))
+        .then(|| crate::cjk_cid::LegacyCodes::from_cmap_name(&encoding_name))
         .flatten();
+        let collection = ordering(res, desc)
+            .and_then(|o| crate::cjk_cid::Collection::from_ordering(&o))
+            .filter(|c| {
+                substituted
+                    && *c != crate::cjk_cid::Collection::Japan1
+                    && matches!(
+                        encoding_name.as_slice(),
+                        b"" | b"Identity-H" | b"Identity-V"
+                    )
+            });
         let kind = FontKind::Type0 {
             cmap: Box::new(cmap),
             cid_to_gid,
@@ -1303,10 +1436,11 @@ impl LoadedFont {
             dw2,
             w2,
             via_unicode,
-            codes_are_unicode: encoding_name.starts_with(b"Uni"),
+            unicode: crate::cjk_cid::UnicodeForm::from_cmap_name(&encoding_name),
             std_order,
             japan1,
             legacy,
+            collection,
         };
         let name = base_font_name(res, dict);
         let mut font = Self::finish(kind, program, to_unicode, substituted);
@@ -1385,10 +1519,11 @@ impl LoadedFont {
                 dw2,
                 w2,
                 via_unicode,
-                codes_are_unicode,
+                unicode,
                 std_order,
                 japan1,
                 legacy,
+                collection,
             } => cmap
                 .codes(bytes)
                 .into_iter()
@@ -1404,14 +1539,11 @@ impl LoadedFont {
                             .as_ref()
                             .and_then(|t| t.unicode(code))
                             .and_then(|s| s.chars().next())
-                            .or_else(|| char::from_u32(code).filter(|_| *codes_are_unicode))
+                            .or_else(|| unicode.and_then(|f| f.to_char(code, len)))
                             .or_else(|| std_order.and_then(|o| o.unicode(cid)))
+                            .or_else(|| legacy.and_then(|l| l.to_char(code, len)))
                             .or_else(|| {
-                                let bytes = code.to_be_bytes();
-                                let text = (*legacy)?
-                                    .decode_without_bom_handling(&bytes[4 - len.min(4)..])
-                                    .0;
-                                text.chars().next().filter(|&c| c != '\u{FFFD}')
+                                collection.and_then(|c| c.cid_to_char(u16::try_from(cid).ok()?))
                             })
                             .or_else(|| {
                                 (*japan1)?;
