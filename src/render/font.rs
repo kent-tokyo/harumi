@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use lopdf::{Dictionary, Object};
 use skrifa::instance::{LocationRef, Size};
-use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::outline::{DrawSettings, Engine, HintingInstance, OutlinePen, Target};
 use skrifa::raw::TableProvider;
 use skrifa::raw::ps::Sid;
 use skrifa::raw::ps::cff::CffFontRef;
@@ -45,7 +45,7 @@ impl Program {
         }
     }
 
-    fn draw(&self, gid: u32, pen: &mut Pen) -> bool {
+    fn draw(&self, gid: u32, pen: &mut Pen, hinter: Option<&HintingInstance>) -> bool {
         match self {
             Program::Sfnt { data, index } => {
                 let Ok(font) = FontRef::from_index(data, *index) else {
@@ -54,6 +54,12 @@ impl Program {
                 let Some(glyph) = font.outline_glyphs().get(GlyphId::new(gid)) else {
                     return false;
                 };
+                if let Some(hinter) = hinter {
+                    if glyph.draw(DrawSettings::hinted(hinter, true), pen).is_ok() {
+                        return true;
+                    }
+                    pen.0 = PathBuilder::new();
+                }
                 glyph
                     .draw(
                         DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
@@ -76,6 +82,59 @@ impl Program {
             }
             Program::Type1(t) => t.draw(GlyphId::new(gid), None, pen).is_ok(),
         }
+    }
+
+    fn bytecode_hinter(&self, name: &str) -> Option<HintingInstance> {
+        let Program::Sfnt { data, index } = self else {
+            return None;
+        };
+        let font = FontRef::from_index(data, *index).ok()?;
+        let outlines = font.outline_glyphs();
+        if font.glyf().is_err() {
+            return None;
+        }
+        let needs_bytecode = |name: &str| {
+            let name = name.to_ascii_lowercase();
+            [
+                "mingliu",
+                "mingli43",
+                "mingmedium",
+                "ming(for iso10646)",
+                "dfkai",
+                "dfming",
+                "dfhei",
+                "dfgirl",
+                "dfgothic-eb",
+                "dfgyosho",
+                "dfhsgothic",
+                "dfhsmincho",
+                "huatiankaiti",
+                "huatiansongti",
+                "cpop",
+            ]
+            .iter()
+            .any(|family| name.contains(family))
+        };
+        if !needs_bytecode(name)
+            && !font
+                .localized_strings(skrifa::string::StringId::FAMILY_NAME)
+                .any(|record| needs_bytecode(&record.to_string()))
+        {
+            return None;
+        }
+        // Some TrueType composites rely on instructions for their component offsets.
+        // Use one pixel per font unit so the path is still in glyph space and can
+        // be cached independently of page scale. The PDF supplies the advances.
+        HintingInstance::new(
+            &outlines,
+            Size::new(self.upem()),
+            LocationRef::default(),
+            skrifa::outline::HintingOptions {
+                engine: Engine::Interpreter,
+                target: Target::Mono,
+            },
+        )
+        .ok()
     }
 
     /// Advance width in em units, when the program knows it.
@@ -339,6 +398,7 @@ pub(crate) struct Glyph {
 pub(crate) struct LoadedFont {
     pub(crate) kind: FontKind,
     program: Option<Program>,
+    hinter: Option<HintingInstance>,
     /// Glyph space → text space.
     pub(crate) font_matrix: Transform,
     pub(crate) to_unicode: Option<CMap>,
@@ -539,7 +599,7 @@ fn script_from_name(name: &str) -> Option<CjkScript> {
         || lower.starts_with("mhei")
         || any(&[
             "mingliu", "pmingliu", "jhenghei", "dfkai", "biaukai", "heititc", "songtitc", "tc",
-            "hk", "taiwan",
+            "hk", "taiwan", "細明", "宋體", "標楷",
         ])
     {
         Some(CjkScript::Traditional)
@@ -557,6 +617,7 @@ fn script_from_name(name: &str) -> Option<CjkScript> {
         "stfangsong",
         "songti",
         "dengxian",
+        "宋体",
         "sc",
         "gb",
     ]) {
@@ -680,12 +741,16 @@ fn fallback_order(base_font: &str, flags: i64, cjk: Option<CjkScript>) -> Vec<Fa
         is_cjk_name(base_font).then(|| script_from_name(base_font).unwrap_or(CjkScript::Japanese))
     });
     if let Some(script) = script {
-        let serif = [
-            "mincho", "ming", "song", "batang", "ryumin", "kozmin", "serif", "kai", "gungsuh",
-            "myeongjo", "myungjo",
+        let serif_name = [
+            "mincho", "ming", "song", "simsun", "batang", "ryumin", "kozmin", "kai", "gungsuh",
+            "myeongjo", "myungjo", "宋", "明",
         ]
         .iter()
         .any(|k| lower.contains(k));
+        let sans_name = ["sans", "gothic", "hei", "kozgo", "gulim", "dotum", "黑"]
+            .iter()
+            .any(|k| lower.contains(k));
+        let serif = serif_name || !sans_name && (flags & 2 != 0 || lower.contains("serif"));
         let (own_serif, own_sans) = match script {
             CjkScript::Japanese => (None, None),
             CjkScript::Simplified => (Some(FallbackFamily::SongSC), Some(FallbackFamily::HeiSC)),
@@ -1031,11 +1096,18 @@ impl LoadedFont {
             .and_then(|s| res.stream_data(s))
             .map(|d| CMap::parse(&d))
             .filter(CMap::has_unicode);
-        match subtype {
+        let mut font = match subtype {
             b"Type0" => Self::load_type0(res, dict, fallbacks, to_unicode),
             b"Type3" => Self::load_type3(res, dict, to_unicode),
             _ => Self::load_simple(res, dict, fallbacks, to_unicode),
+        };
+        if !font.substituted {
+            font.hinter = font
+                .program
+                .as_ref()
+                .and_then(|program| program.bytecode_hinter(&base_font_name(res, dict)));
         }
+        font
     }
 
     fn finish(
@@ -1051,6 +1123,7 @@ impl LoadedFont {
             program,
             font_matrix: Transform::from_scale(1.0 / upem, 1.0 / upem),
             to_unicode,
+            hinter: None,
             paths: Mutex::new(HashMap::new()),
             substituted,
             synthetic_bold: false,
@@ -1476,6 +1549,7 @@ impl LoadedFont {
             program: None,
             font_matrix: fm,
             to_unicode,
+            hinter: None,
             paths: Mutex::new(HashMap::new()),
             missing: false,
             substituted: false,
@@ -1553,11 +1627,13 @@ impl LoadedFont {
                             .or_else(|| std_order.and_then(|o| o.unicode(cid)))
                             .or_else(|| legacy.and_then(|l| l.to_char(code, len)))
                             .or_else(|| {
-                                collection.and_then(|c| c.cid_to_char(u16::try_from(cid).ok()?))
+                                collection
+                                    .and_then(|c| c.cid_to_display_char(u16::try_from(cid).ok()?))
                             })
                             .or_else(|| {
                                 (*japan1)?;
-                                crate::cjk_cid::japan1_cid_to_char(u16::try_from(cid).ok()?)
+                                crate::cjk_cid::Collection::Japan1
+                                    .cid_to_display_char(u16::try_from(cid).ok()?)
                             });
                         text.and_then(|c| {
                             self.program
@@ -1599,7 +1675,7 @@ impl LoadedFont {
         }
         let path = self.program.as_ref().and_then(|prog| {
             let mut pen = Pen(PathBuilder::new());
-            if !prog.draw(gid, &mut pen) {
+            if !prog.draw(gid, &mut pen, self.hinter.as_ref()) {
                 return None;
             }
             pen.0.finish().map(Arc::new)
@@ -1617,6 +1693,22 @@ impl LoadedFont {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simsun_and_serif_flag_prefer_song() {
+        for name in ["SimSun", "NSimSun", "ABCDEF+SimSun", "宋体"] {
+            assert_eq!(fallback_order(name, 0, None)[0], FallbackFamily::SongSC);
+        }
+        assert_eq!(
+            fallback_order("Unknown", 2, Some(CjkScript::Simplified))[0],
+            FallbackFamily::SongSC,
+        );
+        assert_eq!(
+            fallback_order("SimHei", 2, Some(CjkScript::Simplified))[0],
+            FallbackFamily::HeiSC,
+        );
+        assert_eq!(fallback_order("細明體", 0, None)[0], FallbackFamily::MingTC);
+    }
 
     /// An sfnt with `head`, `loca` (`loca_len` bytes) and `maxp` tables.
     fn sfnt(format: i16, glyphs: u16, loca_len: usize) -> Vec<u8> {

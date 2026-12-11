@@ -32,9 +32,11 @@ use crate::error::Result;
 pub struct TextFragment {
     /// Decoded Unicode text.
     pub text: String,
-    /// X coordinate of the text baseline in PDF points (origin: bottom-left of visible page area).
+    /// Left edge of the run in PDF points (origin: bottom-left of visible page area).
+    /// For ordinary horizontal text this starts at the text baseline's origin.
     pub x: f32,
-    /// Y coordinate of the text baseline in PDF points (origin: bottom-left of visible page area).
+    /// Bottom edge of the run in PDF points. For ordinary horizontal text,
+    /// this is the baseline height.
     pub y: f32,
     /// Estimated text width in PDF points, computed from the font's advance widths.
     pub width: f32,
@@ -319,6 +321,10 @@ pub(crate) struct FontInfo {
     /// Maps codes of a legacy Chinese / Korean predefined CMap (GBK, Big
     /// Five, UHC, …) to CIDs before width lookup.
     pub(crate) legacy_cids: Option<crate::cjk_cid::LegacyCids>,
+    /// Maps Unicode CMap codes (including four-byte codes) to width CIDs.
+    pub(crate) unicode_cids: Option<crate::cjk_cid::UnicodeCids>,
+    /// Explicit ToUnicode entries for longer codes of a named Unicode CMap.
+    pub(crate) wide_to_unicode: BTreeMap<u32, String>,
     /// CJK collection whose CID → Unicode table was needed but is not
     /// compiled in (its cargo feature is off).
     pub(crate) missing_table: Option<crate::cjk_cid::Collection>,
@@ -343,53 +349,70 @@ impl FontInfo {
         }
     }
 
-    fn cid_for_code(&self, code: u16) -> u16 {
+    fn cid_for_code(&self, code: u32) -> Option<u16> {
+        if let Some(map) = self.unicode_cids {
+            return Some(map.cid(code));
+        }
         if let Some(legacy) = self.legacy_cids {
-            // Codes the CMap leaves out show `.notdef` (CID 0).
-            return legacy.cid(u32::from(code)).unwrap_or(0);
+            return Some(legacy.cid(code).unwrap_or(0));
         }
-        match self.code_to_cid {
-            Some(map) => map.cid(code).unwrap_or(code),
-            None => code,
-        }
+        let code = u16::try_from(code).ok()?;
+        Some(
+            self.code_to_cid
+                .and_then(|map| map.cid(code))
+                .unwrap_or(code),
+        )
     }
 
-    pub(crate) fn advance_width(&self, gid: u16) -> u32 {
-        let gid = self.cid_for_code(gid);
-        for run in &self.w_runs {
-            if gid >= run.start_gid {
-                let idx = (gid - run.start_gid) as usize;
-                if idx < run.widths.len() {
-                    return run.widths[idx];
+    pub(crate) fn advance_width(&self, code: u16) -> u32 {
+        self.advance_for_code(u32::from(code))
+    }
+
+    pub(crate) fn advance_for_code(&self, code: u32) -> u32 {
+        if let Some(cid) = self.cid_for_code(code) {
+            for run in &self.w_runs {
+                if let Some(width) = cid
+                    .checked_sub(run.start_gid)
+                    .and_then(|index| run.widths.get(usize::from(index)))
+                {
+                    return *width;
                 }
             }
         }
         self.dw
     }
 
-    /// [`advance_width`](Self::advance_width) for a code that may not fit
-    /// in two bytes (four-byte codes use the default width).
-    pub(crate) fn advance_for_code(&self, code: u32) -> u32 {
-        u16::try_from(code).map_or(self.dw, |c| self.advance_width(c))
+    pub(crate) fn vertical_advance(&self, code: u16) -> i32 {
+        self.vertical_advance_for_code(u32::from(code))
     }
 
-    /// [`vertical_advance`](Self::vertical_advance) for a code that may
-    /// not fit in two bytes.
     pub(crate) fn vertical_advance_for_code(&self, code: u32) -> i32 {
-        u16::try_from(code).map_or(self.vertical_default, |c| self.vertical_advance(c))
-    }
-
-    pub(crate) fn vertical_advance(&self, gid: u16) -> i32 {
-        let gid = self.cid_for_code(gid);
-        for run in &self.vertical_runs {
-            if gid >= run.start_gid {
-                let idx = (gid - run.start_gid) as usize;
-                if idx < run.widths.len() {
-                    return run.widths[idx];
+        if let Some(cid) = self.cid_for_code(code) {
+            for run in &self.vertical_runs {
+                if let Some(width) = cid
+                    .checked_sub(run.start_gid)
+                    .and_then(|index| run.widths.get(usize::from(index)))
+                {
+                    return *width;
                 }
             }
         }
         self.vertical_default
+    }
+
+    fn predefined_text(
+        &self,
+        code: crate::cjk_cid::PredefinedCode,
+    ) -> Option<std::borrow::Cow<'_, str>> {
+        if let Ok(raw) = u16::try_from(code.code)
+            && let Some(text) = self.to_unicode_text.get(&raw)
+        {
+            return Some(std::borrow::Cow::Borrowed(text));
+        }
+        if let Some(text) = self.wide_to_unicode.get(&code.code) {
+            return Some(std::borrow::Cow::Borrowed(text));
+        }
+        code.ch.map(|ch| std::borrow::Cow::Owned(ch.to_string()))
     }
 }
 
@@ -2111,14 +2134,21 @@ fn normalize_page_coordinates(
 ) {
     let geometry = page_geometry(doc, page_id);
     for fragment in fragments {
-        let (x, y) = transform_page_point(geometry, fragment.x, fragment.y);
-        let (width, height) = transform_page_extent(geometry, fragment.width, fragment.height);
-        fragment.x = x;
-        fragment.y = y;
-        fragment.width = width;
-        fragment.height = height;
+        let (x0, y0) = transform_page_point(geometry, fragment.x, fragment.y);
+        let (x1, y1) = transform_page_point(
+            geometry,
+            fragment.x + fragment.width,
+            fragment.y + fragment.height,
+        );
+        fragment.x = x0.min(x1);
+        fragment.y = y0.min(y1);
+        fragment.width *= geometry.user_unit;
+        fragment.height *= geometry.user_unit;
+        if geometry.rotate.rem_euclid(360) % 180 == 90 {
+            std::mem::swap(&mut fragment.width, &mut fragment.height);
+        }
         fragment.rotation_degrees =
-            normalize_rotation(fragment.rotation_degrees + geometry.rotate as f32);
+            normalize_rotation(fragment.rotation_degrees - geometry.rotate as f32);
         fragment.font_size *= geometry.user_unit;
         fragment.space_advance *= geometry.user_unit;
         fragment.tf_font_size *= geometry.user_unit;
@@ -2154,16 +2184,6 @@ pub(crate) fn transform_page_point(geometry: PageGeometry, x: f32, y: f32) -> (f
         180 => (width - local_x, height - local_y),
         270 => (height - local_y, local_x),
         _ => (local_x, local_y),
-    }
-}
-
-fn transform_page_extent(geometry: PageGeometry, width: f32, height: f32) -> (f32, f32) {
-    let width = width.abs() * geometry.user_unit;
-    let height = height.abs() * geometry.user_unit;
-    if geometry.rotate.rem_euclid(360) % 180 == 90 {
-        (height, width)
-    } else {
-        (width, height)
     }
 }
 
@@ -3068,71 +3088,85 @@ fn collect_type0_font(
     // Without ToUnicode, an Adobe-Japan1 font (typically non-embedded
     // MS-Gothic/Ryumin) can still be decoded through the collection's
     // CID -> Unicode table.
-    let encoding_name = match fd.get(b"Encoding").ok() {
-        Some(Object::Name(n)) => Some(n.as_slice()),
-        _ => None,
-    };
+    let encoding_name = fd
+        .get(b"Encoding")
+        .ok()
+        .and_then(|object| resolve_object(doc, object))
+        .and_then(|object| object.as_name().ok());
     let mut code_to_cid = None;
     let mut predefined = None;
     let mut missing_table = None;
     let collection = cid_ordering(doc, cid_dict)
         .and_then(|o| crate::cjk_cid::Collection::from_ordering(o.as_bytes()));
     let predefined_codes = encoding_name.and_then(crate::cjk_cid::PredefinedCodes::from_cmap_name);
-    if to_unicode.is_empty() && predefined_codes.is_some() {
+    let wide_to_unicode = if matches!(
+        predefined_codes,
+        Some(crate::cjk_cid::PredefinedCodes::Unicode(
+            crate::cjk_cid::UnicodeForm::Utf8
+                | crate::cjk_cid::UnicodeForm::Utf16
+                | crate::cjk_cid::UnicodeForm::Utf32
+        ))
+    ) {
+        try_parse_to_unicode_text(fd, doc)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|&(code, _)| code > u32::from(u16::MAX))
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
+    let has_to_unicode = !to_unicode.is_empty() || !to_unicode_text.is_empty();
+    if matches!(
+        predefined_codes,
+        Some(crate::cjk_cid::PredefinedCodes::Unicode(_))
+    ) || !has_to_unicode && predefined_codes.is_some()
+    {
         // Unicode and legacy Chinese/Korean CMaps: the codes are the text.
         predefined = predefined_codes;
-    } else if to_unicode.is_empty() && collection == Some(crate::cjk_cid::Collection::Japan1) {
+    } else if !has_to_unicode && collection == Some(crate::cjk_cid::Collection::Japan1) {
         use crate::cjk_cid::{Japan1Codes, MixedCMap};
         let codes = match encoding_name {
             None | Some(b"Identity-H" | b"Identity-V") => Some(Japan1Codes::Identity),
             Some(b"H" | b"V") => Some(Japan1Codes::Jis),
             Some(name) => MixedCMap::from_encoding_name(name).map(Japan1Codes::Mixed),
         };
-        match codes {
-            // Mixed one/two-byte codes do not fit the fixed two-byte code
-            // tables.
-            // Text extraction decodes them on the fly; the code -> Unicode
-            // map is still filled so text replacement can match and
-            // re-encode them.
-            Some(Japan1Codes::Mixed(m)) => {
-                code_to_cid = codes;
-                for (code, cid) in m.codes() {
-                    if let Some(ch) = crate::cjk_cid::japan1_cid_to_char(cid) {
-                        to_unicode.entry(code).or_insert(ch);
+        if let Some(codes) = codes {
+            let collection = crate::cjk_cid::Collection::Japan1;
+            let mut insert = |code, cid| {
+                insert_cid_text(collection, code, cid, &mut to_unicode, &mut to_unicode_text)
+            };
+            match codes {
+                Japan1Codes::Mixed(mixed) => {
+                    for (code, cid) in mixed.codes() {
+                        insert(code, cid);
                     }
                 }
-                to_unicode_text = to_unicode
-                    .iter()
-                    .map(|(&code, &ch)| (code, ch.to_string()))
-                    .collect();
-            }
-            Some(codes) => {
-                fill_japan1_to_unicode(codes, &mut to_unicode);
-                to_unicode_text = to_unicode
-                    .iter()
-                    .map(|(&code, &ch)| (code, ch.to_string()))
-                    .collect();
-                if codes == Japan1Codes::Jis {
-                    code_to_cid = Some(codes);
+                Japan1Codes::Identity => {
+                    for cid in 1..collection.cid_count() {
+                        insert(cid, cid);
+                    }
+                }
+                Japan1Codes::Jis => {
+                    for hi in 0x21u16..=0x7E {
+                        for lo in 0x21u16..=0x7E {
+                            let code = (hi << 8) | lo;
+                            if let Some(cid) = codes.cid(code) {
+                                insert(code, cid);
+                            }
+                        }
+                    }
                 }
             }
-            None => {}
+            code_to_cid = Some(codes);
         }
-    } else if to_unicode.is_empty()
+    } else if !has_to_unicode
         && let Some(collection) = collection
         && is_identity_cmap(fd)
     {
-        // Adobe-GB1 / CNS1 / Korea1 under Identity-H/V: the code is the CID.
         if collection.has_table() {
             for cid in 1..collection.cid_count() {
-                if let Some(ch) = collection.cid_to_char(cid) {
-                    to_unicode.insert(cid, ch);
-                }
+                insert_cid_text(collection, cid, cid, &mut to_unicode, &mut to_unicode_text);
             }
-            to_unicode_text = to_unicode
-                .iter()
-                .map(|(&code, &ch)| (code, ch.to_string()))
-                .collect();
         } else {
             missing_table = Some(collection);
         }
@@ -3141,7 +3175,7 @@ fn collect_type0_font(
     // When ToUnicode is absent and the encoding is Identity-H/V, fall back to treating
     // the 2-byte character code directly as a Unicode scalar (best-effort).  CIDs of
     // a known CJK collection are never Unicode, so they stay unmapped instead.
-    let identity_fallback = to_unicode.is_empty() && is_identity_cmap(fd) && collection.is_none();
+    let identity_fallback = !has_to_unicode && is_identity_cmap(fd) && collection.is_none();
 
     let dw = cid_dict
         .get(b"DW")
@@ -3196,6 +3230,8 @@ fn collect_type0_font(
         code_to_cid,
         predefined,
         legacy_cids: encoding_name.and_then(crate::cjk_cid::LegacyCids::from_cmap_name),
+        unicode_cids: encoding_name.and_then(crate::cjk_cid::UnicodeCids::from_cmap_name),
+        wide_to_unicode,
         missing_table,
     })
 }
@@ -3244,32 +3280,18 @@ fn cid_ordering(doc: &lopdf::Document, cid_dict: &Dictionary) -> Option<String> 
     }
 }
 
-/// Fills `to_unicode` for every code that maps to an Adobe-Japan1 CID with a
-/// known Unicode value.
-fn fill_japan1_to_unicode(
-    codes: crate::cjk_cid::Japan1Codes,
+fn insert_cid_text(
+    collection: crate::cjk_cid::Collection,
+    code: u16,
+    cid: u16,
     to_unicode: &mut BTreeMap<u16, char>,
+    to_unicode_text: &mut BTreeMap<u16, String>,
 ) {
-    use crate::cjk_cid::{Japan1Codes, japan1_cid_count, japan1_cid_to_char, jis_to_cid};
-    match codes {
-        Japan1Codes::Identity => {
-            for cid in 1..japan1_cid_count() {
-                if let Some(ch) = japan1_cid_to_char(cid) {
-                    to_unicode.insert(cid, ch);
-                }
-            }
-        }
-        Japan1Codes::Mixed(_) => {}
-        Japan1Codes::Jis => {
-            for hi in 0x21u16..=0x7E {
-                for lo in 0x21u16..=0x7E {
-                    let code = (hi << 8) | lo;
-                    if let Some(ch) = jis_to_cid(code).and_then(japan1_cid_to_char) {
-                        to_unicode.insert(code, ch);
-                    }
-                }
-            }
-        }
+    if let Some(ch) = collection.cid_to_char(cid) {
+        to_unicode.insert(code, ch);
+        to_unicode_text.insert(code, ch.to_string());
+    } else if let Some(text) = collection.cid_to_sequence(cid) {
+        to_unicode_text.insert(code, text.to_owned());
     }
 }
 
@@ -3328,6 +3350,8 @@ fn collect_simple_font(
         predefined: None,
         missing_table: None,
         legacy_cids: None,
+        unicode_cids: None,
+        wide_to_unicode: BTreeMap::new(),
         base_font,
         is_bold,
         is_italic,
@@ -3342,10 +3366,10 @@ fn collect_simple_font(
     }
 }
 
-fn try_parse_to_unicode_text(
+fn try_parse_to_unicode_text<K: Ord + TryFrom<u32>>(
     fd: &Dictionary,
     doc: &lopdf::Document,
-) -> Option<BTreeMap<u16, String>> {
+) -> Option<BTreeMap<K, String>> {
     let to_uni_ref = fd.get(b"ToUnicode").ok()?;
     let Object::Reference(to_uni_id) = to_uni_ref else {
         return None;
@@ -4398,7 +4422,7 @@ fn parse_to_unicode_cmap(bytes: &[u8]) -> BTreeMap<u16, char> {
     map
 }
 
-fn parse_to_unicode_cmap_text(bytes: &[u8]) -> BTreeMap<u16, String> {
+fn parse_to_unicode_cmap_text<K: Ord + TryFrom<u32>>(bytes: &[u8]) -> BTreeMap<K, String> {
     let mut map = BTreeMap::new();
     let Ok(text) = std::str::from_utf8(bytes) else {
         return map;
@@ -4424,7 +4448,10 @@ fn parse_to_unicode_cmap_text(bytes: &[u8]) -> BTreeMap<u16, String> {
             };
             let gid_hex = gid_hex.trim_matches(['<', '>']);
             let dst_hex = dst_hex.trim_matches(['<', '>']);
-            let Ok(gid) = u16::from_str_radix(gid_hex, 16) else {
+            let Some(gid) = u32::from_str_radix(gid_hex, 16)
+                .ok()
+                .and_then(|code| K::try_from(code).ok())
+            else {
                 continue;
             };
             if let Some(value) = hex_to_unicode_string(dst_hex) {
@@ -4437,42 +4464,46 @@ fn parse_to_unicode_cmap_text(bytes: &[u8]) -> BTreeMap<u16, String> {
             else {
                 continue;
             };
-            let Ok(lo) = u16::from_str_radix(lo_hex.trim_matches(['<', '>']), 16) else {
+            let Ok(lo) = u32::from_str_radix(lo_hex.trim_matches(['<', '>']), 16) else {
                 continue;
             };
-            let Ok(hi) = u16::from_str_radix(hi_hex.trim_matches(['<', '>']), 16) else {
+            let Ok(hi) = u32::from_str_radix(hi_hex.trim_matches(['<', '>']), 16) else {
                 continue;
             };
+            let Some(span) = hi.checked_sub(lo) else {
+                continue;
+            };
+            // Limit expansion to the maximum size of a two-byte codespace.
+            if span >= 0x1_0000 || K::try_from(lo).is_err() || K::try_from(hi).is_err() {
+                continue;
+            }
             if dst == "[" {
                 let values = line
                     .split(['<', '>', '[', ']', ' ', '\t'])
                     .filter(|part| !part.is_empty())
                     .skip(2);
-                for (offset, value) in values.enumerate() {
-                    let Some(decoded) = hex_to_unicode_string(value) else {
-                        continue;
-                    };
-                    let Some(code) = lo.checked_add(offset as u16) else {
-                        break;
-                    };
-                    if code > hi {
-                        break;
+                for (code, value) in (lo..=hi).zip(values) {
+                    if let (Ok(key), Some(decoded)) =
+                        (K::try_from(code), hex_to_unicode_string(value))
+                    {
+                        map.insert(key, decoded);
                     }
-                    map.insert(code, decoded);
                 }
             } else {
                 let dst_hex = dst.trim_matches(['<', '>']);
                 let Ok(start) = u32::from_str_radix(dst_hex, 16) else {
                     continue;
                 };
-                for offset in 0..=u32::from(hi.saturating_sub(lo)) {
+                for offset in 0..=span {
                     let Some(value) = start.checked_add(offset) else {
                         break;
                     };
-                    let Some(decoded) = char::from_u32(value).map(|ch| ch.to_string()) else {
-                        continue;
-                    };
-                    map.insert(lo + offset as u16, decoded);
+                    let dst = format!("{value:0width$X}", width = dst_hex.len());
+                    if let (Ok(key), Some(decoded)) =
+                        (K::try_from(lo + offset), hex_to_unicode_string(&dst))
+                    {
+                        map.insert(key, decoded);
+                    }
                 }
             }
         }
@@ -4952,6 +4983,14 @@ pub(crate) fn parse_literal_string(input: &[u8], mut i: usize) -> (Vec<u8>, usiz
                         out.push(b'\t');
                         i += 1;
                     }
+                    b'b' => {
+                        out.push(0x08);
+                        i += 1;
+                    }
+                    b'f' => {
+                        out.push(0x0C);
+                        i += 1;
+                    }
                     b'\\' => {
                         out.push(b'\\');
                         i += 1;
@@ -5154,7 +5193,7 @@ struct ParseCarryState {
     /// in `TextFragment::tm_origin_x` (both remain `None`).
     tm_origin_set: bool,
     /// X-scale from the most recent `Tm` matrix: √(a² + b²).
-    /// Reset to 1.0 on `BT`.  Used to scale `Td` horizontal offsets and glyph widths.
+    /// Reset to 1.0 on `BT`.  Used to scale glyph widths.
     tm_x_scale: f32,
     /// Text line matrix (T_lm) x translation.  Updated by `Tm` and by `Td` per PDF spec.
     /// On `Td`, T_m is reset to T_lm_new; accumulated glyph advances are cleared.
@@ -5318,17 +5357,12 @@ fn parse_content_stream(
                     if let (Some((Token::Number(ty), _)), Some((Token::Number(tx), _))) =
                         (top, second)
                     {
-                        // PDF spec: Td sets T_lm_new = [[1,0,0],[0,1,0],[tx,ty,1]] × T_lm
-                        // and resets T_m = T_lm_new (clears intra-line glyph-advance drift).
-                        // For axis-aligned Tm: new_lm = tx*tm_x_scale + lm_x, ty*tm_y_scale + lm_y.
-                        // For rotated Tm the full a/b/c/d matrix is required; this is an
-                        // approximation that is exact for the common axis-aligned case.
-                        let new_lm_x = tx * tm_x_scale + tm_lm_x;
-                        let new_lm_y = ty * tm_y_scale + tm_lm_y;
-                        tm_lm_x = new_lm_x;
-                        tm_lm_y = new_lm_y;
-                        x = new_lm_x;
-                        y = new_lm_y;
+                        // Translate along the text line matrix's axes and reset Tm to Tlm.
+                        let [a, b, c, d] = tm_matrix;
+                        tm_lm_x += tx * a + ty * c;
+                        tm_lm_y += tx * b + ty * d;
+                        x = tm_lm_x;
+                        y = tm_lm_y;
                         // TD also sets the text leading: TL = -ty (PDF spec §9.4.1).
                         if kw.as_slice() == b"TD" {
                             text_leading = -ty;
@@ -5338,12 +5372,10 @@ fn parse_content_stream(
                 }
                 b"T*" if in_bt => {
                     // T* ≡ `0 -TL Td` (PDF spec §9.4.1).
-                    let new_lm_x = tm_lm_x;
-                    let new_lm_y = -text_leading * tm_y_scale + tm_lm_y;
-                    tm_lm_x = new_lm_x;
-                    tm_lm_y = new_lm_y;
-                    x = new_lm_x;
-                    y = new_lm_y;
+                    tm_lm_x -= text_leading * tm_matrix[2];
+                    tm_lm_y -= text_leading * tm_matrix[3];
+                    x = tm_lm_x;
+                    y = tm_lm_y;
                     stack.clear();
                 }
                 b"Tm" if in_bt => {
@@ -5393,8 +5425,6 @@ fn parse_content_stream(
                         }
                     }
                     // Compute x-scale from the Tm a/b components: sqrt(a² + b²).
-                    // For axis-aligned Tm (no rotation) this is the horizontal scale factor
-                    // used to transform Td offsets and glyph advance widths into user space.
                     if let (Some((Token::Number(av), _)), Some((Token::Number(bv), _))) =
                         (pop_a, pop_b)
                     {
@@ -5522,6 +5552,15 @@ fn parse_content_stream(
                         // x_font_size uses the Tm x-scale for width; font_size (y-scale)
                         // is kept for height.  For uniform Tm they are equal.
                         let x_font_size = tf_font_size * tm_x_scale * horizontal_scale * scale;
+                        let placement = GlyphPlacement {
+                            ctm,
+                            tm_matrix,
+                            tf_font_size,
+                            horizontal_scale,
+                            char_spacing,
+                            word_spacing,
+                            invisible: state.cur_render_mode == 3,
+                        };
                         if let Some(frag) = decode_chars_to_fragment(
                             &char_bytes,
                             &font_name,
@@ -5548,30 +5587,21 @@ fn parse_content_stream(
                             tm_lm_ox,
                             tm_lm_oy,
                         ) {
-                            let placement = GlyphPlacement {
-                                ctm,
-                                tm_matrix,
-                                tf_font_size,
-                                horizontal_scale,
-                                char_spacing,
-                                word_spacing,
-                                invisible: state.cur_render_mode == 3,
-                            };
                             let fi = fonts.get(font_name.as_slice());
-                            let vertical = fi.is_some_and(|f| f.vertical);
+                            let exact_advance =
+                                fi.is_some_and(|f| placement.requires_glyph_advance(f));
                             let glyphs = fi
-                                .filter(|_| vertical || state.chars.is_some())
+                                .filter(|_| exact_advance || state.chars.is_some())
                                 .map(|f| shown_glyphs(&char_bytes, f));
                             if let (Some(chars), Some(f), Some(g)) =
                                 (state.chars.as_mut(), fi, glyphs.as_ref())
                             {
                                 placement.emit(chars, out.len(), g, (x, y + text_rise), f);
                             }
-                            if vertical && let Some(g) = glyphs.as_ref() {
-                                // Vertical text moves down the column, not along x.
-                                let (_, ty) = placement.total(g, true);
-                                x += tm_matrix[2] * ty;
-                                y += tm_matrix[3] * ty;
+                            if exact_advance && let (Some(f), Some(g)) = (fi, glyphs.as_ref()) {
+                                let (dx, dy) = placement.user_advance(g, f.vertical);
+                                x += dx;
+                                y += dy;
                                 out.push(frag);
                                 stack.clear();
                                 continue;
@@ -5591,10 +5621,12 @@ fn parse_content_stream(
                                 + word_spacing * tm_x_scale * horizontal_scale * n_spaces;
                             out.push(frag);
                         } else {
-                            let (adv, codes) =
-                                unmapped_string_advance(&char_bytes, &font_name, fonts);
-                            x += adv * tf_font_size * tm_x_scale * horizontal_scale
-                                + char_spacing * tm_x_scale * horizontal_scale * codes as f32;
+                            if let Some(f) = fonts.get(font_name.as_slice()) {
+                                let (dx, dy) = placement
+                                    .user_advance(&shown_glyphs(&char_bytes, f), f.vertical);
+                                x += dx;
+                                y += dy;
+                            }
                         }
                     }
                     stack.clear();
@@ -5625,7 +5657,8 @@ fn parse_content_stream(
                         let x_font_size = tf_font_size * tm_x_scale * horizontal_scale * scale;
                         let mut cur_x = x; // local-space cursor
                         let mut cur_y = y;
-                        let vertical = fonts.get(font_name.as_slice()).is_some_and(|f| f.vertical);
+                        let fi = fonts.get(font_name.as_slice());
+                        let vertical = fi.is_some_and(|f| f.vertical);
                         let placement = GlyphPlacement {
                             ctm,
                             tm_matrix,
@@ -5635,6 +5668,7 @@ fn parse_content_stream(
                             word_spacing,
                             invisible: state.cur_render_mode == 3,
                         };
+                        let exact_advance = fi.is_some_and(|f| placement.requires_glyph_advance(f));
                         for item in items {
                             match item {
                                 Token::HexStr(ref b) | Token::LitStr(ref b) => {
@@ -5665,9 +5699,8 @@ fn parse_content_stream(
                                         tm_lm_ox,
                                         tm_lm_oy,
                                     ) {
-                                        let fi = fonts.get(font_name.as_slice());
                                         let glyphs = fi
-                                            .filter(|_| vertical || state.chars.is_some())
+                                            .filter(|_| exact_advance || state.chars.is_some())
                                             .map(|f| shown_glyphs(b, f));
                                         if let (Some(chars), Some(f), Some(g)) =
                                             (state.chars.as_mut(), fi, glyphs.as_ref())
@@ -5680,10 +5713,10 @@ fn parse_content_stream(
                                                 f,
                                             );
                                         }
-                                        if vertical && let Some(g) = glyphs.as_ref() {
-                                            let (_, ty) = placement.total(g, true);
-                                            cur_x += tm_matrix[2] * ty;
-                                            cur_y += tm_matrix[3] * ty;
+                                        if exact_advance && let Some(g) = glyphs.as_ref() {
+                                            let (dx, dy) = placement.user_advance(g, vertical);
+                                            cur_x += dx;
+                                            cur_y += dy;
                                             out.push(frag);
                                             continue;
                                         }
@@ -5705,30 +5738,22 @@ fn parse_content_stream(
                                                 * horizontal_scale
                                                 * n_spaces;
                                         out.push(frag);
-                                    } else {
-                                        let (adv, codes) =
-                                            unmapped_string_advance(b, &font_name, fonts);
-                                        cur_x += adv * tf_font_size * tm_x_scale * horizontal_scale
-                                            + char_spacing
-                                                * tm_x_scale
-                                                * horizontal_scale
-                                                * codes as f32;
+                                    } else if let Some(f) = fi {
+                                        let (dx, dy) =
+                                            placement.user_advance(&shown_glyphs(b, f), vertical);
+                                        cur_x += dx;
+                                        cur_y += dy;
                                     }
                                 }
-                                Token::Number(kern) if vertical => {
-                                    // Vertical: the adjustment moves along the column.
-                                    let ty = -kern / 1000.0 * tf_font_size;
-                                    cur_x += tm_matrix[2] * ty;
-                                    cur_y += tm_matrix[3] * ty;
-                                }
                                 Token::Number(kern) => {
-                                    // Kern in TJ is in thousandths of a text-space unit;
-                                    // multiply by tf_font_size × tm_x_scale to convert to
-                                    // user space (horizontal axis).
-                                    cur_x -= kern / 1000.0
-                                        * tf_font_size
-                                        * tm_x_scale
-                                        * horizontal_scale;
+                                    let shift = -kern / 1000.0 * tf_font_size;
+                                    let (dx, dy) = if vertical {
+                                        placement.user_offset(0.0, shift)
+                                    } else {
+                                        placement.user_offset(shift * horizontal_scale, 0.0)
+                                    };
+                                    cur_x += dx;
+                                    cur_y += dy;
                                 }
                                 _ => {}
                             }
@@ -5771,51 +5796,6 @@ fn parse_content_stream(
 /// Horizontal advance, in text-space units (1/1000 em already divided out),
 /// of a string whose codes all lack a Unicode mapping.  Such strings yield no
 /// fragment, but their glyphs are drawn and move the text cursor.
-fn unmapped_string_advance(
-    char_bytes: &[u8],
-    font_name: &[u8],
-    fonts: &HashMap<Vec<u8>, FontInfo>,
-) -> (f32, usize) {
-    let Some(fi) = fonts.get(font_name) else {
-        return (0.0, 0);
-    };
-    if fi.vertical {
-        return (0.0, 0);
-    }
-    if let Some(predefined) = fi.predefined {
-        let codes = predefined.decode(char_bytes);
-        let sum = codes
-            .iter()
-            .map(|c| fi.advance_for_code(c.code) as f32)
-            .sum::<f32>();
-        return (sum / 1000.0, codes.len());
-    }
-    if let Some(mixed) = fi.mixed_cmap() {
-        let codes = mixed.split(char_bytes);
-        let sum = codes
-            .iter()
-            .map(|&c| fi.advance_width(c) as f32)
-            .sum::<f32>();
-        return (sum / 1000.0, codes.len());
-    }
-    if fi.bytes_per_char == 2 {
-        if !char_bytes.len().is_multiple_of(2) {
-            return (0.0, 0);
-        }
-        let sum = char_bytes
-            .chunks(2)
-            .map(|c| fi.advance_width(u16::from_be_bytes([c[0], c[1]])) as f32)
-            .sum::<f32>();
-        (sum / 1000.0, char_bytes.len() / 2)
-    } else {
-        let sum = char_bytes
-            .iter()
-            .map(|&b| fi.advance_width(b as u16) as f32)
-            .sum::<f32>();
-        (sum / 1000.0, char_bytes.len())
-    }
-}
-
 /// One decoded glyph of a shown string, for per-character extraction.
 struct ShownGlyph {
     /// Unicode text (ligatures expanded); `None` for unmapped codes.
@@ -5853,9 +5833,9 @@ fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> {
             .decode(char_bytes)
             .into_iter()
             .map(|c| ShownGlyph {
-                text: c
-                    .ch
-                    .map(|ch| expand(ch.to_string()))
+                text: fi
+                    .predefined_text(c)
+                    .map(|text| expand(text.into_owned()))
                     .filter(|t| !t.is_empty()),
                 w0: fi.advance_for_code(c.code) as f32 / 1000.0,
                 w1y: fi.vertical_advance_for_code(c.code) as f32 / 1000.0,
@@ -5868,13 +5848,7 @@ fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> {
         return mixed
             .split(char_bytes)
             .into_iter()
-            .map(|code| {
-                let text = mixed
-                    .cid(code)
-                    .and_then(crate::cjk_cid::japan1_cid_to_char)
-                    .map(|c| c.to_string());
-                glyph(code, text, code == 32)
-            })
+            .map(|code| glyph(code, lookup(code), code == 32))
             .collect();
     }
     if fi.bytes_per_char == 2 {
@@ -5934,12 +5908,33 @@ impl GlyphPlacement {
         }
     }
 
-    /// Total text-space displacement of `glyphs`.
-    fn total(&self, glyphs: &[ShownGlyph], vertical: bool) -> (f32, f32) {
-        glyphs.iter().fold((0.0, 0.0), |(x, y), g| {
+    fn requires_glyph_advance(&self, font: &FontInfo) -> bool {
+        // Only use a fragment's measured width as the advance when it lies
+        // along the positive x axis and the font has no variable-length codes.
+        let [a, b, c, d] = self.tm_matrix;
+        font.vertical
+            || font.predefined.is_some()
+            || a <= 0.0
+            || d <= 0.0
+            || b != 0.0
+            || c != 0.0
+            || self.ctm[1] != 0.0
+            || self.ctm[2] != 0.0
+            || self.ctm[0] < 0.0
+    }
+
+    fn user_offset(&self, tx: f32, ty: f32) -> (f32, f32) {
+        let [a, b, c, d] = self.tm_matrix;
+        (a * tx + c * ty, b * tx + d * ty)
+    }
+
+    /// Total advance in user space, without measuring the glyphs' bounding box.
+    fn user_advance(&self, glyphs: &[ShownGlyph], vertical: bool) -> (f32, f32) {
+        let (tx, ty) = glyphs.iter().fold((0.0, 0.0), |(x, y), g| {
             let (dx, dy) = self.displacement(g, vertical);
             (x + dx, y + dy)
-        })
+        });
+        self.user_offset(tx, ty)
     }
 
     /// Push one [`TextChar`] per mapped glyph, the string starting at the
@@ -6058,8 +6053,8 @@ fn decode_chars_to_fragment(
         for c in predefined.decode(char_bytes) {
             total_advance += font_info.advance_for_code(c.code) as f32 / 1000.0;
             total_vertical_advance += font_info.vertical_advance_for_code(c.code) as f32 / 1000.0;
-            if let Some(ch) = c.ch {
-                push_expanding_ligatures(&mut text, &ch.to_string());
+            if let Some(mapped) = font_info.predefined_text(c) {
+                push_expanding_ligatures(&mut text, &mapped);
             }
         }
     }
@@ -6067,8 +6062,8 @@ fn decode_chars_to_fragment(
         for code in mixed.split(char_bytes) {
             total_advance += font_info.advance_width(code) as f32 / 1000.0;
             total_vertical_advance += font_info.vertical_advance(code) as f32 / 1000.0;
-            if let Some(ch) = mixed.cid(code).and_then(crate::cjk_cid::japan1_cid_to_char) {
-                text.push(ch);
+            if let Some(mapped) = font_info.to_unicode_text.get(&code) {
+                push_expanding_ligatures(&mut text, mapped);
             }
         }
     }

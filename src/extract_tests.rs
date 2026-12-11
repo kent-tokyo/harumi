@@ -168,6 +168,8 @@ fn font_info_advance_width_fallback() {
         predefined: None,
         missing_table: None,
         legacy_cids: None,
+        unicode_cids: None,
+        wide_to_unicode: BTreeMap::new(),
     };
     assert_eq!(info.advance_width(5), 600);
     assert_eq!(info.advance_width(0), 1000);
@@ -190,7 +192,7 @@ fn parse_to_unicode_preserves_multiple_scalars() {
         <0001> <00410301>
         endbfchar
     "#;
-    let parsed = parse_to_unicode_cmap_text(cmap);
+    let parsed = parse_to_unicode_cmap_text::<u16>(cmap);
     assert_eq!(parsed.get(&1), Some(&"A\u{301}".to_owned()));
 }
 
@@ -866,6 +868,8 @@ fn ctm_transforms_coordinates_to_page_space() {
             predefined: None,
             missing_table: None,
             legacy_cids: None,
+            unicode_cids: None,
+            wide_to_unicode: BTreeMap::new(),
         },
     );
 
@@ -2407,7 +2411,7 @@ fn parse_to_unicode_cmap_without_token_spacing() {
     assert_eq!(map.get(&0x21), Some(&'T'));
     assert_eq!(map.get(&0x22), Some(&'r'));
     assert_eq!(map.get(&0x23), Some(&'u'));
-    let text = parse_to_unicode_cmap_text(cmap);
+    let text = parse_to_unicode_cmap_text::<u16>(cmap);
     assert_eq!(text.get(&0x23).map(String::as_str), Some("u"));
 }
 
@@ -2418,6 +2422,6 @@ fn parse_to_unicode_cmap_several_entries_per_line() {
     assert_eq!(map.get(&0x41), Some(&'A'));
     assert_eq!(map.get(&0x42), Some(&'B'));
     assert_eq!(map.get(&0x44), Some(&'d'));
-    let text = parse_to_unicode_cmap_text(cmap);
+    let text = parse_to_unicode_cmap_text::<u16>(cmap);
     assert_eq!(text.get(&0x43).map(String::as_str), Some("c"));
 }

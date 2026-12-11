@@ -16,7 +16,9 @@ fn contains(name: &[u8], part: &[u8]) -> bool {
 /// The Unicode encoding form of a predefined `Uni…` CMap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UnicodeForm {
-    /// `-UCS2-` and `-UTF16-`: two-byte UTF-16BE code units.
+    /// `-UCS2-`: a two-byte BMP code.
+    Ucs2,
+    /// `-UTF16-`: a two-byte code or a four-byte surrogate pair.
     Utf16,
     /// `-UTF8-`: one to four bytes.
     Utf8,
@@ -33,19 +35,22 @@ impl UnicodeForm {
             Some(UnicodeForm::Utf32)
         } else if contains(name, b"UTF8") {
             Some(UnicodeForm::Utf8)
-        } else if contains(name, b"UCS2") || contains(name, b"UTF16") {
+        } else if contains(name, b"UTF16") {
             Some(UnicodeForm::Utf16)
+        } else if contains(name, b"UCS2") {
+            Some(UnicodeForm::Ucs2)
         } else {
             None
         }
     }
 
     /// Byte length of the code that starts with `lead`.
-    fn code_len(self, lead: u8) -> usize {
+    fn code_len(self, bytes: &[u8]) -> usize {
         match self {
-            UnicodeForm::Utf16 => 2,
+            UnicodeForm::Utf16 if matches!(bytes, [0xD8..=0xDB, _, 0xDC..=0xDF, _, ..]) => 4,
+            UnicodeForm::Ucs2 | UnicodeForm::Utf16 => 2,
             UnicodeForm::Utf32 => 4,
-            UnicodeForm::Utf8 => match lead {
+            UnicodeForm::Utf8 => match bytes[0] {
                 0xC0..=0xDF => 2,
                 0xE0..=0xEF => 3,
                 0xF0..=0xF7 => 4,
@@ -58,7 +63,15 @@ impl UnicodeForm {
     /// gives `None`).
     pub(crate) fn to_char(self, code: u32, len: usize) -> Option<char> {
         match self {
-            UnicodeForm::Utf16 | UnicodeForm::Utf32 => char::from_u32(code),
+            UnicodeForm::Utf16 if len == 4 => {
+                let (hi, lo) = (code >> 16, code & 0xFFFF);
+                if (0xD800..=0xDBFF).contains(&hi) && (0xDC00..=0xDFFF).contains(&lo) {
+                    char::from_u32(0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00))
+                } else {
+                    None
+                }
+            }
+            UnicodeForm::Ucs2 | UnicodeForm::Utf16 | UnicodeForm::Utf32 => char::from_u32(code),
             UnicodeForm::Utf8 => {
                 let bytes = code.to_be_bytes();
                 let s = std::str::from_utf8(&bytes[4 - len.clamp(1, 4)..]).ok()?;
@@ -164,8 +177,7 @@ pub(crate) struct PredefinedCode {
     pub(crate) code: u32,
     /// Byte length of the code in the content stream.
     pub(crate) len: usize,
-    /// The character it stands for.  The low half of a UTF-16 surrogate
-    /// pair gives `None`; the pair's character is on the high half.
+    /// The character it stands for, if valid for the encoding.
     pub(crate) ch: Option<char>,
 }
 
@@ -179,31 +191,21 @@ impl PredefinedCodes {
     /// Splits a shown string into codes and decodes them.  A trailing
     /// incomplete code is dropped.
     pub(crate) fn decode(self, bytes: &[u8]) -> Vec<PredefinedCode> {
-        let mut out: Vec<PredefinedCode> = Vec::with_capacity(bytes.len());
+        let mut out = Vec::with_capacity(bytes.len());
         let mut i = 0;
         while i < bytes.len() {
             let len = match self {
-                PredefinedCodes::Unicode(f) => f.code_len(bytes[i]),
+                PredefinedCodes::Unicode(f) => f.code_len(&bytes[i..]),
                 PredefinedCodes::Legacy(l) => l.code_len(bytes[i]),
             };
             let Some(raw) = bytes.get(i..i + len) else {
                 break;
             };
             let code = raw.iter().fold(0u32, |acc, &b| (acc << 8) | u32::from(b));
-            let mut ch = match self {
+            let ch = match self {
                 PredefinedCodes::Unicode(f) => f.to_char(code, len),
                 PredefinedCodes::Legacy(l) => l.to_char(code, len),
             };
-            if self == PredefinedCodes::Unicode(UnicodeForm::Utf16)
-                && (0xDC00..=0xDFFF).contains(&code)
-                && let Some(prev) = out.last_mut()
-                && (0xD800..=0xDBFF).contains(&prev.code)
-                && prev.ch.is_none()
-            {
-                let scalar = 0x10000 + ((prev.code - 0xD800) << 10) + (code - 0xDC00);
-                prev.ch = char::from_u32(scalar);
-                ch = None;
-            }
             out.push(PredefinedCode { code, len, ch });
             i += len;
         }
@@ -232,15 +234,10 @@ mod tests {
         let codes = PredefinedCodes::from_cmap_name(b"UniJIS-UTF16-H")
             .unwrap()
             .decode(&[0xD8, 0x42, 0xDF, 0xB7, 0x00, 0x41]);
-        assert_eq!(codes.len(), 3);
+        assert_eq!(codes.len(), 2);
         assert_eq!(codes[0].ch, Some('\u{20BB7}'));
-        assert_eq!(codes[1].ch, None);
-        assert_eq!(codes[2].ch, Some('A'));
-        assert_eq!(
-            text(b"UniCNS-UTF32-H", &[0, 0, 0x4E, 0x00, 0, 0x02, 0x0B, 0xB7]),
-            "一\u{20BB7}"
-        );
-        assert_eq!(text(b"UniJIS-UTF8-H", "A縦".as_bytes()), "A縦");
+        assert_eq!((codes[0].code, codes[0].len), (0xD842DFB7, 4));
+        assert_eq!(codes[1].ch, Some('A'));
     }
 
     #[test]

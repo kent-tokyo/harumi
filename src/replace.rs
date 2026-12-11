@@ -1729,6 +1729,8 @@ mod tests {
             predefined: None,
             missing_table: None,
             legacy_cids: None,
+            unicode_cids: None,
+            wide_to_unicode: BTreeMap::new(),
         }
     }
 
