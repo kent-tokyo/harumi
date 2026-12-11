@@ -1726,6 +1726,8 @@ mod tests {
             ascent: crate::extract::DEFAULT_ASCENT,
             descent: crate::extract::DEFAULT_DESCENT,
             code_to_cid: None,
+            predefined: None,
+            missing_table: None,
         }
     }
 

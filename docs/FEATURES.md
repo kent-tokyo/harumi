@@ -11,7 +11,7 @@
 | Need to preserve existing page content | Overlay mode appends new content; replacement modes rewrite only targeted content streams |
 | Need page previews or thumbnails | `doc.render_page(n, &RenderOptions::new().with_fit(w, h))` returns RGBA8 (`render` feature); tiles via `with_region`, shared `RenderCache` across renders and threads |
 | Need full-fidelity rasterization (JPEG 2000, JBIG2, non-embedded standard fonts) | `render-full` feature (`render` + `jpx` + `jbig2` + `standard-fonts`; needs Rust 1.92). Agreement with Pdfium and Poppler is measured on 705 real PDFs ([report](fixtures/real-pdf-render-compare.json)) |
-| Need to know which system fonts a page needs for rendering | `doc.fallback_families(page)` / `fallback_families_all()` (`render` feature) list the non-embedded font families to supply through `FontFallbacks` |
+| Need to know which system fonts a page needs for rendering | `doc.fallback_families(page)` / `fallback_families_all()` (`render` feature) list the non-embedded font families to supply through `FontFallbacks`, with separate Japanese, Simplified Chinese, Traditional Chinese and Korean families |
 | Need to run in WASM / Lambda / cross-compile | Pure Rust — zero C/C++ dependencies |
 | Need OCR text at specific coordinates | `add_invisible_text` / batch `add_invisible_text_runs` |
 | Need to stamp a watermark on PDFs | `add_text(color)` overlays visible text in any RGB color |

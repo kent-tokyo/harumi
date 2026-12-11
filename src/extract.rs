@@ -313,6 +313,12 @@ pub(crate) struct FontInfo {
     /// Maps character codes to CIDs before width lookup when the encoding is
     /// a predefined non-identity CMap (Adobe-Japan1 `H`/`V`).
     pub(crate) code_to_cid: Option<crate::cjk_cid::Japan1Codes>,
+    /// Predefined Unicode or legacy Chinese/Korean CMap whose codes are
+    /// decoded directly when the font has no `/ToUnicode`.
+    pub(crate) predefined: Option<crate::cjk_cid::PredefinedCodes>,
+    /// CJK collection whose CID → Unicode table was needed but is not
+    /// compiled in (its cargo feature is off).
+    pub(crate) missing_table: Option<crate::cjk_cid::Collection>,
 }
 
 pub(crate) struct WidthRun {
@@ -352,6 +358,18 @@ impl FontInfo {
             }
         }
         self.dw
+    }
+
+    /// [`advance_width`](Self::advance_width) for a code that may not fit
+    /// in two bytes (four-byte codes use the default width).
+    pub(crate) fn advance_for_code(&self, code: u32) -> u32 {
+        u16::try_from(code).map_or(self.dw, |c| self.advance_width(c))
+    }
+
+    /// [`vertical_advance`](Self::vertical_advance) for a code that may
+    /// not fit in two bytes.
+    pub(crate) fn vertical_advance_for_code(&self, code: u32) -> i32 {
+        u16::try_from(code).map_or(self.vertical_default, |c| self.vertical_advance(c))
     }
 
     pub(crate) fn vertical_advance(&self, gid: u16) -> i32 {
@@ -2988,6 +3006,18 @@ fn collect_font_dict_entries_verbose(
     }
     collect_font_dict_entries(doc, font_dict, fonts);
     for (name, font_info) in fonts.iter() {
+        if let Some(collection) = font_info.missing_table {
+            warnings.push(ExtractionWarning {
+                kind: WarningKind::MissingToUnicodeCMap,
+                stream_id: None,
+                message: format!(
+                    "font /{} has no /ToUnicode and uses Adobe-{:?}; enable the `{}` feature to decode its text",
+                    String::from_utf8_lossy(name),
+                    collection,
+                    collection.feature()
+                ),
+            });
+        }
         if font_info.identity_fallback {
             warnings.push(ExtractionWarning {
                 kind: WarningKind::MissingToUnicodeCMap,
@@ -3036,7 +3066,15 @@ fn collect_type0_font(
         _ => None,
     };
     let mut code_to_cid = None;
-    if to_unicode.is_empty() && cid_ordering(doc, cid_dict).as_deref() == Some("Japan1") {
+    let mut predefined = None;
+    let mut missing_table = None;
+    let collection = cid_ordering(doc, cid_dict)
+        .and_then(|o| crate::cjk_cid::Collection::from_ordering(o.as_bytes()));
+    let predefined_codes = encoding_name.and_then(crate::cjk_cid::PredefinedCodes::from_cmap_name);
+    if to_unicode.is_empty() && predefined_codes.is_some() {
+        // Unicode and legacy Chinese/Korean CMaps: the codes are the text.
+        predefined = predefined_codes;
+    } else if to_unicode.is_empty() && collection == Some(crate::cjk_cid::Collection::Japan1) {
         use crate::cjk_cid::{Japan1Codes, MixedCMap};
         let codes = match encoding_name {
             None | Some(b"Identity-H" | b"Identity-V") => Some(Japan1Codes::Identity),
@@ -3073,11 +3111,30 @@ fn collect_type0_font(
             }
             None => {}
         }
+    } else if to_unicode.is_empty()
+        && let Some(collection) = collection
+        && is_identity_cmap(fd)
+    {
+        // Adobe-GB1 / CNS1 / Korea1 under Identity-H/V: the code is the CID.
+        if collection.has_table() {
+            for cid in 1..collection.cid_count() {
+                if let Some(ch) = collection.cid_to_char(cid) {
+                    to_unicode.insert(cid, ch);
+                }
+            }
+            to_unicode_text = to_unicode
+                .iter()
+                .map(|(&code, &ch)| (code, ch.to_string()))
+                .collect();
+        } else {
+            missing_table = Some(collection);
+        }
     }
 
     // When ToUnicode is absent and the encoding is Identity-H/V, fall back to treating
-    // the 2-byte character code directly as a Unicode scalar (best-effort).
-    let identity_fallback = to_unicode.is_empty() && is_identity_cmap(fd);
+    // the 2-byte character code directly as a Unicode scalar (best-effort).  CIDs of
+    // a known CJK collection are never Unicode, so they stay unmapped instead.
+    let identity_fallback = to_unicode.is_empty() && is_identity_cmap(fd) && collection.is_none();
 
     let dw = cid_dict
         .get(b"DW")
@@ -3130,6 +3187,8 @@ fn collect_type0_font(
         ascent,
         descent,
         code_to_cid,
+        predefined,
+        missing_table,
     })
 }
 
@@ -3258,6 +3317,8 @@ fn collect_simple_font(
         w_runs,
         bytes_per_char: 1,
         identity_fallback: false,
+        predefined: None,
+        missing_table: None,
         base_font,
         is_bold,
         is_italic,
@@ -5712,6 +5773,14 @@ fn unmapped_string_advance(
     if fi.vertical {
         return (0.0, 0);
     }
+    if let Some(predefined) = fi.predefined {
+        let codes = predefined.decode(char_bytes);
+        let sum = codes
+            .iter()
+            .map(|c| fi.advance_for_code(c.code) as f32)
+            .sum::<f32>();
+        return (sum / 1000.0, codes.len());
+    }
     if let Some(mixed) = fi.mixed_cmap() {
         let codes = mixed.split(char_bytes);
         let sum = codes
@@ -5770,6 +5839,21 @@ fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> {
         w1y: fi.vertical_advance(code) as f32 / 1000.0,
         is_space,
     };
+    if let Some(predefined) = fi.predefined {
+        return predefined
+            .decode(char_bytes)
+            .into_iter()
+            .map(|c| ShownGlyph {
+                text: c
+                    .ch
+                    .map(|ch| expand(ch.to_string()))
+                    .filter(|t| !t.is_empty()),
+                w0: fi.advance_for_code(c.code) as f32 / 1000.0,
+                w1y: fi.vertical_advance_for_code(c.code) as f32 / 1000.0,
+                is_space: c.len == 1 && c.code == 32,
+            })
+            .collect();
+    }
     if let Some(mixed) = fi.mixed_cmap() {
         // Two-byte codes are always above 0xFF, so 32 is the one-byte space.
         return mixed
@@ -5961,6 +6045,15 @@ fn decode_chars_to_fragment(
     let mut total_advance = 0.0f32;
     let mut total_vertical_advance = 0.0f32;
 
+    if let Some(predefined) = font_info.predefined {
+        for c in predefined.decode(char_bytes) {
+            total_advance += font_info.advance_for_code(c.code) as f32 / 1000.0;
+            total_vertical_advance += font_info.vertical_advance_for_code(c.code) as f32 / 1000.0;
+            if let Some(ch) = c.ch {
+                push_expanding_ligatures(&mut text, &ch.to_string());
+            }
+        }
+    }
     if let Some(mixed) = font_info.mixed_cmap() {
         for code in mixed.split(char_bytes) {
             total_advance += font_info.advance_width(code) as f32 / 1000.0;
@@ -5971,7 +6064,7 @@ fn decode_chars_to_fragment(
         }
     }
     match font_info.bytes_per_char {
-        _ if font_info.mixed_cmap().is_some() => {}
+        _ if font_info.predefined.is_some() || font_info.mixed_cmap().is_some() => {}
         2 => {
             if !char_bytes.len().is_multiple_of(2) {
                 return None;

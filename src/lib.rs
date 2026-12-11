@@ -80,7 +80,9 @@
 //! | `jpx`               | JPEG 2000 decoding for `render` (Rust 1.92) | `hayro-jpeg2000` |
 //! | `jbig2`             | JBIG2 decoding for `render` (Rust 1.92) | `hayro-jbig2` |
 //! | `standard-fonts`    | Built-in standard 14 font substitutes for `render` (~290 KB) | none |
-//! | `render-full`       | `render` + `jpx` + `jbig2` + `standard-fonts` | as above |
+//! | `cjk-gb1` / `cjk-cns1` / `cjk-korea1` | Adobe-GB1 / CNS1 / Korea1 CID → Unicode tables for non-embedded CID fonts without `/ToUnicode` (~38 / 28 / 23 KB) | none |
+//! | `cjk-tables`        | `cjk-gb1` + `cjk-cns1` + `cjk-korea1` | none |
+//! | `render-full`       | `render` + `jpx` + `jbig2` + `standard-fonts` + `cjk-tables` | as above |
 
 mod agl;
 mod chunk;

@@ -1207,3 +1207,99 @@ fn page_sized_pattern_fill_under_a_small_clip() {
     assert_eq!(px(&out, 100, 50), [255, 255, 255, 255]);
     assert_eq!(px(&out, 10, 60), [255, 255, 255, 255]);
 }
+
+/// Renders `content` with the non-embedded Type0 font `F1` and `fonts`.
+fn render_cid(
+    content: &str,
+    font: Dictionary,
+    fonts: harumi::FontFallbacks,
+) -> harumi::RenderedPage {
+    let bytes = pdf(
+        content,
+        dictionary! { "Font" => dictionary! { "F1" => font } },
+        Dictionary::new(),
+    );
+    Document::from_bytes(&bytes)
+        .unwrap()
+        .render_page(1, &RenderOptions::new().with_fallback_fonts(fonts))
+        .unwrap()
+}
+
+#[test]
+fn bare_v_cmap_is_drawn_vertically() {
+    // JIS 縦書 under the predefined `V` CMap: a column from (100, 90) down.
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::Mincho, NOTO.to_vec());
+    let out = render_cid(
+        "BT /F1 20 Tf 100 90 Td <3D443D71> Tj ET",
+        cid_font("Ryumin-Light", "CIDFontType0", "V", "Japan1"),
+        fonts,
+    );
+    // The second glyph sits below the first, centred on x = 100.
+    assert!(dark_pixels(&out, [88, 30, 112, 52]) > 30);
+    // Nothing to the right, where horizontal text would continue.
+    assert_eq!(dark_pixels(&out, [118, 0, 160, 100]), 0);
+}
+
+#[cfg(feature = "cjk-gb1")]
+#[test]
+fn gb1_identity_cids_reach_the_fallback_font() {
+    // CIDs 4559 / 3795 are 中文 in Adobe-GB1.
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::Gothic, NOTO.to_vec());
+    let out = render_cid(
+        "BT /F1 30 Tf 10 40 Td <11CF0ED3> Tj ET",
+        cid_font("SimHei", "CIDFontType0", "Identity-H", "GB1"),
+        fonts,
+    );
+    assert!(dark_pixels(&out, [10, 35, 70, 64]) > 100);
+}
+
+#[test]
+fn chinese_and_korean_fonts_use_their_own_families() {
+    use harumi::FallbackFamily::{BatangKR, Gothic, HeiSC, MingTC};
+    let doc = |font: Dictionary| {
+        let bytes = pdf(
+            "",
+            dictionary! { "Font" => dictionary! { "F1" => font } },
+            Dictionary::new(),
+        );
+        Document::from_bytes(&bytes)
+            .unwrap()
+            .fallback_families(1)
+            .unwrap()
+    };
+    assert_eq!(
+        doc(cid_font("SimHei", "CIDFontType0", "UniGB-UCS2-H", "GB1")),
+        vec![HeiSC]
+    );
+    assert_eq!(
+        doc(cid_font(
+            "MingLiU",
+            "CIDFontType0",
+            "Identity-H",
+            "Identity"
+        )),
+        vec![MingTC]
+    );
+    assert_eq!(
+        doc(cid_font("Batang", "CIDFontType0", "KSCms-UHC-H", "Korea1")),
+        vec![BatangKR]
+    );
+    assert_eq!(HeiSC.generic(), Gothic);
+
+    // Only the Simplified Chinese family is set: it draws 中.
+    let fonts = harumi::FontFallbacks::new().with(HeiSC, NOTO.to_vec());
+    let out = render_cid(
+        "BT /F1 30 Tf 10 40 Td <4E2D> Tj ET",
+        cid_font("SimHei", "CIDFontType0", "UniGB-UCS2-H", "GB1"),
+        fonts,
+    );
+    assert!(dark_pixels(&out, [10, 35, 40, 64]) > 50);
+    // A Chinese font with only the generic Gothic family set still draws.
+    let fonts = harumi::FontFallbacks::new().with(Gothic, NOTO.to_vec());
+    let out = render_cid(
+        "BT /F1 30 Tf 10 40 Td <4E2D> Tj ET",
+        cid_font("SimHei", "CIDFontType0", "UniGB-UCS2-H", "GB1"),
+        fonts,
+    );
+    assert!(dark_pixels(&out, [10, 35, 40, 64]) > 50);
+}

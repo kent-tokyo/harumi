@@ -175,7 +175,8 @@ fn wide_lead_cmap(name: &[u8]) -> Option<u32> {
 impl CMap {
     /// The predefined CMaps harumi can use without data files.
     pub(crate) fn predefined(name: &[u8]) -> CMap {
-        let vertical = name.ends_with(b"-V");
+        // The bare `V` is the Adobe-Japan1 JIS X 0208 vertical CMap.
+        let vertical = name == b"V" || name.ends_with(b"-V");
         let two = CodespaceRange {
             len: 2,
             lo: 0,
@@ -185,7 +186,24 @@ impl CMap {
             vertical,
             ..CMap::default()
         };
-        if name.starts_with(b"Identity") || name.starts_with(b"Uni") {
+        let unicode = crate::cjk_cid::UnicodeForm::from_cmap_name(name);
+        if unicode == Some(crate::cjk_cid::UnicodeForm::Utf32) {
+            cmap.codespace = vec![CodespaceRange {
+                len: 4,
+                lo: 0,
+                hi: 0x0010_FFFF,
+            }];
+        } else if unicode == Some(crate::cjk_cid::UnicodeForm::Utf8) {
+            cmap.codespace = [
+                (1, 0x00, 0x7F),
+                (2, 0xC080, 0xDFBF),
+                (3, 0xE0_8080, 0xEF_BFBF),
+                (4, 0xF080_8080, 0xF7BF_BFBF),
+            ]
+            .into_iter()
+            .map(|(len, lo, hi)| CodespaceRange { len, lo, hi })
+            .collect();
+        } else if name.starts_with(b"Identity") || name.starts_with(b"Uni") {
             cmap.codespace = vec![two];
         } else if name.windows(4).any(|w| w == b"RKSJ") {
             // Shift-JIS: single bytes plus two-byte codes with lead bytes
@@ -249,21 +267,6 @@ impl CMap {
             cmap.codespace = vec![two];
         }
         cmap
-    }
-
-    /// The legacy encoding a predefined Chinese or Korean CMap's codes
-    /// are in, for reading text of a non-embedded font.
-    pub(crate) fn legacy_encoding(name: &[u8]) -> Option<&'static encoding_rs::Encoding> {
-        let has = |p: &[u8]| name.windows(p.len()).any(|w| w == p);
-        if has(b"GB") {
-            Some(encoding_rs::GBK)
-        } else if has(b"B5") || has(b"Big5") {
-            Some(encoding_rs::BIG5)
-        } else if has(b"KSC") || has(b"UHC") {
-            Some(encoding_rs::EUC_KR)
-        } else {
-            None
-        }
     }
 
     /// Whether codes map to CIDs one-to-one (no cid tables).
@@ -504,5 +507,13 @@ mod tests {
         assert_eq!(id.codes(&[0, 5, 1, 2]), vec![(5, 2), (0x102, 2)]);
         let sj = CMap::predefined(b"90ms-RKSJ-H");
         assert_eq!(sj.codes(&[0x41, 0x82, 0xA0]), vec![(0x41, 1), (0x82A0, 2)]);
+    }
+
+    #[test]
+    fn bare_v_is_vertical() {
+        assert!(CMap::predefined(b"V").vertical);
+        assert!(!CMap::predefined(b"H").vertical);
+        assert!(CMap::predefined(b"UniJIS-UCS2-V").vertical);
+        assert!(!CMap::predefined(b"UniJIS-UCS2-H").vertical);
     }
 }
