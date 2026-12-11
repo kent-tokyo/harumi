@@ -58,3 +58,4 @@ cargo build --release --manifest-path "$tool_root/Cargo.toml" --quiet
 target_dir="${CARGO_TARGET_DIR:-$tool_root/target}"
 if [[ "$target_dir" != /* ]]; then target_dir="$repo_root/$target_dir"; fi
 "$target_dir/release/harumi-structure-edit-compare" "$CORPUS_DIR" "$output_path"
+python3 "$repo_root/scripts/real-pdf-report.py" provenance "$output_path" release

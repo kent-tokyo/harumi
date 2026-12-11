@@ -15,7 +15,7 @@ caches; WASM-ready). No build depends on a native PDF runtime.
 |---|---|---|
 | Viewer display and raster rendering | `pdfium-render` | Built-in Pure Rust `render` feature for previews; Pdfium/Poppler remain the compatibility oracle |
 | New reports and typesetting | `printpdf` / `genpdf` | Flow/HTML provide tables, templates, and pagination |
-| Direct PDF object editing | `lopdf` | Higher-level page, text, annotation, and save/reload APIs |
+| Direct PDF object editing | `lopdf` | Built on lopdf with object-level access (`as_lopdf_mut`), plus page, merge, annotation/flatten, compact and incremental save APIs |
 | Bulk extraction (both also render pages) | `unpdf` / `pdf_oxide` | Position-aware extraction and JSON/Markdown handoff |
 | Low-level PDF writing | `pdf-writer` | CJK fonts, ToUnicode maps, and existing-PDF editing |
 
@@ -49,6 +49,7 @@ differences are diagnostic; they are not pixel-parity evidence across renderers.
 | Real-PDF rendering vs Pdfium and Poppler | [`scripts/check-real-pdf-render-compare.sh`](../scripts/check-real-pdf-render-compare.sh), [`docs/fixtures/real-pdf-render-corpus.json`](fixtures/real-pdf-render-corpus.json), [`docs/fixtures/real-pdf-render-compare.json`](fixtures/real-pdf-render-compare.json) |
 | Real-PDF round trip | [`scripts/check-real-pdf-roundtrip.sh`](../scripts/check-real-pdf-roundtrip.sh), [`docs/fixtures/real-pdf-corpus.json`](fixtures/real-pdf-corpus.json), [`docs/fixtures/real-pdf-roundtrip.json`](fixtures/real-pdf-roundtrip.json) |
 | Same-corpus extraction | [`scripts/check-real-pdf-extract-compare.sh`](../scripts/check-real-pdf-extract-compare.sh), [`docs/fixtures/real-pdf-extract-compare.json`](fixtures/real-pdf-extract-compare.json) |
+| Structure editing vs lopdf and pdf_oxide | [`scripts/check-structure-edit-compare.sh`](../scripts/check-structure-edit-compare.sh), [`docs/fixtures/structure-edit-compare.json`](fixtures/structure-edit-compare.json) |
 | Flow benchmark | [`scripts/check-flow-benchmark.sh`](../scripts/check-flow-benchmark.sh), [`docs/fixtures/flow-benchmark.json`](fixtures/flow-benchmark.json) |
 
 When updating a result, record the input, version, host, build profile, repetitions,
@@ -110,6 +111,48 @@ any count regresses against the committed report; each report records its
 provenance (harumi version, git commit, build profile, host, toolchain).
 
 This is a small diagnostic corpus, not a general accuracy claim.
+
+## Structure editing comparison
+
+`scripts/check-structure-edit-compare.sh` applies the same page-level edits with
+harumi, `lopdf` 0.48.0 and `pdf_oxide` 0.3.78, each through its public API, to
+every PDF of a pinned corpus (`CORPUS=render`: the 705 pdf.js reference PDFs;
+the 20 that Poppler itself cannot read cleanly, e.g. decompression bombs, are
+skipped). Poppler 24.02 (`pdfinfo`, `pdftotext`) checks every output: no syntax
+errors, the expected page count and page-1 rotation, every page carrying the same
+text as its source page (word multiset for the rotated page), and for incremental
+saves the original bytes kept as the prefix.
+
+| Operation | harumi | lopdf 0.48 | pdf_oxide 0.3.78 |
+|---|---:|---:|---:|
+| Save unchanged | 678/685 | 678/685 | 675/685 |
+| Delete first page (multi-page files) | 32/33 | 31/33 | 32/33 |
+| Reverse page order | 678/685 | no API | 674/685 |
+| Append the document to itself | 675/685 | no API | 665/685 |
+| Rotate page 1 | 666/685 | 666/685 | 661/685 |
+| Compact save | 681/685 | 681/685 | 675/685 |
+| Incremental save (rotate page 1) | 660/685 | 660/685 | 0/685 |
+| **All (no API counts as a failure)** | **4,070/4,143** | 2,716/4,143 | 3,382/4,143 |
+
+Reading the numbers:
+
+- harumi passes at least as many files as each other engine on every operation.
+  The files it still fails are the same ones lopdf fails: 7 files whose
+  rewritten output Poppler reports errors in or reads differently, rotated pages whose words `pdftotext` splits
+  differently (13; pdf_oxide too), and 2 files whose page tree cannot be read.
+- lopdf has no API to reorder pages or merge documents (its README shows
+  user code for merging).
+- pdf_oxide only writes incremental updates to a file opened from disk, and on
+  613 files the incremental save did not keep the page rotation; 5 encrypted
+  files need a password it does not try.
+- Before this comparison, `merge_from` lost the resources (fonts, images) and
+  `/MediaBox` that merged pages inherit from their page tree, and lopdf 0.46
+  rejected object streams containing comments (2 files); both are fixed.
+
+Compact save (`SaveOptions::compact()`: drop unreachable objects, compress
+streams, object streams) and incremental save (`save_incremental`) are new in
+harumi 1.30, as are object-level access (`as_lopdf_mut`), annotation listing,
+removal and flattening, and `sign_document_incremental`.
 
 ## Same-corpus extraction comparison
 
