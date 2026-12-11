@@ -1226,6 +1226,60 @@ fn render_cid(
 }
 
 #[test]
+fn embedded_pmingliu_uses_composite_glyph_instructions() {
+    // The synthetic font's GID 2 overlays two copies of the same stroke.
+    // Its TrueType instructions move the second copy right by 200 font units.
+    let font_file = include_bytes!("fixtures/instructed-composite.ttf");
+    let bytes = pdf_with(
+        "BT /F1 50 Tf 20 30 Td <0002> Tj ET",
+        |doc| {
+            let file = doc.add_object(Stream::new(Dictionary::new(), font_file.to_vec()));
+            let mut font = cid_font("ABCDEF+PMingLiU", "CIDFontType2", "Identity-H", "Identity");
+            let descendant = font
+                .get_mut(b"DescendantFonts")
+                .unwrap()
+                .as_array_mut()
+                .unwrap();
+            let descriptor = descendant[0]
+                .as_dict_mut()
+                .unwrap()
+                .get_mut(b"FontDescriptor")
+                .unwrap()
+                .as_dict_mut()
+                .unwrap();
+            descriptor.set("FontFile2", file);
+            dictionary! { "Font" => dictionary! { "F1" => font } }
+        },
+        Dictionary::new(),
+    );
+    let out = Document::from_bytes(&bytes)
+        .unwrap()
+        .render_page(1, &RenderOptions::new())
+        .unwrap();
+    assert!(dark_pixels(&out, [20, 46, 25, 66]) > 60, "first stroke");
+    assert!(dark_pixels(&out, [30, 46, 35, 66]) > 60, "second stroke");
+}
+
+#[test]
+fn unicode_cmap_render_advances_by_cid_width() {
+    let mut font = cid_font("Batang", "CIDFontType0", "UniKS-UCS2-H", "Korea1");
+    let descendant = font
+        .get_mut(b"DescendantFonts")
+        .unwrap()
+        .as_array_mut()
+        .unwrap();
+    // Space is CID 1. A Unicode code lookup would miss this width.
+    descendant[0]
+        .as_dict_mut()
+        .unwrap()
+        .set("W", vec![1.into(), Object::Array(vec![250.into()])]);
+    let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::BatangKR, NOTO.to_vec());
+    let out = render_cid("BT /F1 40 Tf 10 50 Td <00200041> Tj ET", font, fonts);
+    assert!(dark_pixels(&out, [20, 19, 48, 51]) > 70);
+    assert_eq!(dark_pixels(&out, [49, 19, 80, 51]), 0);
+}
+
+#[test]
 fn bare_v_cmap_is_drawn_vertically() {
     // JIS 縦書 under the predefined `V` CMap: a column from (100, 90) down.
     let fonts = harumi::FontFallbacks::new().with(harumi::FallbackFamily::Mincho, NOTO.to_vec());

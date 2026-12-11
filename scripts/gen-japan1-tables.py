@@ -2,10 +2,9 @@
 """Generate the Adobe-Japan1 lookup tables in src/cjk_cid/ from Adobe's
 cmap-resources (BSD-3-Clause, https://github.com/adobe-type-tools/cmap-resources).
 
-usage: scripts/gen-japan1-tables.py <dir containing UniJIS-UTF32-H, H, EUC-H and 90ms-RKSJ-H>
+usage: scripts/gen-japan1-tables.py <dir containing H, EUC-H and 90ms-RKSJ-H>
 
 Outputs:
-  japan1_ucs.bin  dense CID -> Unicode table, 3 bytes big-endian per CID, 0 = unmapped
   jis_h_cid.bin   dense JIS X 0208 code -> CID table for the `H` CMap,
                   2 bytes big-endian per code, rows/cols 0x21..0x7E, 0 = unmapped
   cmaps.rs        code -> CID ranges for the mixed one/two-byte EUC-H and
@@ -30,27 +29,6 @@ def parse(path):
             mapping.setdefault(int(code, 16), []).append(int(cid))
     return mapping
 
-
-def discouraged(cp):
-    # Prefer unified ideographs and kana over radicals and compatibility forms.
-    return 0x2E80 <= cp <= 0x2FDF or 0xF900 <= cp <= 0xFAFF or 0x2F800 <= cp <= 0x2FA1F
-
-
-cid_to_uni = {}
-for cp, cids in sorted(parse(src / "UniJIS-UTF32-H").items()):
-    for cid in cids:
-        if cid not in cid_to_uni or (discouraged(cid_to_uni[cid]) and not discouraged(cp)):
-            cid_to_uni[cid] = cp
-# UniJIS maps ASCII to the proportional CIDs 1-95, but the one-byte codes of
-# H/EUC/RKSJ select the half-width Roman CIDs 231-325; give those the ASCII
-# values (CID 231 is the half-width space).
-for cid in range(231, 326):
-    cid_to_uni[cid] = 0x20 + (cid - 231)
-size = max(cid_to_uni) + 1
-table = bytearray(size * 3)
-for cid, cp in cid_to_uni.items():
-    table[cid * 3 : cid * 3 + 3] = cp.to_bytes(3, "big")
-(out / "japan1_ucs.bin").write_bytes(table)
 
 jis = bytearray(94 * 94 * 2)
 for code, cids in parse(src / "H").items():
@@ -89,4 +67,4 @@ for name, ident in (("EUC-H", "EUC_H"), ("90ms-RKSJ-H", "RKSJ_H")):
     lines.append("];")
     lines.append("")
 (out / "cmaps.rs").write_text("\n".join(lines))
-print(f"japan1_ucs.bin: {size} CIDs, {len(cid_to_uni)} mapped; jis_h_cid.bin: {len(jis)} bytes")
+print(f"jis_h_cid.bin: {len(jis)} bytes")

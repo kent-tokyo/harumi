@@ -17,6 +17,7 @@ pub(crate) struct CMap {
     /// `(lo, hi, first_cid)` ranges, plus single codes.
     cid_ranges: Vec<(u32, u32, u32)>,
     cid_chars: HashMap<u32, u32>,
+    unicode_cids: Option<crate::cjk_cid::UnicodeCids>,
     /// Code → Unicode text.
     unicode: HashMap<u32, String>,
     pub(crate) vertical: bool,
@@ -173,7 +174,7 @@ fn wide_lead_cmap(name: &[u8]) -> Option<u32> {
 }
 
 impl CMap {
-    /// The predefined CMaps harumi can use without data files.
+    /// A named predefined CMap.
     pub(crate) fn predefined(name: &[u8]) -> CMap {
         // The bare `V` is the Adobe-Japan1 JIS X 0208 vertical CMap.
         let vertical = name == b"V" || name.ends_with(b"-V");
@@ -184,6 +185,7 @@ impl CMap {
         };
         let mut cmap = CMap {
             vertical,
+            unicode_cids: crate::cjk_cid::UnicodeCids::from_cmap_name(name),
             ..CMap::default()
         };
         let unicode = crate::cjk_cid::UnicodeForm::from_cmap_name(name);
@@ -199,6 +201,15 @@ impl CMap {
                 (2, 0xC080, 0xDFBF),
                 (3, 0xE0_8080, 0xEF_BFBF),
                 (4, 0xF080_8080, 0xF7BF_BFBF),
+            ]
+            .into_iter()
+            .map(|(len, lo, hi)| CodespaceRange { len, lo, hi })
+            .collect();
+        } else if unicode == Some(crate::cjk_cid::UnicodeForm::Utf16) {
+            cmap.codespace = [
+                (2, 0x0000, 0xD7FF),
+                (2, 0xE000, 0xFFFF),
+                (4, 0xD800DC00, 0xDBFFDFFF),
             ]
             .into_iter()
             .map(|(len, lo, hi)| CodespaceRange { len, lo, hi })
@@ -269,11 +280,6 @@ impl CMap {
         cmap
     }
 
-    /// Whether codes map to CIDs one-to-one (no cid tables).
-    pub(crate) fn is_identity(&self) -> bool {
-        self.cid_ranges.is_empty() && self.cid_chars.is_empty()
-    }
-
     /// Parse an embedded CMap stream (encoding or ToUnicode).
     pub(crate) fn parse(data: &[u8]) -> CMap {
         let toks = tokenize(data);
@@ -298,6 +304,7 @@ impl CMap {
                                 cmap.codespace = base.codespace;
                             }
                             cmap.vertical |= base.vertical;
+                            cmap.unicode_cids = base.unicode_cids;
                         }
                     }
                     b"begincodespacerange" => {
@@ -443,9 +450,6 @@ impl CMap {
     }
 
     pub(crate) fn cid(&self, code: u32) -> u32 {
-        if self.is_identity() {
-            return code;
-        }
         if let Some(&cid) = self.cid_chars.get(&code) {
             return cid;
         }
@@ -454,7 +458,13 @@ impl CMap {
                 return first + (code - lo);
             }
         }
-        0
+        if let Some(map) = self.unicode_cids {
+            u32::from(map.cid(code))
+        } else if self.cid_ranges.is_empty() && self.cid_chars.is_empty() {
+            code
+        } else {
+            0
+        }
     }
 
     pub(crate) fn unicode(&self, code: u32) -> Option<&str> {

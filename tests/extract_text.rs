@@ -365,14 +365,19 @@ fn page_geometry_normalizes_crop_origin_rotation_and_user_unit() {
     // Crop-local (10, 20) × UserUnit 2 = (20, 40), then page Rotate=90:
     // (x, y) -> (y, crop_width - x) = (40, 780).
     assert!((fragment.x - 40.0).abs() < 0.5, "x={}", fragment.x);
-    assert!((fragment.y - 780.0).abs() < 0.5, "y={}", fragment.y);
+    assert!(
+        (fragment.y + fragment.height - 780.0).abs() < 0.5,
+        "y={} height={}",
+        fragment.y,
+        fragment.height,
+    );
     assert!(
         (fragment.font_size - 24.0).abs() < 0.5,
         "font_size={}",
         fragment.font_size
     );
     assert!(fragment.width > 0.0 && fragment.height > 0.0);
-    assert!((fragment.rotation_degrees - 90.0).abs() < 0.5);
+    assert!((fragment.rotation_degrees - 270.0).abs() < 0.5);
 }
 
 #[test]

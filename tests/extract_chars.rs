@@ -134,6 +134,55 @@ fn rotated_text_matrix_rotates_the_quad() {
 }
 
 #[test]
+fn text_line_moves_follow_both_axes_of_tm() {
+    let bytes = pdf(
+        "BT /F1 10 Tf 0 2 -3 0 300 100 Tm (A) Tj \
+         5 -2 Td (B) Tj 7 -4 TD (C) Tj T* (D) Tj ET",
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let chars = doc.extract_text_chars(1).unwrap();
+    assert_eq!(chars.len(), 4);
+    let runs = doc.extract_text_runs(1).unwrap();
+    for (ch, [x, y]) in chars
+        .iter()
+        .zip([[300., 100.], [306., 110.], [318., 124.], [330., 124.]])
+    {
+        assert!(close(ch.origin[0], x) && close(ch.origin[1], y), "{ch:?}");
+        let run = &runs[ch.fragment];
+        assert_eq!([run.tm_lm_x, run.tm_lm_y], [Some(x), Some(y)]);
+    }
+}
+
+#[test]
+fn rotated_text_keeps_the_cursor_across_show_operators() {
+    let bytes = pdf(
+        "BT /F1 10 Tf 0 1 -1 0 300 100 Tm (A) Tj [(B) -500 (C)] TJ ET",
+        Dictionary::new(),
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let chars = doc.extract_text_chars(1).unwrap();
+    let ys: Vec<_> = chars.iter().map(|c| c.origin[1]).collect();
+    assert_eq!(ys, [100.0, 105.0, 116.0]);
+    assert!(chars.iter().all(|c| close(c.origin[0], 300.0)));
+}
+
+#[test]
+fn rotated_page_keeps_vertical_run_order() {
+    // A clockwise page rotation makes the horizontal text advance downward.
+    // TD continues the column after the first two glyphs.
+    let bytes = pdf(
+        "BT /F1 10 Tf 1 0 0 1 100 350 Tm (AB) Tj 11 0 TD (C) Tj ET",
+        dictionary! { "Rotate" => 90 },
+    );
+    let doc = Document::from_bytes(&bytes).unwrap();
+    assert_eq!(doc.extract_text_ordered(1).unwrap(), "ABC");
+    let chars = doc.extract_text_chars(1).unwrap();
+    let runs = doc.extract_text_runs(1).unwrap();
+    assert_eq!(runs[0].rotation_degrees, chars[0].rotation_degrees);
+}
+
+#[test]
 fn vertical_glyphs_advance_down_with_w2_and_tj() {
     let bytes = pdf(
         "BT /F2 20 Tf 300 500 Td <00010002> Tj ET BT /F2 20 Tf 200 500 Td [<0001> 500 <0002>] TJ ET",
