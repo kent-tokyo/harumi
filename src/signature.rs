@@ -146,23 +146,26 @@ impl Document {
 
         let catalog = self.inner.get_object(root_ref)?.as_dict()?;
 
-        // Get the AcroForm dictionary
-        let acroform_ref = match catalog.get(b"AcroForm") {
-            Ok(Object::Reference(id)) => id,
-            _ => return Ok(signatures), // No AcroForm or not a reference = no forms/signatures
-        };
-
-        let acroform = match self.inner.get_object(*acroform_ref) {
-            Ok(obj) => match obj.as_dict() {
+        // Get the AcroForm dictionary (indirect, or held directly in the catalog)
+        let acroform = match catalog.get(b"AcroForm") {
+            Ok(Object::Reference(id)) => match self.inner.get_object(*id).and_then(|o| o.as_dict())
+            {
                 Ok(dict) => dict,
                 Err(_) => return Ok(signatures),
             },
-            Err(_) => return Ok(signatures),
+            Ok(Object::Dictionary(dict)) => dict,
+            _ => return Ok(signatures), // No AcroForm = no forms/signatures
         };
 
         // Get the Fields array
         let fields_array = match acroform.get(b"Fields") {
             Ok(Object::Array(arr)) => arr,
+            Ok(Object::Reference(id)) => {
+                match self.inner.get_object(*id).and_then(|o| o.as_array()) {
+                    Ok(arr) => arr,
+                    Err(_) => return Ok(signatures),
+                }
+            }
             _ => return Ok(signatures),
         };
 

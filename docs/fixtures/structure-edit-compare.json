@@ -1,7 +1,7 @@
 {
   "tool": "structure-edit-compare",
   "corpus": "docs/fixtures/real-pdf-render-corpus.json (705 pdf.js reference PDFs)",
-  "files": 705,
+  "files": 708,
   "skipped_files": [
     "Brotli-Prototype-FileA.pdf",
     "ZapfDingbats.pdf",
@@ -24,6 +24,61 @@
     "issue9418.pdf",
     "saslprep-r6.pdf"
   ],
+  "form_files": [
+    "160F-2019.pdf",
+    "annotation-button-widget.pdf",
+    "annotation-choice-widget.pdf",
+    "annotation-text-widget.pdf",
+    "annotation-tx.pdf",
+    "annotation-tx2.pdf",
+    "annotation-tx3.pdf",
+    "bug1669097.pdf",
+    "bug1669099.pdf",
+    "bug1675139.pdf",
+    "bug1724918.pdf",
+    "bug1770750.pdf",
+    "bug1796741.pdf",
+    "bug1802506.pdf",
+    "bug1815476.pdf",
+    "bug1947248_forms.pdf",
+    "bug1963407.pdf",
+    "bug2055455.pdf",
+    "bug2065923.pdf",
+    "bug854315.pdf",
+    "checkbox-bad-appearance.pdf",
+    "checkbox_no_appearance.pdf",
+    "doc_actions.pdf",
+    "issue12504.pdf",
+    "issue12750.pdf",
+    "issue13003.pdf",
+    "issue14502.pdf",
+    "issue15096.pdf",
+    "issue15815.pdf",
+    "issue16500.pdf",
+    "issue16553.pdf",
+    "issue17069.pdf",
+    "issue18036.pdf",
+    "issue18072.pdf",
+    "issue19083.pdf",
+    "issue19389.pdf",
+    "issue21068.pdf",
+    "js-buttons.pdf",
+    "multiline.pdf",
+    "pr12828.pdf",
+    "prefilled_f1040.pdf",
+    "synthetic-form-direct.pdf",
+    "synthetic-form-indirect.pdf",
+    "synthetic-signed.pdf",
+    "textfields.pdf",
+    "widget_hidden_print.pdf",
+    "xfa_filled_imm1344e.pdf"
+  ],
+  "signed_files": [
+    "bug854315.pdf",
+    "issue16553.pdf",
+    "synthetic-signed.pdf"
+  ],
+  "form_check_available": true,
   "engines": {
     "harumi": "0.1.0 (path)",
     "lopdf": "0.48.0",
@@ -32,34 +87,46 @@
   "summary": {
     "Compact": {
       "harumi": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 681,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 684,
         "errors": 0,
         "invalid": 3,
         "text_mismatch": 1,
-        "total_ms": 1212.285131,
-        "median_size_ratio": 0.936222005842259
+        "total_ms": 1449.3141180000016,
+        "median_size_ratio": 0.9362244897959183,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "lopdf": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 681,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 684,
         "errors": 0,
         "invalid": 3,
         "text_mismatch": 1,
-        "total_ms": 1263.3129989999998,
-        "median_size_ratio": 0.8769441207761285
+        "total_ms": 1392.7441030000002,
+        "median_size_ratio": 0.8768849876209768,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "pdf_oxide": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 675,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 678,
         "errors": 5,
         "invalid": 4,
         "text_mismatch": 1,
-        "total_ms": 961.4352049999991,
-        "median_size_ratio": 0.9602484610332506
+        "total_ms": 1067.9418910000004,
+        "median_size_ratio": 0.9603716344330678,
+        "form_checked": 45,
+        "form_kept": 45,
+        "signature_checked": 0,
+        "signature_kept": 0
       }
     },
     "DeleteFirst": {
@@ -70,8 +137,12 @@
         "errors": 0,
         "invalid": 1,
         "text_mismatch": 0,
-        "total_ms": 160.036835,
-        "median_size_ratio": 0.9886479918137631
+        "total_ms": 160.919956,
+        "median_size_ratio": 0.9886479918137631,
+        "form_checked": 0,
+        "form_kept": 0,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "lopdf": {
         "supported": 33,
@@ -79,9 +150,13 @@
         "passed": 31,
         "errors": 0,
         "invalid": 1,
-        "text_mismatch": 0,
-        "total_ms": 163.89357,
-        "median_size_ratio": 0.9847936278059377
+        "text_mismatch": 1,
+        "total_ms": 158.781362,
+        "median_size_ratio": 0.9847936278059377,
+        "form_checked": 0,
+        "form_kept": 0,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "pdf_oxide": {
         "supported": 33,
@@ -90,52 +165,72 @@
         "errors": 0,
         "invalid": 0,
         "text_mismatch": 1,
-        "total_ms": 198.838113,
-        "median_size_ratio": 0.9970878703469233
+        "total_ms": 234.54605699999996,
+        "median_size_ratio": 0.9970878703469233,
+        "form_checked": 0,
+        "form_kept": 0,
+        "signature_checked": 0,
+        "signature_kept": 0
       }
     },
     "Incremental": {
       "harumi": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 660,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 663,
         "errors": 2,
         "invalid": 11,
         "text_mismatch": 12,
-        "total_ms": 1193.2829030000014,
-        "median_size_ratio": 1.041712204007286
+        "total_ms": 1316.3732819999996,
+        "median_size_ratio": 1.0422760511882998,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 3,
+        "signature_kept": 3
       },
       "lopdf": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 660,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 663,
         "errors": 2,
         "invalid": 11,
         "text_mismatch": 12,
-        "total_ms": 767.6097879999995,
-        "median_size_ratio": 1.041712204007286
+        "total_ms": 796.885499,
+        "median_size_ratio": 1.0422760511882998,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 3,
+        "signature_kept": 3
       },
       "pdf_oxide": {
-        "supported": 685,
-        "attempted": 685,
+        "supported": 688,
+        "attempted": 688,
         "passed": 0,
         "errors": 7,
         "invalid": 65,
         "text_mismatch": 0,
-        "total_ms": 938.8344499999993,
-        "median_size_ratio": 1.01748948417091
+        "total_ms": 1151.3759369999989,
+        "median_size_ratio": 1.01748948417091,
+        "form_checked": 45,
+        "form_kept": 0,
+        "signature_checked": 3,
+        "signature_kept": 3
       }
     },
     "MergeSelf": {
       "harumi": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 675,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 678,
         "errors": 2,
         "invalid": 4,
         "text_mismatch": 4,
-        "total_ms": 1181.3671179999994,
-        "median_size_ratio": 1.9302273238802612
+        "total_ms": 1348.837244,
+        "median_size_ratio": 1.9304670912951167,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "lopdf": {
         "supported": 0,
@@ -145,29 +240,41 @@
         "invalid": 0,
         "text_mismatch": 0,
         "total_ms": 0.0,
-        "median_size_ratio": 0.0
+        "median_size_ratio": 0.0,
+        "form_checked": 0,
+        "form_kept": 0,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "pdf_oxide": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 665,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 669,
         "errors": 5,
         "invalid": 4,
-        "text_mismatch": 11,
-        "total_ms": 1630.442959999998,
-        "median_size_ratio": 1.8820840950639854
+        "text_mismatch": 10,
+        "total_ms": 1876.5560460000015,
+        "median_size_ratio": 1.8892171344165436,
+        "form_checked": 45,
+        "form_kept": 45,
+        "signature_checked": 0,
+        "signature_kept": 0
       }
     },
     "Reverse": {
       "harumi": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 678,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 681,
         "errors": 2,
         "invalid": 4,
         "text_mismatch": 1,
-        "total_ms": 875.6217599999995,
-        "median_size_ratio": 0.9772648686030428
+        "total_ms": 885.8207200000005,
+        "median_size_ratio": 0.9775687409551375,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "lopdf": {
         "supported": 0,
@@ -177,96 +284,128 @@
         "invalid": 0,
         "text_mismatch": 0,
         "total_ms": 0.0,
-        "median_size_ratio": 0.0
+        "median_size_ratio": 0.0,
+        "form_checked": 0,
+        "form_kept": 0,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "pdf_oxide": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 674,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 677,
         "errors": 5,
         "invalid": 4,
         "text_mismatch": 2,
-        "total_ms": 851.4391599999991,
-        "median_size_ratio": 0.9940518677135379
+        "total_ms": 972.7232719999996,
+        "median_size_ratio": 0.9940639930505285,
+        "form_checked": 45,
+        "form_kept": 45,
+        "signature_checked": 0,
+        "signature_kept": 0
       }
     },
     "Rotate": {
       "harumi": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 666,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 669,
         "errors": 2,
         "invalid": 4,
         "text_mismatch": 13,
-        "total_ms": 833.2143410000001,
-        "median_size_ratio": 0.9773513139695712
+        "total_ms": 961.4950460000003,
+        "median_size_ratio": 0.9784392291547415,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "lopdf": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 666,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 669,
         "errors": 2,
         "invalid": 4,
         "text_mismatch": 13,
-        "total_ms": 790.7203730000006,
-        "median_size_ratio": 0.9773513139695712
+        "total_ms": 970.7619909999993,
+        "median_size_ratio": 0.9784392291547415,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "pdf_oxide": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 661,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 664,
         "errors": 5,
         "invalid": 4,
         "text_mismatch": 12,
-        "total_ms": 809.6046139999997,
-        "median_size_ratio": 0.9946865919468659
+        "total_ms": 936.078047,
+        "median_size_ratio": 0.9947878963370493,
+        "form_checked": 45,
+        "form_kept": 45,
+        "signature_checked": 0,
+        "signature_kept": 0
       }
     },
     "Roundtrip": {
       "harumi": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 678,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 681,
         "errors": 0,
         "invalid": 6,
         "text_mismatch": 1,
-        "total_ms": 884.5288630000006,
-        "median_size_ratio": 0.9759476328208251
+        "total_ms": 1151.7018199999995,
+        "median_size_ratio": 0.976531196336577,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "lopdf": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 678,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 681,
         "errors": 0,
         "invalid": 6,
         "text_mismatch": 1,
-        "total_ms": 747.6558910000002,
-        "median_size_ratio": 0.9759476328208251
+        "total_ms": 826.0960190000002,
+        "median_size_ratio": 0.976531196336577,
+        "form_checked": 47,
+        "form_kept": 47,
+        "signature_checked": 0,
+        "signature_kept": 0
       },
       "pdf_oxide": {
-        "supported": 685,
-        "attempted": 685,
-        "passed": 675,
+        "supported": 688,
+        "attempted": 688,
+        "passed": 678,
         "errors": 5,
         "invalid": 4,
         "text_mismatch": 1,
-        "total_ms": 828.9277210000006,
-        "median_size_ratio": 0.9940518677135379
+        "total_ms": 893.1136799999996,
+        "median_size_ratio": 0.9940639930505285,
+        "form_checked": 45,
+        "form_kept": 45,
+        "signature_checked": 0,
+        "signature_kept": 0
       }
     }
   },
   "totals": {
     "harumi": [
-      4070,
-      4143
+      4088,
+      4161
     ],
     "lopdf": [
-      2716,
-      4143
+      2728,
+      4161
     ],
     "pdf_oxide": [
-      3382,
-      4143
+      3398,
+      4161
     ]
   },
   "failure_reasons": {
@@ -310,10 +449,10 @@
       "DeleteFirst/text": 1,
       "Incremental/error": 7,
       "Incremental/invalid": 65,
-      "Incremental/rotation": 613,
+      "Incremental/rotation": 616,
       "MergeSelf/error": 5,
       "MergeSelf/invalid": 4,
-      "MergeSelf/text": 11,
+      "MergeSelf/text": 10,
       "Reverse/error": 5,
       "Reverse/invalid": 4,
       "Reverse/text": 2,
@@ -333,7 +472,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 2.224853,
+      "ms": 0.500792,
       "bytes": 116593,
       "valid": true,
       "pages_ok": true,
@@ -341,6 +480,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -349,7 +490,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 4.726529,
+      "ms": 0.765452,
       "bytes": 117908,
       "valid": true,
       "pages_ok": true,
@@ -357,6 +498,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -365,7 +508,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 0.11316,
+      "ms": 0.12470800000000001,
       "bytes": 2234,
       "valid": true,
       "pages_ok": true,
@@ -373,6 +516,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -381,7 +526,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.180078,
+      "ms": 0.17327299999999998,
       "bytes": 2932,
       "valid": true,
       "pages_ok": true,
@@ -389,6 +534,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -397,7 +544,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 4.427789,
+      "ms": 7.803263,
       "bytes": 346345,
       "valid": true,
       "pages_ok": true,
@@ -405,6 +552,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -413,7 +562,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 8.797915999999999,
+      "ms": 7.632891,
       "bytes": 352029,
       "valid": true,
       "pages_ok": true,
@@ -421,6 +570,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -429,7 +580,7 @@
       "op": "roundtrip",
       "supported": true,
       "error": null,
-      "ms": 5.551729,
+      "ms": 5.42248,
       "bytes": 17160,
       "valid": false,
       "pages_ok": true,
@@ -437,6 +588,11 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": [
+        11,
+        11
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -445,7 +601,7 @@
       "op": "reverse",
       "supported": true,
       "error": null,
-      "ms": 7.886337,
+      "ms": 3.17132,
       "bytes": 17160,
       "valid": false,
       "pages_ok": true,
@@ -453,6 +609,11 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": [
+        11,
+        11
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -461,7 +622,7 @@
       "op": "merge_self",
       "supported": true,
       "error": null,
-      "ms": 6.530849,
+      "ms": 1.189858,
       "bytes": 34263,
       "valid": false,
       "pages_ok": true,
@@ -469,6 +630,11 @@
       "text_pages_matched": 2,
       "text_pages": 2,
       "prefix_kept": null,
+      "form_fields_kept": [
+        11,
+        11
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -477,7 +643,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 0.543827,
+      "ms": 0.730564,
       "bytes": 17161,
       "valid": false,
       "pages_ok": true,
@@ -485,6 +651,11 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": [
+        11,
+        11
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -493,7 +664,7 @@
       "op": "roundtrip",
       "supported": true,
       "error": null,
-      "ms": 0.191797,
+      "ms": 0.231305,
       "bytes": 528,
       "valid": false,
       "pages_ok": false,
@@ -501,6 +672,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -509,7 +682,7 @@
       "op": "reverse",
       "supported": true,
       "error": "PDF error: object ID 28 0 not found",
-      "ms": 0.139279,
+      "ms": 0.13489500000000001,
       "bytes": 0,
       "valid": false,
       "pages_ok": false,
@@ -517,6 +690,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -525,7 +700,7 @@
       "op": "merge_self",
       "supported": true,
       "error": "PDF error: object ID 28 0 not found",
-      "ms": 0.199941,
+      "ms": 0.257388,
       "bytes": 0,
       "valid": false,
       "pages_ok": false,
@@ -533,6 +708,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -541,7 +718,7 @@
       "op": "rotate",
       "supported": true,
       "error": "page 1 not found",
-      "ms": 0.10227,
+      "ms": 0.093211,
       "bytes": 0,
       "valid": false,
       "pages_ok": false,
@@ -549,6 +726,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -557,7 +736,7 @@
       "op": "compact",
       "supported": true,
       "error": null,
-      "ms": 0.6020059999999999,
+      "ms": 0.19217499999999998,
       "bytes": 556,
       "valid": false,
       "pages_ok": false,
@@ -565,6 +744,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -573,7 +754,7 @@
       "op": "incremental",
       "supported": true,
       "error": "page 1 not found",
-      "ms": 0.187463,
+      "ms": 0.23927500000000002,
       "bytes": 0,
       "valid": false,
       "pages_ok": false,
@@ -581,6 +762,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -589,7 +772,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 14.378136,
+      "ms": 9.065998,
       "bytes": 356286,
       "valid": false,
       "pages_ok": true,
@@ -597,6 +780,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -605,7 +790,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 0.168598,
+      "ms": 0.145548,
       "bytes": 20566,
       "valid": true,
       "pages_ok": true,
@@ -613,6 +798,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -621,7 +808,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.252589,
+      "ms": 0.285621,
       "bytes": 21864,
       "valid": true,
       "pages_ok": true,
@@ -629,6 +816,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -637,7 +826,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.168631,
+      "ms": 0.14152199999999998,
       "bytes": 1673,
       "valid": false,
       "pages_ok": true,
@@ -645,6 +834,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -653,7 +844,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 1.737581,
+      "ms": 2.140242,
       "bytes": 401343,
       "valid": false,
       "pages_ok": true,
@@ -661,6 +852,8 @@
       "text_pages_matched": 3,
       "text_pages": 3,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -669,7 +862,7 @@
       "op": "roundtrip",
       "supported": true,
       "error": null,
-      "ms": 1.1768880000000002,
+      "ms": 5.351322000000001,
       "bytes": 41891,
       "valid": false,
       "pages_ok": true,
@@ -677,6 +870,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -685,7 +880,7 @@
       "op": "reverse",
       "supported": true,
       "error": null,
-      "ms": 0.702675,
+      "ms": 5.452317,
       "bytes": 41891,
       "valid": false,
       "pages_ok": true,
@@ -693,6 +888,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -701,7 +898,7 @@
       "op": "merge_self",
       "supported": true,
       "error": null,
-      "ms": 1.243384,
+      "ms": 6.99667,
       "bytes": 83604,
       "valid": false,
       "pages_ok": true,
@@ -709,6 +906,8 @@
       "text_pages_matched": 2,
       "text_pages": 2,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -717,7 +916,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 0.735331,
+      "ms": 13.600782,
       "bytes": 41892,
       "valid": false,
       "pages_ok": true,
@@ -725,6 +924,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -733,7 +934,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.192256,
+      "ms": 0.174937,
       "bytes": 949,
       "valid": false,
       "pages_ok": true,
@@ -741,6 +942,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -749,7 +952,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.13376,
+      "ms": 0.22148299999999999,
       "bytes": 958,
       "valid": false,
       "pages_ok": true,
@@ -757,6 +960,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -765,7 +970,7 @@
       "op": "merge_self",
       "supported": true,
       "error": null,
-      "ms": 0.833677,
+      "ms": 4.5052579999999995,
       "bytes": 196625,
       "valid": true,
       "pages_ok": true,
@@ -773,6 +978,8 @@
       "text_pages_matched": 1,
       "text_pages": 2,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -781,7 +988,7 @@
       "op": "roundtrip",
       "supported": true,
       "error": null,
-      "ms": 0.10506900000000001,
+      "ms": 0.265811,
       "bytes": 24055,
       "valid": true,
       "pages_ok": true,
@@ -789,6 +996,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -797,7 +1006,7 @@
       "op": "reverse",
       "supported": true,
       "error": null,
-      "ms": 0.10212600000000001,
+      "ms": 0.245748,
       "bytes": 24076,
       "valid": true,
       "pages_ok": true,
@@ -805,6 +1014,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -813,7 +1024,7 @@
       "op": "merge_self",
       "supported": true,
       "error": null,
-      "ms": 0.15102,
+      "ms": 0.349491,
       "bytes": 48025,
       "valid": true,
       "pages_ok": true,
@@ -821,6 +1032,8 @@
       "text_pages_matched": 0,
       "text_pages": 2,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -829,7 +1042,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 0.100079,
+      "ms": 0.361865,
       "bytes": 24065,
       "valid": true,
       "pages_ok": true,
@@ -837,6 +1050,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -845,7 +1060,7 @@
       "op": "compact",
       "supported": true,
       "error": null,
-      "ms": 0.17296799999999998,
+      "ms": 0.344948,
       "bytes": 577,
       "valid": true,
       "pages_ok": true,
@@ -853,6 +1068,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -861,7 +1078,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 7.0116309999999995,
+      "ms": 3.164516,
       "bytes": 106463,
       "valid": true,
       "pages_ok": true,
@@ -869,6 +1086,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -877,7 +1096,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 1.097207,
+      "ms": 9.798569,
       "bytes": 107523,
       "valid": true,
       "pages_ok": true,
@@ -885,6 +1104,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -893,7 +1114,7 @@
       "op": "roundtrip",
       "supported": true,
       "error": null,
-      "ms": 0.256766,
+      "ms": 0.20420400000000002,
       "bytes": 340,
       "valid": false,
       "pages_ok": false,
@@ -901,6 +1122,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -909,7 +1132,7 @@
       "op": "reverse",
       "supported": true,
       "error": "PDF error: object ID 1 0 not found",
-      "ms": 3.094519,
+      "ms": 0.218827,
       "bytes": 0,
       "valid": false,
       "pages_ok": false,
@@ -917,6 +1140,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -925,7 +1150,7 @@
       "op": "merge_self",
       "supported": true,
       "error": "PDF error: object ID 1 0 not found",
-      "ms": 0.24614100000000003,
+      "ms": 0.222469,
       "bytes": 0,
       "valid": false,
       "pages_ok": false,
@@ -933,6 +1158,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -941,7 +1168,7 @@
       "op": "rotate",
       "supported": true,
       "error": "page 1 not found",
-      "ms": 0.095295,
+      "ms": 3.4438950000000004,
       "bytes": 0,
       "valid": false,
       "pages_ok": false,
@@ -949,6 +1176,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -957,7 +1186,7 @@
       "op": "compact",
       "supported": true,
       "error": null,
-      "ms": 0.130751,
+      "ms": 0.160118,
       "bytes": 367,
       "valid": false,
       "pages_ok": false,
@@ -965,6 +1194,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -973,7 +1204,7 @@
       "op": "incremental",
       "supported": true,
       "error": "page 1 not found",
-      "ms": 0.13426000000000002,
+      "ms": 0.166543,
       "bytes": 0,
       "valid": false,
       "pages_ok": false,
@@ -981,6 +1212,8 @@
       "text_pages_matched": 0,
       "text_pages": 0,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -989,7 +1222,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 8.040657,
+      "ms": 8.131507,
       "bytes": 717389,
       "valid": true,
       "pages_ok": true,
@@ -997,6 +1230,11 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": [
+        1,
+        1
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1005,7 +1243,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 12.990957,
+      "ms": 18.072332,
       "bytes": 718684,
       "valid": true,
       "pages_ok": true,
@@ -1013,6 +1251,11 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": [
+        1,
+        1
+      ],
+      "signatures_kept": true,
       "passed": false
     },
     {
@@ -1021,7 +1264,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 3.064031,
+      "ms": 3.31994,
       "bytes": 713355,
       "valid": true,
       "pages_ok": true,
@@ -1029,6 +1272,11 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": [
+        1,
+        1
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1037,7 +1285,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 4.330908,
+      "ms": 5.69806,
       "bytes": 706900,
       "valid": true,
       "pages_ok": true,
@@ -1045,6 +1293,11 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": [
+        1,
+        1
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1053,7 +1306,7 @@
       "op": "roundtrip",
       "supported": true,
       "error": null,
-      "ms": 8.711079,
+      "ms": 1.730183,
       "bytes": 2571,
       "valid": false,
       "pages_ok": true,
@@ -1061,6 +1314,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1069,7 +1324,7 @@
       "op": "reverse",
       "supported": true,
       "error": null,
-      "ms": 0.24416599999999997,
+      "ms": 2.285929,
       "bytes": 2571,
       "valid": false,
       "pages_ok": true,
@@ -1077,6 +1332,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1085,7 +1342,7 @@
       "op": "merge_self",
       "supported": true,
       "error": null,
-      "ms": 0.38543900000000003,
+      "ms": 0.56312,
       "bytes": 4989,
       "valid": false,
       "pages_ok": true,
@@ -1093,6 +1350,8 @@
       "text_pages_matched": 2,
       "text_pages": 2,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1101,7 +1360,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 8.071418,
+      "ms": 3.9017560000000002,
       "bytes": 2581,
       "valid": false,
       "pages_ok": true,
@@ -1109,6 +1368,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1117,7 +1378,7 @@
       "op": "compact",
       "supported": true,
       "error": null,
-      "ms": 6.590379,
+      "ms": 0.49683400000000005,
       "bytes": 2520,
       "valid": false,
       "pages_ok": true,
@@ -1125,6 +1386,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1133,7 +1396,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 4.817858,
+      "ms": 0.527073,
       "bytes": 45684,
       "valid": false,
       "pages_ok": true,
@@ -1141,6 +1404,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1149,7 +1414,7 @@
       "op": "merge_self",
       "supported": true,
       "error": null,
-      "ms": 0.924507,
+      "ms": 6.823844,
       "bytes": 58167,
       "valid": true,
       "pages_ok": true,
@@ -1157,6 +1422,8 @@
       "text_pages_matched": 1,
       "text_pages": 2,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1165,7 +1432,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 0.943746,
+      "ms": 1.480782,
       "bytes": 47961,
       "valid": true,
       "pages_ok": true,
@@ -1173,6 +1440,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1181,7 +1450,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 3.815827,
+      "ms": 7.719964,
       "bytes": 50479,
       "valid": true,
       "pages_ok": true,
@@ -1189,6 +1458,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1197,7 +1468,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.140652,
+      "ms": 2.713505,
       "bytes": 1353,
       "valid": false,
       "pages_ok": true,
@@ -1205,6 +1476,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1213,7 +1486,7 @@
       "op": "delete_first",
       "supported": true,
       "error": null,
-      "ms": 6.444986,
+      "ms": 4.079744,
       "bytes": 1729181,
       "valid": false,
       "pages_ok": true,
@@ -1221,6 +1494,8 @@
       "text_pages_matched": 5,
       "text_pages": 5,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1229,7 +1504,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 2.437231,
+      "ms": 11.393654,
       "bytes": 1729329,
       "valid": true,
       "pages_ok": true,
@@ -1237,6 +1512,8 @@
       "text_pages_matched": 5,
       "text_pages": 6,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1245,7 +1522,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 17.358804,
+      "ms": 4.678997,
       "bytes": 1729520,
       "valid": true,
       "pages_ok": true,
@@ -1253,6 +1530,8 @@
       "text_pages_matched": 5,
       "text_pages": 6,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1261,7 +1540,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 1.2680960000000001,
+      "ms": 3.120298,
       "bytes": 1146708,
       "valid": true,
       "pages_ok": true,
@@ -1269,6 +1548,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1277,7 +1558,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 2.367689,
+      "ms": 6.72701,
       "bytes": 1157986,
       "valid": true,
       "pages_ok": true,
@@ -1285,6 +1566,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1293,7 +1576,7 @@
       "op": "merge_self",
       "supported": true,
       "error": null,
-      "ms": 2.4970790000000003,
+      "ms": 3.409864,
       "bytes": 542757,
       "valid": true,
       "pages_ok": true,
@@ -1301,6 +1584,8 @@
       "text_pages_matched": 1,
       "text_pages": 2,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1309,7 +1594,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 0.334683,
+      "ms": 1.649881,
       "bytes": 22838,
       "valid": true,
       "pages_ok": true,
@@ -1317,6 +1602,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1325,7 +1612,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.376169,
+      "ms": 1.3111329999999999,
       "bytes": 23422,
       "valid": true,
       "pages_ok": true,
@@ -1333,6 +1620,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1341,7 +1630,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.11900000000000001,
+      "ms": 0.175065,
       "bytes": 958,
       "valid": false,
       "pages_ok": true,
@@ -1349,6 +1638,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1357,7 +1648,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.260915,
+      "ms": 0.288341,
       "bytes": 1575,
       "valid": false,
       "pages_ok": true,
@@ -1365,6 +1656,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1373,7 +1666,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 1.288227,
+      "ms": 1.637176,
       "bytes": 844801,
       "valid": true,
       "pages_ok": true,
@@ -1381,6 +1674,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1389,7 +1684,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 2.025787,
+      "ms": 2.758817,
       "bytes": 845144,
       "valid": true,
       "pages_ok": true,
@@ -1397,6 +1692,8 @@
       "text_pages_matched": 0,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1405,7 +1702,7 @@
       "op": "roundtrip",
       "supported": true,
       "error": null,
-      "ms": 1.970862,
+      "ms": 6.252513,
       "bytes": 39371,
       "valid": false,
       "pages_ok": true,
@@ -1413,6 +1710,11 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": [
+        7,
+        7
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1421,7 +1723,7 @@
       "op": "reverse",
       "supported": true,
       "error": null,
-      "ms": 4.217569,
+      "ms": 1.814636,
       "bytes": 39371,
       "valid": false,
       "pages_ok": true,
@@ -1429,6 +1731,11 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": [
+        7,
+        7
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1437,7 +1744,7 @@
       "op": "merge_self",
       "supported": true,
       "error": null,
-      "ms": 6.806627,
+      "ms": 2.368986,
       "bytes": 78875,
       "valid": false,
       "pages_ok": true,
@@ -1445,6 +1752,11 @@
       "text_pages_matched": 2,
       "text_pages": 2,
       "prefix_kept": null,
+      "form_fields_kept": [
+        7,
+        7
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1453,7 +1765,7 @@
       "op": "rotate",
       "supported": true,
       "error": null,
-      "ms": 6.553497,
+      "ms": 1.340932,
       "bytes": 39372,
       "valid": false,
       "pages_ok": true,
@@ -1461,6 +1773,11 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": null,
+      "form_fields_kept": [
+        7,
+        7
+      ],
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1469,7 +1786,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.112117,
+      "ms": 0.16609000000000002,
       "bytes": 882,
       "valid": false,
       "pages_ok": true,
@@ -1477,6 +1794,8 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     },
     {
@@ -1485,7 +1804,7 @@
       "op": "incremental",
       "supported": true,
       "error": null,
-      "ms": 0.150097,
+      "ms": 0.189168,
       "bytes": 855,
       "valid": false,
       "pages_ok": true,
@@ -1493,15 +1812,17 @@
       "text_pages_matched": 1,
       "text_pages": 1,
       "prefix_kept": true,
+      "form_fields_kept": null,
+      "signatures_kept": null,
       "passed": false
     }
   ],
-  "harumi_version": "1.29.0",
+  "harumi_version": "1.30.0",
   "provenance": {
-    "harumi_version": "1.29.0",
-    "git_commit": "2ae839a7fd949acf95f8b666bcc05983f36ab270",
-    "git_describe": "2ae839a",
-    "git_dirty": false,
+    "harumi_version": "1.30.0",
+    "git_commit": "28342f39c87ad9f62c76a5b8a992755f8fa50d89",
+    "git_describe": "28342f3-dirty",
+    "git_dirty": true,
     "build_profile": "release",
     "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)",
     "host": "Linux x86_64",

@@ -1728,6 +1728,7 @@ mod tests {
             code_to_cid: None,
             predefined: None,
             missing_table: None,
+            legacy_cids: None,
         }
     }
 

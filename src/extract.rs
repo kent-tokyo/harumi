@@ -316,6 +316,9 @@ pub(crate) struct FontInfo {
     /// Predefined Unicode or legacy Chinese/Korean CMap whose codes are
     /// decoded directly when the font has no `/ToUnicode`.
     pub(crate) predefined: Option<crate::cjk_cid::PredefinedCodes>,
+    /// Maps codes of a legacy Chinese / Korean predefined CMap (GBK, Big
+    /// Five, UHC, …) to CIDs before width lookup.
+    pub(crate) legacy_cids: Option<crate::cjk_cid::LegacyCids>,
     /// CJK collection whose CID → Unicode table was needed but is not
     /// compiled in (its cargo feature is off).
     pub(crate) missing_table: Option<crate::cjk_cid::Collection>,
@@ -341,6 +344,10 @@ impl FontInfo {
     }
 
     fn cid_for_code(&self, code: u16) -> u16 {
+        if let Some(legacy) = self.legacy_cids {
+            // Codes the CMap leaves out show `.notdef` (CID 0).
+            return legacy.cid(u32::from(code)).unwrap_or(0);
+        }
         match self.code_to_cid {
             Some(map) => map.cid(code).unwrap_or(code),
             None => code,
@@ -3188,6 +3195,7 @@ fn collect_type0_font(
         descent,
         code_to_cid,
         predefined,
+        legacy_cids: encoding_name.and_then(crate::cjk_cid::LegacyCids::from_cmap_name),
         missing_table,
     })
 }
@@ -3319,6 +3327,7 @@ fn collect_simple_font(
         identity_fallback: false,
         predefined: None,
         missing_table: None,
+        legacy_cids: None,
         base_font,
         is_bold,
         is_italic,

@@ -310,6 +310,9 @@ pub(crate) enum FontKind {
         /// Codes of a non-embedded Chinese or Korean font under a legacy
         /// predefined CMap, read as text in that encoding.
         legacy: Option<crate::cjk_cid::LegacyCodes>,
+        /// Code → CID mapping of a legacy Chinese / Korean predefined CMap
+        /// (`GBK-EUC-H`, `ETen-B5-H`, …), embedded font or not.
+        legacy_cids: Option<crate::cjk_cid::LegacyCids>,
         /// CIDs of a non-embedded Adobe-GB1 / CNS1 / Korea1 font under
         /// `Identity-H/V`, read through the collection's CID → Unicode table.
         collection: Option<crate::cjk_cid::Collection>,
@@ -1440,6 +1443,7 @@ impl LoadedFont {
             std_order,
             japan1,
             legacy,
+            legacy_cids: crate::cjk_cid::LegacyCids::from_cmap_name(&encoding_name),
             collection,
         };
         let name = base_font_name(res, dict);
@@ -1523,6 +1527,7 @@ impl LoadedFont {
                 std_order,
                 japan1,
                 legacy,
+                legacy_cids,
                 collection,
             } => cmap
                 .codes(bytes)
@@ -1530,9 +1535,14 @@ impl LoadedFont {
                 .map(|(code, len)| {
                     // A predefined Japanese CMap is only split into codes
                     // here; its CIDs come from the Adobe-Japan1 tables.
-                    let cid = japan1
-                        .and_then(|j| j.cid(u16::try_from(code).ok()?))
-                        .map_or_else(|| cmap.cid(code), u32::from);
+                    // So is a legacy Chinese / Korean one (codes it leaves
+                    // out show `.notdef`).
+                    let cid = match legacy_cids {
+                        Some(l) => u32::from(l.cid(code).unwrap_or(0)),
+                        None => japan1
+                            .and_then(|j| j.cid(u16::try_from(code).ok()?))
+                            .map_or_else(|| cmap.cid(code), u32::from),
+                    };
                     let gid = if *via_unicode {
                         let text = self
                             .to_unicode

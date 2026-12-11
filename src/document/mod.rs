@@ -1065,8 +1065,8 @@ impl Document {
         for &pid in &other_page_ids {
             realize_page_inherited_attrs(&mut other_inner, pid)?;
         }
-        let other_fields: Vec<Object> = helpers::acroform_id(&other_inner)
-            .and_then(|id| other_inner.get_dictionary(id).ok())
+        let other_af = helpers::acroform_dict(&other_inner);
+        let other_fields: Vec<Object> = other_af
             .and_then(|af| af.get(b"Fields").ok())
             .and_then(|f| match f {
                 Object::Reference(id) => other_inner.get_object(*id).ok(),
@@ -1075,10 +1075,7 @@ impl Document {
             .and_then(|f| f.as_array().ok())
             .cloned()
             .unwrap_or_default();
-        let other_dr: Option<Object> = helpers::acroform_id(&other_inner)
-            .and_then(|id| other_inner.get_dictionary(id).ok())
-            .and_then(|af| af.get(b"DR").ok())
-            .cloned();
+        let other_dr: Option<Object> = other_af.and_then(|af| af.get(b"DR").ok()).cloned();
 
         // Merge all of other's objects into self.
         // other's /Catalog and /Pages root become orphan objects (dropped by
@@ -1500,10 +1497,7 @@ impl Document {
     /// # Errors
     /// Returns [`Error::Pdf`] only on structurally malformed AcroForm data.
     pub fn form_fields(&self) -> Result<Vec<FormField>> {
-        let Some(acroform_id) = acroform_id(&self.inner) else {
-            return Ok(Vec::new());
-        };
-        let Ok(acroform) = self.inner.get_object(acroform_id)?.as_dict() else {
+        let Some(acroform) = helpers::acroform_dict(&self.inner) else {
             return Ok(Vec::new());
         };
         let Ok(fields_obj) = acroform.get(b"Fields") else {
@@ -1542,7 +1536,7 @@ impl Document {
         if values.is_empty() {
             return Ok(0);
         }
-        let Some(acroform_id) = acroform_id(&self.inner) else {
+        let Some(acroform_id) = acroform_id(&mut self.inner) else {
             return Ok(0);
         };
 

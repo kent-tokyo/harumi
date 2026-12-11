@@ -1,0 +1,59 @@
+name: Structure-edit comparison
+
+# harumi vs lopdf vs pdf_oxide on page-level structure edits, checked by
+# Poppler (page count, rotation, text, signatures) and pypdf (form fields).
+# Release tag runs call this on the commit being tagged: harumi must pass
+# every operation on the pinned 16-file corpus plus the synthetic form and
+# signed fixtures, and the report is attached to the GitHub Release.
+# Run it by hand with corpus=render for the 705-file pdf.js corpus
+# (about 10 minutes; reported, not gated).
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit to measure"
+        type: string
+        required: false
+        default: ""
+  workflow_dispatch:
+    inputs:
+      corpus:
+        description: "default (16 files, gated) or render (705 files)"
+        type: choice
+        options: [default, render]
+        default: default
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Structure-edit comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CORPUS: ${{ inputs.corpus == 'render' && 'render' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/structure-edit-compare -> ../../target
+      - name: Install Poppler utilities and pypdf
+        run: |
+          sudo apt-get update && sudo apt-get install --yes poppler-utils
+          python3 -m pip install --user pypdf
+      - name: Compare
+        run: bash scripts/check-structure-edit-compare.sh structure-edit-compare.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Gate (16-file corpus)
+        if: ${{ env.CORPUS == '' }}
+        run: python3 scripts/real-pdf-report.py check-structure-edit structure-edit-compare.json
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: structure-edit-compare
+          path: structure-edit-compare.json

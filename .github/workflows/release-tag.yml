@@ -8,6 +8,10 @@ name: Release tag
 #
 # If the tag already exists (e.g. pushed by hand) but has no GitHub Release,
 # only the Release is created.
+#
+# The commit is first measured by structure-edit-compare.yml (harumi vs
+# lopdf / pdf_oxide, Poppler- and pypdf-checked); a harumi failure stops the
+# release, and the report is attached to the Release.
 
 on:
   workflow_dispatch:
@@ -26,8 +30,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  structure-edit:
+    uses: ./.github/workflows/structure-edit-compare.yml
+    with:
+      ref: ${{ inputs.sha || github.ref }}
+
   tag:
     name: Tag and publish
+    needs: structure-edit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -64,6 +74,15 @@ jobs:
             echo "::error::GitHub Release ${tag} already exists"; exit 1
           fi
           gh release create "$tag" --verify-tag --title "harumi ${tag}" --generate-notes --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: structure-edit-compare
+
+      - name: Attach structure-edit report
+        run: gh release upload "${{ steps.tag.outputs.tag }}" structure-edit-compare.json --clobber
         env:
           GH_TOKEN: ${{ github.token }}
 

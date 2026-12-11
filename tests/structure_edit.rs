@@ -204,6 +204,113 @@ fn merge_carries_form_fields() {
     assert_eq!(names, ["name"]);
 }
 
+/// A one-page form with a filled text field `name` = `Alice` whose widget
+/// has an appearance stream. With `direct`, the catalog holds `/AcroForm`
+/// as a direct dictionary instead of an indirect reference.
+fn form_pdf(direct: bool) -> Vec<u8> {
+    let mut form = Document::new((595.0, 842.0)).unwrap();
+    form.add_text_field(1, "name", [72.0, 700.0, 200.0, 20.0], &Default::default())
+        .unwrap();
+    let form = Document::from_bytes(&form.save_to_bytes().unwrap()).unwrap();
+    let mut doc = form.into_lopdf().unwrap();
+    let root = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+    let af_id = doc
+        .get_dictionary(root)
+        .unwrap()
+        .get(b"AcroForm")
+        .unwrap()
+        .as_reference()
+        .unwrap();
+    let field_id = doc
+        .get_dictionary(af_id)
+        .unwrap()
+        .get(b"Fields")
+        .unwrap()
+        .as_array()
+        .unwrap()[0]
+        .as_reference()
+        .unwrap();
+    let ap = doc.add_object(Stream::new(
+        dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 200.into(), 20.into()] },
+        b"BT /Helv 12 Tf 2 5 Td (Alice) Tj ET".to_vec(),
+    ));
+    let field = doc.get_object_mut(field_id).unwrap().as_dict_mut().unwrap();
+    field.set("V", Object::string_literal("Alice"));
+    field.set("AP", dictionary! { "N" => ap });
+    if direct {
+        let af = doc.objects.remove(&af_id).unwrap();
+        doc.get_object_mut(root)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("AcroForm", af);
+    }
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+fn field_values(doc: &Document) -> Vec<(String, String)> {
+    doc.form_fields()
+        .unwrap()
+        .into_iter()
+        .map(|f| (f.name, f.value))
+        .collect()
+}
+
+#[test]
+fn form_fields_read_direct_acroform() {
+    let doc = Document::from_bytes(&form_pdf(true)).unwrap();
+    assert_eq!(field_values(&doc), [("name".into(), "Alice".into())]);
+}
+
+#[test]
+fn merge_keeps_form_fields_direct_and_indirect_acroform() {
+    for direct_other in [false, true] {
+        for direct_base in [false, true] {
+            let ctx = format!("other direct={direct_other}, base direct={direct_base}");
+            let other = Document::from_bytes(&form_pdf(direct_other)).unwrap();
+            let mut base = if direct_base {
+                Document::from_bytes(&form_pdf(true)).unwrap()
+            } else {
+                Document::from_bytes(&inherited_tree_pdf("B", 1, (595, 842))).unwrap()
+            };
+            base.merge_from(other).unwrap();
+            let bytes = base.save_to_bytes().unwrap();
+            let mut merged = Document::from_bytes(&bytes).unwrap();
+            let expected: Vec<(String, String)> = if direct_base {
+                vec![("name".into(), "Alice".into()); 2]
+            } else {
+                vec![("name".into(), "Alice".into())]
+            };
+            assert_eq!(field_values(&merged), expected, "{ctx}");
+
+            // The merged widget keeps its appearance stream and its page link.
+            let last = merged.page_count();
+            let annots = merged.annotations(last).unwrap();
+            assert_eq!(annots.len(), 1, "{ctx}");
+            let raw = merged.as_lopdf();
+            let page_id = raw.get_pages()[&last];
+            let widget = raw
+                .get_dictionary(page_id)
+                .unwrap()
+                .get(b"Annots")
+                .unwrap()
+                .as_array()
+                .unwrap()[0]
+                .as_reference()
+                .unwrap();
+            let widget = raw.get_dictionary(widget).unwrap();
+            assert!(widget.get(b"AP").is_ok(), "{ctx}: /AP lost");
+
+            // Still fillable after the merge.
+            assert!(merged.fill_form(&[("name", "Bob")]).unwrap() >= 1, "{ctx}");
+            let refilled = Document::from_bytes(&merged.save_to_bytes().unwrap()).unwrap();
+            assert_eq!(field_values(&refilled)[0].1, "Bob", "{ctx}");
+        }
+    }
+}
+
 #[test]
 fn incremental_save_appends_only_changes() {
     let original = inherited_tree_pdf("I", 3, (300, 400));
