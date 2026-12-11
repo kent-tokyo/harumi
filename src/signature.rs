@@ -38,17 +38,57 @@ pub struct SignatureInfo {
     /// revocation list or validity period; callers that need signer trust must
     /// validate the certificate chain separately.
     pub is_valid: bool,
-    /// Whether the signature is cryptographically valid for the revision it
-    /// signs: its `/ByteRange` starts at the beginning of the file and ends at
-    /// an `%%EOF` marker, and the digest and RSA signature verify. Unlike
-    /// [`is_valid`](Self::is_valid) it allows later incremental updates (for
-    /// example a second signature added with
-    /// [`Document::sign_document_incremental`](crate::Document::sign_document_incremental)),
-    /// so check [`is_valid`](Self::is_valid) too when changes made after
-    /// signing matter. Always `false` without the `digital-signature` feature.
-    pub signed_revision_valid: bool,
     /// Reason for signing, from the `/Reason` field if present.
     pub reason: Option<String>,
+}
+
+/// One signature's coverage, as returned by
+/// [`Document::verify_signature_revisions`].
+///
+/// A document signed several times with
+/// [`Document::sign_document_incremental`] has one revision per signature:
+/// earlier signatures still verify for the bytes they signed, but no longer
+/// cover the whole file, so [`SignatureInfo::is_valid`] is `false` for them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SignatureRevision {
+    /// The signature field name (from `/T`).
+    pub field_name: String,
+    /// Whether the signature is cryptographically valid for the revision it
+    /// signs: its `/ByteRange` starts at the beginning of the file and ends at
+    /// an `%%EOF` marker (or the end of the file), and the digest and RSA
+    /// signature verify. Always `false` without the `digital-signature`
+    /// feature.
+    pub signed_revision_valid: bool,
+    /// Whether the signed bytes reach the end of the file, i.e. nothing was
+    /// appended after this signature.
+    pub covers_whole_file: bool,
+    /// Length of the signed revision in bytes (end of the `/ByteRange`).
+    pub signed_length: usize,
+}
+
+impl Document {
+    /// Reports, for every signature, whether it is valid for the revision it
+    /// signed and whether that revision is the whole file.
+    ///
+    /// Use it with multiply signed or incrementally updated documents, where
+    /// [`verify_signatures`](Document::verify_signatures) marks every
+    /// signature but the last as invalid because later bytes were appended.
+    ///
+    /// # Errors
+    /// Returns an error if the PDF structure is malformed or unreadable.
+    pub fn verify_signature_revisions(&self, pdf_bytes: &[u8]) -> Result<Vec<SignatureRevision>> {
+        Ok(self
+            .signature_fields(pdf_bytes)?
+            .into_iter()
+            .map(|(info, v, end)| SignatureRevision {
+                field_name: info.field_name,
+                signed_revision_valid: v.as_ref().is_some_and(|v| v.is_valid),
+                covers_whole_file: v.as_ref().is_some_and(|v| v.covers_whole_file),
+                signed_length: end,
+            })
+            .collect())
+    }
 }
 
 impl Document {
@@ -87,6 +127,18 @@ impl Document {
     /// # }
     /// ```
     pub fn verify_signatures(&self, pdf_bytes: &[u8]) -> Result<Vec<SignatureInfo>> {
+        Ok(self
+            .signature_fields(pdf_bytes)?
+            .into_iter()
+            .map(|(info, _, _)| info)
+            .collect())
+    }
+
+    /// Every signature field with its verification and signed length.
+    fn signature_fields(
+        &self,
+        pdf_bytes: &[u8],
+    ) -> Result<Vec<(SignatureInfo, Option<CmsVerification>, usize)>> {
         let mut signatures = Vec::new();
 
         // Locate the AcroForm in the document catalog
@@ -137,7 +189,7 @@ impl Document {
         &self,
         field: &Dictionary,
         pdf_bytes: &[u8],
-    ) -> Option<SignatureInfo> {
+    ) -> Option<(SignatureInfo, Option<CmsVerification>, usize)> {
         let field_name = dict_string(field, b"T").unwrap_or_else(|| "unknown".to_string());
 
         // Resolve the signature dictionary referenced by /V.
@@ -168,16 +220,17 @@ impl Document {
         let signer_name = dict_string(sig_dict, b"Name")
             .or_else(|| verification.as_ref().and_then(|v| v.signer_name.clone()));
 
-        Some(SignatureInfo {
+        let info = SignatureInfo {
             field_name,
             signer_name,
             signing_time,
             is_valid: verification
                 .as_ref()
                 .is_some_and(|v| v.is_valid && v.covers_whole_file),
-            signed_revision_valid: verification.is_some_and(|v| v.is_valid),
             reason,
-        })
+        };
+        let end = byte_range[2].saturating_add(byte_range[3]);
+        Some((info, verification, end))
     }
 }
 

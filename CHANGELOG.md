@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep the original bytes and append only changed objects with a new
   cross-reference section (`/Prev`), re-encrypting for encrypted originals.
   `sign_document_incremental` adds a signature without invalidating earlier
-  ones, and `SignatureInfo::signed_revision_valid` reports whether a
-  signature is valid for the revision it signed.
+  ones, and `verify_signature_revisions` reports whether each signature
+  is valid for the revision it signed and whether it covers the whole file.
 - Annotations: `annotations(page)` lists every annotation (subtype, page-local
   rect, contents, name, form field name, flags, appearance, object id);
   `remove_annotations(page, predicate)` removes them together with their

@@ -177,7 +177,7 @@ pub use flow::{
 #[cfg(feature = "html")]
 pub use flow::html::{HtmlRenderOptions, render_html_to_pdf};
 
-pub use signature::SignatureInfo;
+pub use signature::{SignatureInfo, SignatureRevision};
 
 #[cfg(feature = "digital-signature")]
 pub use signature_create::{

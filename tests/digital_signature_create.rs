@@ -235,21 +235,28 @@ fn test_second_signature_keeps_first_valid() {
     assert!(both.starts_with(&first));
 
     let reloaded = Document::from_bytes(&both).expect("Reload");
-    let sigs = reloaded.verify_signatures(&both).expect("Verify");
-    let mut found: Vec<(String, bool, bool)> = sigs
+    let mut valid: Vec<(String, bool)> = reloaded
+        .verify_signatures(&both)
+        .expect("Verify")
         .into_iter()
-        .map(|s| (s.field_name, s.is_valid, s.signed_revision_valid))
+        .map(|s| (s.field_name, s.is_valid))
         .collect();
-    found.sort();
-    // The first signature still verifies for the revision it signed; it no
-    // longer covers the whole file because the second one was appended.
+    valid.sort();
+    // The first signature no longer covers the whole file.
     assert_eq!(
-        found,
+        valid,
         [
-            ("Author".to_string(), false, true),
-            ("Reviewer".to_string(), true, true)
+            ("Author".to_string(), false),
+            ("Reviewer".to_string(), true)
         ]
     );
+    let mut revisions = reloaded.verify_signature_revisions(&both).unwrap();
+    revisions.sort_by(|a, b| a.field_name.cmp(&b.field_name));
+    assert_eq!(revisions[0].field_name, "Author");
+    assert!(revisions[0].signed_revision_valid);
+    assert!(!revisions[0].covers_whole_file);
+    assert_eq!(revisions[0].signed_length, first.len());
+    assert!(revisions[1].signed_revision_valid && revisions[1].covers_whole_file);
 
     // A full rewrite, by contrast, breaks the first signature.
     let mut doc = Document::from_bytes(&first).expect("Reload signed PDF");
@@ -259,5 +266,9 @@ fn test_second_signature_keeps_first_valid() {
         .verify_signatures(&rewritten)
         .unwrap();
     assert!(!sigs[0].is_valid);
-    assert!(!sigs[0].signed_revision_valid);
+    let revs = Document::from_bytes(&rewritten)
+        .unwrap()
+        .verify_signature_revisions(&rewritten)
+        .unwrap();
+    assert!(!revs[0].signed_revision_valid);
 }

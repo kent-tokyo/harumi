@@ -3193,8 +3193,9 @@ impl Document {
     /// signature as an incremental update of `original` (the bytes this
     /// document was loaded from), like
     /// [`save_incremental`](Document::save_incremental). Signatures already
-    /// in `original` stay valid, so a document can be signed by several
-    /// people in turn.
+    /// in `original` stay valid for the revision they signed (see
+    /// [`verify_signature_revisions`](Document::verify_signature_revisions)),
+    /// so a document can be signed by several people in turn.
     ///
     /// # Errors
     /// As for [`sign_document`](Document::sign_document) and
