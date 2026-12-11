@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.30.0] — 2026-12-11
+
 ### Added
 
 - Object-level access: `Document::as_lopdf`, `as_lopdf_mut`, `from_lopdf`
