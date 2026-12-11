@@ -10,6 +10,11 @@
         re-extracted targets, any moved/lost untouched text, object loss,
         replacement errors, render failures, or more render warnings. Every
         failing target is listed so the diff is readable in CI logs.
+
+    real-pdf-report.py check-structure-edit REPORT
+        Fail (exit 1) when harumi fails any structure edit it supports in
+        REPORT, or passes fewer of an operation than lopdf or pdf_oxide, or
+        when form fields could not be checked (pypdf missing).
 """
 import json
 import os
@@ -99,6 +104,32 @@ def check_roundtrip(path, baseline_path):
     print("real-PDF round-trip: no regression against", baseline_path)
 
 
+def check_structure_edit(path):
+    report = json.loads(pathlib.Path(path).read_text())
+    problems = []
+    if not report.get("form_check_available"):
+        problems.append("pypdf is not installed: form fields were not checked")
+    for op, engines in report["summary"].items():
+        h = engines["harumi"]
+        if h["passed"] < h["attempted"]:
+            problems.append(f"{op}: harumi passed {h['passed']}/{h['attempted']}")
+        for other in ("lopdf", "pdf_oxide"):
+            o = engines.get(other, {})
+            if o.get("passed", 0) > h["passed"]:
+                problems.append(f"{op}: {other} passed {o['passed']} > harumi {h['passed']}")
+    for o in report["harumi_failures"]:
+        problems.append(f"  {o['file']} {o['op']}: error={o['error']} valid={o['valid']} pages={o['pages_ok']} "
+                        f"rotation={o['rotation_ok']} text={o['text_pages_matched']}/{o['text_pages']} "
+                        f"prefix={o['prefix_kept']} form={o['form_fields_kept']} signatures={o['signatures_kept']}")
+    if problems:
+        print("structure-edit comparison failed")
+        print("\n".join(problems))
+        sys.exit(1)
+    print(f"structure-edit comparison: harumi passed every operation on {report['files']} files "
+          f"({len(report['form_files'])} with forms, {len(report['signed_files'])} signed)")
+
+
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:]
-    {"provenance": provenance, "check-roundtrip": check_roundtrip}[cmd](*args)
+    {"provenance": provenance, "check-roundtrip": check_roundtrip,
+     "check-structure-edit": check_structure_edit}[cmd](*args)

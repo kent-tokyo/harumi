@@ -7,6 +7,12 @@
 //! carry the same text as the source page it came from. An incremental save
 //! must also keep the original bytes as its prefix.
 //!
+//! When the source has AcroForm fields (read by pypdf), every output that
+//! keeps all pages must keep each field's name and value. When the source
+//! is signed (checked by Poppler's `pdfsig`), an incremental save must keep
+//! every signature valid. A page whose text cannot be read from the output
+//! counts as a mismatch, never as `0/0` matched.
+//!
 //! usage: harumi-structure-edit-compare <corpus-dir> <output.json>
 
 use std::collections::BTreeMap;
@@ -15,6 +21,8 @@ use std::process::Command;
 use std::time::Instant;
 
 use serde::Serialize;
+
+mod fixtures;
 
 const ENGINES: [&str; 3] = ["harumi", "lopdf", "pdf_oxide"];
 
@@ -66,6 +74,12 @@ struct Outcome {
     text_pages: usize,
     /// Incremental output starts with the original bytes.
     prefix_kept: Option<bool>,
+    /// Source form fields (name and value) found in the output, when the
+    /// source has fields and the operation keeps every page.
+    form_fields_kept: Option<(usize, usize)>,
+    /// Incremental save of a signed source: every source signature that
+    /// Poppler validates is still valid in the output.
+    signatures_kept: Option<bool>,
     passed: bool,
 }
 
@@ -80,6 +94,11 @@ struct Summary {
     total_ms: f64,
     /// Median output size relative to the input.
     median_size_ratio: f64,
+    /// Outputs checked for form fields / signatures, and how many kept them.
+    form_checked: usize,
+    form_kept: usize,
+    signature_checked: usize,
+    signature_kept: usize,
 }
 
 #[derive(Serialize)]
@@ -88,6 +107,11 @@ struct Report {
     corpus: String,
     files: usize,
     skipped_files: Vec<String>,
+    /// Source files with AcroForm fields, and signed source files.
+    form_files: Vec<String>,
+    signed_files: Vec<String>,
+    /// `false` when pypdf is not installed (form fields are not checked).
+    form_check_available: bool,
     engines: BTreeMap<&'static str, String>,
     summary: BTreeMap<String, BTreeMap<String, Summary>>,
     totals: BTreeMap<&'static str, (usize, usize)>,
@@ -109,8 +133,14 @@ fn failure_reason(o: &Outcome) -> &'static str {
         "rotation"
     } else if o.prefix_kept == Some(false) {
         "prefix"
-    } else {
+    } else if o.form_fields_kept.is_some_and(|(k, n)| k < n) {
+        "form"
+    } else if o.signatures_kept == Some(false) {
+        "signature"
+    } else if o.text_pages_matched < o.text_pages {
         "text"
+    } else {
+        "unknown"
     }
 }
 
@@ -129,6 +159,23 @@ fn main() {
     files.sort();
     let tmp = std::env::temp_dir().join(format!("structure-edit-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
+    // Forms (direct and indirect /AcroForm) and a signed file, whatever the
+    // corpus holds.
+    files.extend(fixtures::write(&tmp.join("fixtures")));
+    let input_sizes: BTreeMap<String, u64> = files
+        .iter()
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::metadata(p).map(|m| m.len()).unwrap_or(1))
+        })
+        .collect();
+    let form_check_available = Command::new("python3")
+        .args(["-c", "import pypdf"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !form_check_available {
+        eprintln!("warning: pypdf is not installed; form fields are not checked");
+    }
 
     // Files are processed by a few worker threads; each file's operations
     // run one after another so timings stay comparable.
@@ -146,11 +193,16 @@ fn main() {
                     let Some(path) = files.get(i) else { break };
                     let name = path.file_name().unwrap().to_string_lossy().into_owned();
                     let original = std::fs::read(path).unwrap();
-                    let Some(base) = poppler_baseline(path) else {
+                    let Some(base) = poppler_baseline(path, form_check_available) else {
                         skipped.lock().unwrap().push(name);
                         continue;
                     };
-                    eprintln!("[{}/{}] {name}: {} pages", i + 1, files.len(), base.pages.len());
+                    eprintln!(
+                        "[{}/{}] {name}: {} pages",
+                        i + 1,
+                        files.len(),
+                        base.pages.len()
+                    );
                     let mut local = Vec::new();
                     for op in OPS {
                         if op == Op::DeleteFirst && base.pages.len() < 2 {
@@ -160,7 +212,8 @@ fn main() {
                             let start = Instant::now();
                             let result = run(engine, op, &original, &tmp);
                             let ms = start.elapsed().as_secs_f64() * 1000.0;
-                            local.push(check(&name, engine, op, &original, &base, result, ms, &tmp));
+                            local
+                                .push(check(&name, engine, op, &original, &base, result, ms, &tmp));
                         }
                     }
                     results.lock().unwrap().extend(local);
@@ -201,10 +254,16 @@ fn main() {
                 } else if o.text_pages_matched < o.text_pages {
                     s.text_mismatch += 1;
                 }
+                if let Some((k, n)) = o.form_fields_kept {
+                    s.form_checked += 1;
+                    s.form_kept += usize::from(k == n);
+                }
+                if let Some(kept) = o.signatures_kept {
+                    s.signature_checked += 1;
+                    s.signature_kept += usize::from(kept);
+                }
                 if o.error.is_none() {
-                    let input = std::fs::metadata(corpus.join(&o.file))
-                        .map(|m| m.len() as f64)
-                        .unwrap_or(1.0);
+                    let input = input_sizes.get(&o.file).copied().unwrap_or(1) as f64;
                     ratios.push(o.bytes as f64 / input);
                 }
             }
@@ -220,11 +279,25 @@ fn main() {
         }
     }
 
+    let files_with = |f: fn(&Outcome) -> bool| -> Vec<String> {
+        let mut v: Vec<String> = outcomes
+            .iter()
+            .filter(|o| o.engine == "harumi" && f(o))
+            .map(|o| o.file.clone())
+            .collect();
+        v.dedup();
+        v
+    };
+    let form_files = files_with(|o| o.form_fields_kept.is_some());
+    let signed_files = files_with(|o| o.signatures_kept.is_some());
     let report = Report {
         tool: "structure-edit-compare",
         corpus: corpus.display().to_string(),
         files: files.len(),
         skipped_files: skipped,
+        form_files,
+        signed_files,
+        form_check_available,
         engines: BTreeMap::from([
             ("harumi", env!("CARGO_PKG_VERSION").to_string() + " (path)"),
             ("lopdf", "0.48.0".into()),
@@ -280,15 +353,47 @@ fn print_table(report: &Report) {
         total("lopdf"),
         total("pdf_oxide")
     );
+    let kept = |e: &str, f: fn(&Summary) -> (usize, usize)| {
+        let (k, n) = report
+            .summary
+            .values()
+            .filter_map(|m| m.get(e))
+            .map(f)
+            .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        format!("{k}/{n}")
+    };
+    let form = |s: &Summary| (s.form_kept, s.form_checked);
+    let sig = |s: &Summary| (s.signature_kept, s.signature_checked);
+    println!(
+        "| form fields kept ({} files) | {} | {} | {} |",
+        report.form_files.len(),
+        kept("harumi", form),
+        kept("lopdf", form),
+        kept("pdf_oxide", form)
+    );
+    println!(
+        "| signatures kept ({} files) | {} | {} | {} |",
+        report.signed_files.len(),
+        kept("harumi", sig),
+        kept("lopdf", sig),
+        kept("pdf_oxide", sig)
+    );
+    if !report.form_check_available {
+        println!("\n(pypdf is not installed: form fields were not checked)");
+    }
 }
 
 /// What Poppler reads from the source file.
 struct Baseline {
     pages: Vec<String>,
     rotation1: i64,
+    /// AcroForm terminal fields `(name, value)` (pypdf), when any.
+    fields: Vec<(String, String)>,
+    /// Signatures Poppler validates.
+    valid_signatures: usize,
 }
 
-fn poppler_baseline(path: &Path) -> Option<Baseline> {
+fn poppler_baseline(path: &Path, form_check: bool) -> Option<Baseline> {
     let info = pdfinfo(path)?;
     if info.errors {
         return None;
@@ -297,7 +402,53 @@ fn poppler_baseline(path: &Path) -> Option<Baseline> {
     Some(Baseline {
         pages,
         rotation1: info.rotation1,
+        fields: if form_check {
+            form_fields(path).unwrap_or_default()
+        } else {
+            Vec::new()
+        },
+        valid_signatures: valid_signatures(path),
     })
+}
+
+/// Terminal AcroForm fields as `(fully qualified name, value)`, read by
+/// pypdf. `None` when the file cannot be read.
+fn form_fields(path: &Path) -> Option<Vec<(String, String)>> {
+    const SCRIPT: &str = r#"
+import json, sys, pypdf
+r = pypdf.PdfReader(sys.argv[1])
+fields = r.get_fields() or {}
+out = []
+for name, f in fields.items():
+    if f.get("/Kids"):
+        continue
+    v = f.get("/V")
+    out.append([name, "" if v is None else str(v)])
+print(json.dumps(sorted(out)))
+"#;
+    let out = Command::new("timeout")
+        .args(["60", "python3", "-c", SCRIPT])
+        .arg(path)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&out.stdout).ok()
+}
+
+/// Number of signatures Poppler's `pdfsig` reports as valid.
+fn valid_signatures(path: &Path) -> usize {
+    let Ok(out) = Command::new("timeout")
+        .args(["60", "pdfsig", "-nocert"])
+        .arg(path)
+        .output()
+    else {
+        return 0;
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .matches("Signature is Valid")
+        .count()
 }
 
 struct Info {
@@ -324,7 +475,8 @@ fn pdfinfo(path: &Path) -> Option<Info> {
         .and_then(|l| l.rsplit(':').next())
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(0);
-    let errors = !out.status.success() || stderr.contains("Syntax Error") || stderr.contains("Error");
+    let errors =
+        !out.status.success() || stderr.contains("Syntax Error") || stderr.contains("Error");
     Some(Info {
         pages,
         rotation1,
@@ -397,6 +549,8 @@ fn check(
         text_pages_matched: 0,
         text_pages: 0,
         prefix_kept: None,
+        form_fields_kept: None,
+        signatures_kept: None,
         passed: false,
     };
     let bytes = match result {
@@ -424,10 +578,11 @@ fn check(
             _ => base.rotation1,
         };
         o.rotation_ok = want_rot < 0 || info.rotation1 == want_rot;
+        // Text that cannot be read from the output fails every page.
+        o.text_pages = order.len();
         if o.pages_ok
             && let Some(pages) = pdftotext_pages(&out_path, info.pages)
         {
-            o.text_pages = order.len();
             o.text_pages_matched = order
                 .iter()
                 .zip(&pages)
@@ -446,12 +601,25 @@ fn check(
     }
     if op == Op::Incremental {
         o.prefix_kept = Some(bytes.len() > original.len() && bytes.starts_with(original));
+        if base.valid_signatures > 0 {
+            o.signatures_kept = Some(valid_signatures(&out_path) >= base.valid_signatures);
+        }
+    }
+    // Deleting page 1 may remove fields with it; every other operation keeps
+    // all pages, so it must keep every field and its value.
+    if !base.fields.is_empty() && op != Op::DeleteFirst {
+        let got = form_fields(&out_path).unwrap_or_default();
+        let kept = base.fields.iter().filter(|f| got.contains(f)).count();
+        o.form_fields_kept = Some((kept, base.fields.len()));
     }
     o.passed = o.valid
         && o.pages_ok
         && o.rotation_ok
         && o.text_pages_matched == o.text_pages
-        && o.prefix_kept != Some(false);
+        && o.text_pages > 0
+        && o.prefix_kept != Some(false)
+        && o.form_fields_kept.is_none_or(|(k, n)| k == n)
+        && o.signatures_kept != Some(false);
     let _ = std::fs::remove_file(&out_path);
     o
 }
@@ -461,7 +629,12 @@ const OP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Runs `op` with `engine` on a worker thread (a hang counts as a
 /// failure). `Ok(None)` = no public API for it.
-fn run(engine: &'static str, op: Op, original: &[u8], tmp: &Path) -> Result<Option<Vec<u8>>, String> {
+fn run(
+    engine: &'static str,
+    op: Op,
+    original: &[u8],
+    tmp: &Path,
+) -> Result<Option<Vec<u8>>, String> {
     let original = original.to_vec();
     let tmp = tmp.to_path_buf();
     let (tx, rx) = std::sync::mpsc::channel();

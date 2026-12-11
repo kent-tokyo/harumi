@@ -100,11 +100,40 @@ pub(super) fn pdf_text_string(s: &str) -> Object {
     Object::String(bytes, StringFormat::Literal)
 }
 
+/// Returns the `/AcroForm` dictionary, whether the catalog holds it as an
+/// indirect reference or directly.
+pub(super) fn acroform_dict(doc: &lopdf::Document) -> Option<&Dictionary> {
+    let catalog = doc.catalog().ok()?;
+    match catalog.get(b"AcroForm").ok()? {
+        Object::Reference(id) => doc.get_object(*id).ok()?.as_dict().ok(),
+        Object::Dictionary(d) => Some(d),
+        _ => None,
+    }
+}
+
 /// Returns the ObjectId of the /AcroForm dictionary if one exists.
-pub(super) fn acroform_id(doc: &lopdf::Document) -> Option<ObjectId> {
+///
+/// A catalog may hold `/AcroForm` as a direct dictionary; it is then moved
+/// into its own indirect object (and the catalog points at it), so callers
+/// can edit it by id.
+pub(super) fn acroform_id(doc: &mut lopdf::Document) -> Option<ObjectId> {
     let root_ref = doc.trailer.get(b"Root").ok()?.as_reference().ok()?;
     let catalog = doc.get_object(root_ref).ok()?.as_dict().ok()?;
-    catalog.get(b"AcroForm").ok()?.as_reference().ok()
+    match catalog.get(b"AcroForm").ok()? {
+        Object::Reference(id) => {
+            let id = *id;
+            doc.get_object(id).ok()?.as_dict().ok()?;
+            Some(id)
+        }
+        Object::Dictionary(d) => {
+            let d = d.clone();
+            let id = doc.add_object(Object::Dictionary(d));
+            let catalog = doc.get_object_mut(root_ref).ok()?.as_dict_mut().ok()?;
+            catalog.set("AcroForm", Object::Reference(id));
+            Some(id)
+        }
+        _ => None,
+    }
 }
 
 /// Ensures an /AcroForm entry exists in the document catalog.

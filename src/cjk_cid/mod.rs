@@ -7,7 +7,11 @@
 //! CMap resources (BSD-3-Clause, see `LICENSE-adobe-cmap-resources.txt`).
 
 mod cmaps;
+mod legacy;
+mod legacy_cid;
 mod predefined;
+
+pub(crate) use legacy::LegacyCids;
 
 pub(crate) use predefined::PredefinedCodes;
 #[cfg(feature = "render")]

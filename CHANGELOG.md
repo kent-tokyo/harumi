@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Form fields were lost when merging (`merge_from` / `insert_pages_from`) a
+  PDF whose catalog holds `/AcroForm` as a direct dictionary instead of an
+  indirect reference. `form_fields`, `fill_form`, flattening and the
+  signature list now read a direct `/AcroForm` too; editing moves it into
+  its own object.
+- Character positions of Chinese / Korean CID fonts under legacy predefined
+  CMaps (`GBK-EUC-H`, `GB-EUC-H`, `GB-H`, `GBT-EUC-H`, `ETen-B5-H`, `B5pc-H`,
+  `KSCms-UHC-H`, `KSC-EUC-H`, `KSC-H` and their `-V` forms): codes are now
+  mapped to Adobe CIDs before `/W` and `/W2` are looked up, in text
+  extraction, text replacement and rendering (embedded fonts also map the
+  CID through `/CIDToGIDMap`). Previously the raw code was used as the CID,
+  so glyph widths and origins drifted. Tables are generated from Adobe's
+  CMap resources by `scripts/gen-legacy-cid-tables.py` (about 30 KB).
+
+### Changed
+
+- The structure-edit comparison (`tools/structure-edit-compare`) now fails a
+  page whose text cannot be read from the output (no more `0/0` passes),
+  checks that form field names and values survive (pypdf) and that
+  incremental saves keep signatures valid (Poppler `pdfsig`), and always adds
+  synthetic direct/indirect form and signed PDFs to the corpus. The release
+  tag workflow runs it on the commit being tagged, stops the release if
+  harumi fails an operation, and attaches the report to the GitHub Release.
+
 ## [1.30.0] — 2026-12-11
 
 ### Added

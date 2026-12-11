@@ -168,3 +168,99 @@ fn missing_table_is_reported() {
         "{warnings:?}"
     );
 }
+
+/// [`cid_pdf`] with `/W` (and `/W2`) on the CIDFont, as `(CID, width)` pairs.
+fn cid_pdf_widths(
+    ordering: &str,
+    encoding: &str,
+    content: &[u8],
+    w: &[(i64, i64)],
+    w2: &[(i64, i64)],
+) -> Vec<u8> {
+    let mut doc = lopdf::Document::load_mem(&cid_pdf(ordering, encoding, content)).unwrap();
+    let id = doc
+        .objects
+        .iter()
+        .find(|(_, o)| {
+            o.as_dict().is_ok_and(|d| {
+                d.get(b"Subtype").ok() == Some(&Object::Name(b"CIDFontType0".to_vec()))
+            })
+        })
+        .map(|(id, _)| *id)
+        .unwrap();
+    let to_array = |pairs: &[(i64, i64)], vertical: bool| -> Object {
+        Object::Array(
+            pairs
+                .iter()
+                .flat_map(|&(cid, width)| {
+                    let entry = if vertical {
+                        vec![width.into(), 500.into(), 880.into()]
+                    } else {
+                        vec![width.into()]
+                    };
+                    [Object::Integer(cid), Object::Array(entry)]
+                })
+                .collect(),
+        )
+    };
+    let font = doc.get_object_mut(id).unwrap().as_dict_mut().unwrap();
+    font.set("W", to_array(w, false));
+    if !w2.is_empty() {
+        font.set("W2", to_array(w2, true));
+    }
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+fn origins(pdf: &[u8]) -> Vec<[f32; 2]> {
+    Document::from_bytes(pdf)
+        .unwrap()
+        .extract_text_chars(1)
+        .unwrap()
+        .iter()
+        .map(|c| c.origin)
+        .collect()
+}
+
+fn assert_close(got: f32, want: f32, ctx: &str) {
+    assert!((got - want).abs() < 0.01, "{ctx}: got {got}, want {want}");
+}
+
+#[test]
+fn legacy_cmap_widths_are_looked_up_by_cid() {
+    // Codes go through the CMap to Adobe CIDs before /W: GBK "A" is CID
+    // 846, 中 CID 4559; Big Five 中 (A4A4) CID 661; UHC "A" CID 34.
+    // Size 10 at x = 100: a 250-unit glyph moves the next origin 2.5 pt.
+    let gbk = cid_pdf_widths(
+        "GB1",
+        "GBK-EUC-H",
+        &shown("41D6D0CEC4"),
+        &[(846, 250), (4559, 500)],
+        &[],
+    );
+    let o = origins(&gbk);
+    assert_eq!(o.len(), 3);
+    assert_close(o[1][0], 102.5, "GBK second origin");
+    assert_close(o[2][0], 107.5, "GBK third origin");
+
+    let b5 = cid_pdf_widths("CNS1", "ETen-B5-H", &shown("A4A4A4E5"), &[(661, 500)], &[]);
+    assert_close(origins(&b5)[1][0], 105.0, "Big Five second origin");
+
+    let uhc = cid_pdf_widths("Korea1", "KSCms-UHC-H", &shown("41C7D1"), &[(34, 300)], &[]);
+    assert_close(origins(&uhc)[1][0], 103.0, "UHC second origin");
+
+    // ISO-2022 codes (GB-H) share the EUC CIDs: 中 is 0x5650.
+    let gb = cid_pdf_widths("GB1", "GB-H", &shown("56504E44"), &[(4559, 500)], &[]);
+    assert_close(origins(&gb)[1][0], 105.0, "GB-H second origin");
+}
+
+#[test]
+fn legacy_cmap_vertical_advance_uses_w2_by_cid() {
+    // GBK-EUC-V: 中 (CID 4559) advances 800 units down, so the next glyph
+    // is 8 pt below instead of the default 10 pt.
+    let pdf = cid_pdf_widths("GB1", "GBK-EUC-V", &shown("D6D0CEC4"), &[], &[(4559, -800)]);
+    let o = origins(&pdf);
+    assert_eq!(o.len(), 2);
+    assert_close(o[0][1] - o[1][1], 8.0, "vertical advance");
+}

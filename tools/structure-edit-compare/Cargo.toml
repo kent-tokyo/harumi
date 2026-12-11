@@ -7,7 +7,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-harumi = { path = "../.." }
+harumi = { path = "../..", features = ["digital-signature"] }
 lopdf = { version = "=0.48.0", default-features = false }
 pdf_oxide = { version = "=0.3.78", default-features = false }
 serde = { version = "1", features = ["derive"] }
