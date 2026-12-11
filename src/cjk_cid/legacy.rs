@@ -49,7 +49,7 @@ fn decode_ranges(data: &[u8]) -> Vec<(u16, u16, u16)> {
     }
     let mut out = Vec::with_capacity(values.len() / 3);
     let (mut prev_end, mut prev_cid) = (0i64, 0i64);
-    for v in values.chunks_exact(3) {
+    for v in values.as_chunks::<3>().0 {
         let lo = prev_end + v[0] as i64;
         let hi = lo + v[1] as i64;
         let cid = prev_cid + ((v[2] >> 1) as i64 ^ -((v[2] & 1) as i64));
