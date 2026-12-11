@@ -38,6 +38,15 @@ pub struct SignatureInfo {
     /// revocation list or validity period; callers that need signer trust must
     /// validate the certificate chain separately.
     pub is_valid: bool,
+    /// Whether the signature is cryptographically valid for the revision it
+    /// signs: its `/ByteRange` starts at the beginning of the file and ends at
+    /// an `%%EOF` marker, and the digest and RSA signature verify. Unlike
+    /// [`is_valid`](Self::is_valid) it allows later incremental updates (for
+    /// example a second signature added with
+    /// [`Document::sign_document_incremental`](crate::Document::sign_document_incremental)),
+    /// so check [`is_valid`](Self::is_valid) too when changes made after
+    /// signing matter. Always `false` without the `digital-signature` feature.
+    pub signed_revision_valid: bool,
     /// Reason for signing, from the `/Reason` field if present.
     pub reason: Option<String>,
 }
@@ -163,7 +172,10 @@ impl Document {
             field_name,
             signer_name,
             signing_time,
-            is_valid: verification.is_some_and(|v| v.is_valid),
+            is_valid: verification
+                .as_ref()
+                .is_some_and(|v| v.is_valid && v.covers_whole_file),
+            signed_revision_valid: verification.is_some_and(|v| v.is_valid),
             reason,
         })
     }
@@ -171,7 +183,11 @@ impl Document {
 
 /// Outcome of checking one CMS signature.
 struct CmsVerification {
+    /// The signature verifies over its byte ranges, which cover one whole
+    /// revision (from the file start to an `%%EOF`) except `/Contents`.
     is_valid: bool,
+    /// The byte ranges reach the end of the file.
+    covers_whole_file: bool,
     signer_name: Option<String>,
 }
 
@@ -219,17 +235,24 @@ fn verify_cms(contents: &[u8], byte_range: [usize; 4], pdf: &[u8]) -> Option<Cms
             SignerIdentifier::SubjectKeyIdentifier(_) => true,
         })?;
     let signer_name = subject_common_name(certificate);
+    let [s1, l1, s2, l2] = byte_range;
+    let end = s2.checked_add(l2);
+    let covers_whole_file = end == Some(pdf.len());
     let invalid = || {
         Some(CmsVerification {
             is_valid: false,
+            covers_whole_file,
             signer_name: signer_name.clone(),
         })
     };
 
-    // The signed ranges must be in order and cover the whole file except /Contents;
-    // anything appended later would otherwise go unnoticed.
-    let [s1, l1, s2, l2] = byte_range;
-    if s1 != 0 || l1 > s2 || s2.checked_add(l2) != Some(pdf.len()) {
+    // The signed ranges must be in order and cover one whole revision except
+    // /Contents: from the start of the file to the `%%EOF` that ends it.
+    // Whether anything was appended later is reported as `covers_whole_file`.
+    let Some(end) = end.filter(|&e| e <= pdf.len()) else {
+        return invalid();
+    };
+    if s1 != 0 || l1 > s2 || (!covers_whole_file && !ends_revision(&pdf[..end])) {
         return invalid();
     }
     if signer.digest_alg.oid != OID_SHA256 {
@@ -269,8 +292,20 @@ fn verify_cms(contents: &[u8], byte_range: [usize; 4], pdf: &[u8]) -> Option<Cms
         .is_ok();
     Some(CmsVerification {
         is_valid,
+        covers_whole_file,
         signer_name,
     })
+}
+
+/// Whether `prefix` ends with an `%%EOF` marker (optionally followed by an
+/// end-of-line), i.e. is a complete revision of the file.
+#[cfg(feature = "digital-signature")]
+fn ends_revision(prefix: &[u8]) -> bool {
+    let mut end = prefix.len();
+    while end > 0 && matches!(prefix[end - 1], b'\r' | b'\n' | b' ' | b'\t' | 0) {
+        end -= 1;
+    }
+    prefix[..end].ends_with(b"%%EOF")
 }
 
 #[cfg(test)]

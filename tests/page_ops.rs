@@ -71,7 +71,7 @@ fn page_height(bytes: &[u8], n: u32) -> f32 {
     let mb = page.get(b"MediaBox").unwrap().as_array().unwrap();
     match &mb[3] {
         Object::Integer(v) => *v as f32,
-        Object::Real(v) => *v,
+        Object::Real(v) => *v as f32,
         _ => panic!("unexpected MediaBox entry"),
     }
 }
@@ -389,7 +389,7 @@ fn smoke_rotate_real_rotate_value() {
             Object::Integer(0), Object::Integer(0),
             Object::Integer(595), Object::Integer(842),
         ]),
-        "Rotate" => Object::Real(270.0_f32), // Real instead of Integer
+        "Rotate" => Object::Real(f64::from(270.0_f32)), // Real instead of Integer
         "Contents" => Object::Reference(sid),
         "Resources" => Object::Dictionary(dictionary! {}),
     }));
@@ -838,7 +838,7 @@ fn nested_pages_pdf(width: f32, height: f32) -> Vec<u8> {
             "Parent" => Object::Reference(root_pages_id),
             "MediaBox" => Object::Array(vec![
                 Object::Integer(0), Object::Integer(0),
-                Object::Real(width), Object::Real(height),
+                Object::Real(f64::from(width)), Object::Real(f64::from(height)),
             ]),
             "Count" => Object::Integer(2),
             "Kids" => Object::Array(vec![

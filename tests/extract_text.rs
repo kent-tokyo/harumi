@@ -83,7 +83,7 @@ fn with_page_geometry(
         Object::Array(crop_box.into_iter().map(Object::Integer).collect()),
     );
     page.set("Rotate", Object::Integer(rotate));
-    page.set("UserUnit", Object::Real(user_unit));
+    page.set("UserUnit", Object::Real(f64::from(user_unit)));
 
     let mut out = Vec::new();
     doc.save_to(&mut out).unwrap();

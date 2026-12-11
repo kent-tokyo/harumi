@@ -222,7 +222,7 @@ fn numbers(doc: &lopdf::Document, obj: Option<&Object>) -> Option<Vec<f32>> {
     arr.iter()
         .map(|o| match deref(doc, o)? {
             Object::Integer(i) => Some(*i as f32),
-            Object::Real(r) if r.is_finite() => Some(*r),
+            Object::Real(r) if r.is_finite() => Some(*r as f32),
             _ => None,
         })
         .collect()

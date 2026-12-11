@@ -178,7 +178,7 @@ impl<'a> DestResolver<'a> {
                 .and_then(|o| deref(self.doc, o))
                 .and_then(|o| match o {
                     Object::Integer(i) => Some(*i as f32),
-                    Object::Real(r) => Some(*r),
+                    Object::Real(r) => Some(*r as f32),
                     _ => None,
                 })
                 .filter(|v| v.is_finite())

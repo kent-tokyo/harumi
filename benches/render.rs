@@ -24,7 +24,7 @@ fn page(content: String, resources: impl FnOnce(&mut lopdf::Document) -> Diction
     let page_id = doc.add_object(dictionary! {
         "Type" => "Page",
         "Parent" => pages_id,
-        "MediaBox" => A5.iter().map(|&v| Object::Real(v)).collect::<Vec<_>>(),
+        "MediaBox" => A5.iter().map(|&v| Object::Real(f64::from(v))).collect::<Vec<_>>(),
         "Contents" => content,
         "Resources" => resources,
     });

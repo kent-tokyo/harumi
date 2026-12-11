@@ -205,3 +205,59 @@ fn signed_pdf_written_for_external_check() {
         std::fs::write(path, sign_simple("Sig1")).unwrap();
     }
 }
+
+#[test]
+fn test_second_signature_keeps_first_valid() {
+    let first = sign_simple("Author");
+    let s0 = Document::from_bytes(&first)
+        .unwrap()
+        .verify_signatures(&first)
+        .unwrap();
+    assert!(s0[0].is_valid, "first alone");
+    let mut doc = Document::from_bytes(&first).expect("Reload signed PDF");
+    let options = SignatureFieldOptions {
+        field_name: "Reviewer".into(),
+        reason: Some("Review".into()),
+        contact_info: None,
+        lock_permissions: false,
+    };
+    doc.add_signature_field(1, [50.0, 500.0, 200.0, 50.0], &options)
+        .expect("Add second field");
+    let (cert_der, key_der) = generate_test_cert_and_key();
+    let ctx = SigningContext::from_cert_and_key(
+        CertificateInput::Der(cert_der),
+        PrivateKeyInput::Der(key_der),
+    )
+    .expect("Create signing context");
+    let both = doc
+        .sign_document_incremental(&ctx, "Reviewer", &first)
+        .expect("Sign incrementally");
+    assert!(both.starts_with(&first));
+
+    let reloaded = Document::from_bytes(&both).expect("Reload");
+    let sigs = reloaded.verify_signatures(&both).expect("Verify");
+    let mut found: Vec<(String, bool, bool)> = sigs
+        .into_iter()
+        .map(|s| (s.field_name, s.is_valid, s.signed_revision_valid))
+        .collect();
+    found.sort();
+    // The first signature still verifies for the revision it signed; it no
+    // longer covers the whole file because the second one was appended.
+    assert_eq!(
+        found,
+        [
+            ("Author".to_string(), false, true),
+            ("Reviewer".to_string(), true, true)
+        ]
+    );
+
+    // A full rewrite, by contrast, breaks the first signature.
+    let mut doc = Document::from_bytes(&first).expect("Reload signed PDF");
+    let rewritten = doc.save_to_bytes().expect("Rewrite");
+    let sigs = Document::from_bytes(&rewritten)
+        .unwrap()
+        .verify_signatures(&rewritten)
+        .unwrap();
+    assert!(!sigs[0].is_valid);
+    assert!(!sigs[0].signed_revision_valid);
+}

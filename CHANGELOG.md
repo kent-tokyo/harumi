@@ -9,6 +9,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Object-level access: `Document::as_lopdf`, `as_lopdf_mut`, `from_lopdf`
+  and `into_lopdf` expose the underlying `lopdf::Document` (re-exported as
+  `harumi::lopdf`, now documented) for edits harumi has no method for.
+- `SaveOptions` with `save_with_options`, `save_to_bytes_with_options` and
+  `save_to_writer_with_options`: drop unreachable objects (linear-time, unlike
+  `lopdf::Document::prune_objects`), Flate-compress unfiltered streams, and
+  write object streams with a cross-reference stream. `SaveOptions::compact()`
+  turns all three on.
+- Incremental updates: `save_incremental` / `save_incremental_with_password`
+  keep the original bytes and append only changed objects with a new
+  cross-reference section (`/Prev`), re-encrypting for encrypted originals.
+  `sign_document_incremental` adds a signature without invalidating earlier
+  ones, and `SignatureInfo::signed_revision_valid` reports whether a
+  signature is valid for the revision it signed.
+- Annotations: `annotations(page)` lists every annotation (subtype, page-local
+  rect, contents, name, form field name, flags, appearance, object id);
+  `remove_annotations(page, predicate)` removes them together with their
+  popups and form field entries.
+- Flattening: `flatten_annotations(page)` and `flatten_form()` draw normal
+  appearances into the page content and remove the annotations; with the
+  `render` feature, appearances are generated for annotations and filled
+  form fields that lack one (or whose form sets `/NeedAppearances`).
+- `insert_pages_from(after, other)` inserts another document's pages at any
+  position (`merge_from` appends).
+- `tools/structure-edit-compare` and
+  `scripts/check-structure-edit-compare.sh`: the same page edits with harumi,
+  lopdf 0.48 and pdf_oxide 0.3.78 on a pinned corpus, checked by Poppler.
+
+### Changed
+
+- lopdf 0.46 → 0.48, re-exported as `harumi::lopdf`: `Object::Real` now
+  holds an `f64` (see `docs/MIGRATION.md`). lopdf 0.48 also reads object
+  streams that contain comments, which 0.46 rejected.
+
+### Fixed
+
+- `merge_from` dropped attributes the merged pages inherited from the other
+  document's page tree, so pages lost their `/Resources` (fonts, images) and
+  `/MediaBox`; it also dropped the other document's form fields.
+- Form fields added by harumi had a `/DA` wrapped in extra parentheses and
+  the new `/AcroForm` had no `/DR`, so viewers could not build appearances
+  with the `/Helv` font.
+
 ## [1.29.0] — 2026-12-11
 
 ### Added

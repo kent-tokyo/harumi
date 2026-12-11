@@ -180,7 +180,7 @@ fn lenient_flate(stream: &Stream) -> Option<Vec<u8>> {
 pub(crate) fn num(res: &Res, obj: &Object) -> Option<f32> {
     match res.resolve(obj)? {
         Object::Integer(i) => Some(*i as f32),
-        Object::Real(r) => Some(*r),
+        Object::Real(r) => Some(*r as f32),
         _ => None,
     }
 }
@@ -198,7 +198,7 @@ pub(crate) fn num_array(res: &Res, obj: &Object) -> Option<Vec<f32>> {
 pub(crate) fn op_num(obj: &Object) -> Option<f32> {
     match obj {
         Object::Integer(i) => Some(*i as f32),
-        Object::Real(r) => Some(*r),
+        Object::Real(r) => Some(*r as f32),
         _ => None,
     }
 }

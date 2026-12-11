@@ -129,13 +129,13 @@ pub mod signature_create;
 
 pub use chunk::{ChunkType, TextChunk};
 pub use document::{
-    AttachmentInfo, BatchEntry, BoxFitOptions, Color, Document, FieldType, FitOptions, FitResult,
-    FormField, FragmentReplaceFailureReason, FragmentReplaceOpts, GlyphFallbackDiagnostic,
-    GlyphResolution, Link, LinkTarget, MutationReport, OutlineItem, OverflowPolicy, PageHandle,
-    PageTextExtraction, PdfMetadata, PlacementStatus, RepairReport, RepairWarning,
-    RepairWarningKind, ReplaceOptions, StructureAudit, StructureReport, TextFieldOptions, TextRun,
-    VerticalAlign, calculate_text_width, diagnose_font_fallback, font_covers_char,
-    glyph_advance_pt, wrap_paragraph,
+    Annotation, AttachmentInfo, BatchEntry, BoxFitOptions, Color, Document, FieldType, FitOptions,
+    FitResult, FlattenReport, FormField, FragmentReplaceFailureReason, FragmentReplaceOpts,
+    GlyphFallbackDiagnostic, GlyphResolution, Link, LinkTarget, MutationReport, OutlineItem,
+    OverflowPolicy, PageHandle, PageTextExtraction, PdfMetadata, PlacementStatus, RepairReport,
+    RepairWarning, RepairWarningKind, ReplaceOptions, SaveOptions, StructureAudit, StructureReport,
+    TextFieldOptions, TextRun, VerticalAlign, calculate_text_width, diagnose_font_fallback,
+    font_covers_char, glyph_advance_pt, wrap_paragraph,
 };
 pub use error::{Error, Result};
 pub use extract::{
@@ -184,6 +184,15 @@ pub use signature_create::{
     CertificateInput, PrivateKeyInput, SignatureFieldOptions, SigningContext,
 };
 
-// Re-export lopdf for integration test access.
-#[doc(hidden)]
+/// The [`lopdf`](https://docs.rs/lopdf) version harumi is built on, for
+/// object-level access through [`Document::as_lopdf`] and
+/// [`Document::as_lopdf_mut`]. Use this path rather than a separate `lopdf`
+/// dependency so the types match.
 pub use lopdf;
+
+/// A PDF real number from an `f32`, written with the shortest decimal that
+/// reads back as the same `f32` (`0.1`, not `0.10000000149011612`).
+pub(crate) fn pdf_real(value: f32) -> lopdf::Object {
+    let shortest = value.to_string().parse::<f64>().unwrap_or(f64::from(value));
+    lopdf::Object::Real(shortest)
+}

@@ -2092,7 +2092,7 @@ fn width_number(doc: &lopdf::Document, object: &Object) -> Option<u32> {
 fn object_number(object: &Object) -> Option<f32> {
     match object {
         Object::Integer(value) => Some(*value as f32),
-        Object::Real(value) => Some(*value),
+        Object::Real(value) => Some(*value as f32),
         _ => None,
     }
 }

@@ -45,12 +45,25 @@ doc.extract_pages(&[n1, n2, ...])?;       // new Document with selected pages
 // Create from scratch
 Document::new((w, h))?;                   // blank 1-page PDF
 
-// Merge documents
+// Merge documents (inherited resources and form fields come along)
 doc.merge_from(other)?;             // append other's pages to end
+doc.insert_pages_from(after, other)?; // insert at any position (0 prepends)
+
+// Annotations
+let annots: Vec<Annotation> = doc.annotations(n)?;     // subtype, rect, contents, field name…
+doc.remove_annotations(n, |a| a.subtype == "Text")?;   // also popups and form field entries
+doc.flatten_annotations(None)?;   // draw appearances into page content (None = all pages)
+doc.flatten_form()?;              // widgets only; `render` builds missing appearances
 
 // Save
 doc.save("output.pdf")?;
 doc.save_to_bytes()?;   // in-memory variant
+doc.save_to_bytes_with_options(SaveOptions::compact())?; // prune + compress + object streams
+doc.save_incremental(&original_bytes)?; // append changes only; signatures stay valid
+
+// Object-level access (any object, trailer, catalog) via the re-exported lopdf
+let raw: &harumi::lopdf::Document = doc.as_lopdf();
+doc.as_lopdf_mut().catalog_mut()?.set("PageLayout", harumi::lopdf::Object::Name(b"TwoColumnLeft".to_vec()));
 
 // Extract text from existing PDFs (CID + standard simple fonts)
 let runs: Vec<TextFragment> = doc.extract_text_runs(page_number)?;

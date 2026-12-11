@@ -1736,8 +1736,8 @@ impl<'doc> PageHandle<'doc> {
             Object::Array(vec![
                 Object::Real(0.0),
                 Object::Real(0.0),
-                Object::Real(w),
-                Object::Real(h),
+                crate::pdf_real(w),
+                crate::pdf_real(h),
             ]),
         );
         ap_dict.set("Resources", Object::Dictionary(Dictionary::new()));
@@ -1753,10 +1753,10 @@ impl<'doc> PageHandle<'doc> {
         d.set(
             "Rect",
             Object::Array(vec![
-                Object::Real(x1),
-                Object::Real(y1),
-                Object::Real(x2),
-                Object::Real(y2),
+                crate::pdf_real(x1),
+                crate::pdf_real(y1),
+                crate::pdf_real(x2),
+                crate::pdf_real(y2),
             ]),
         );
         // Interior color: solid black (0, 0, 0 in RGB).
@@ -1804,10 +1804,10 @@ impl<'doc> PageHandle<'doc> {
         d.set(
             "Rect",
             Object::Array(vec![
-                Object::Real(point[0]),
-                Object::Real(point[1]),
-                Object::Real(point[0] + 20.0),
-                Object::Real(point[1] + 20.0),
+                crate::pdf_real(point[0]),
+                crate::pdf_real(point[1]),
+                crate::pdf_real(point[0] + 20.0),
+                crate::pdf_real(point[1] + 20.0),
             ]),
         );
         d.set("Contents", pdf_text_string(contents));
@@ -2009,7 +2009,7 @@ impl<'doc> PageHandle<'doc> {
                 let get = |i: usize| -> f32 {
                     match &arr[i] {
                         lopdf::Object::Integer(v) => *v as f32,
-                        lopdf::Object::Real(v) => *v,
+                        lopdf::Object::Real(v) => *v as f32,
                         _ => 0.0,
                     }
                 };
