@@ -423,7 +423,12 @@ for name, f in fields.items():
     if f.get("/Kids"):
         continue
     v = f.get("/V")
-    out.append([name, "" if v is None else str(v)])
+    if v is None:
+        v = ""
+    elif isinstance(v, dict):
+        # A signature value (checked by pdfsig): its presence is enough.
+        v = "<signature>"
+    out.append([name, str(v)])
 print(json.dumps(sorted(out)))
 "#;
     let out = Command::new("timeout")
