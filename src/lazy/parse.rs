@@ -351,7 +351,7 @@ impl<'a> Parser<'a> {
             return Ok(Object::Integer(i));
         }
         // Reals, including forms like `.5`, `-.5` and `4.`.
-        s.parse::<f32>()
+        s.parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
             .map(Object::Real)

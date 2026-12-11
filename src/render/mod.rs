@@ -5,7 +5,7 @@
 //! pure Rust and without C dependencies, so it also works on WASM.
 
 mod annot;
-mod annot_ap;
+pub(crate) mod annot_ap;
 mod builtin_enc;
 mod cache;
 mod cmap;
@@ -17,7 +17,7 @@ mod function;
 mod image;
 mod interp;
 mod mesh;
-mod obj;
+pub(crate) mod obj;
 mod shading;
 #[cfg(feature = "standard-fonts")]
 mod std_fonts;

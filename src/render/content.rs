@@ -249,7 +249,7 @@ impl<'d> Parser<'d> {
         }
         let sign = if negative { -1 } else { 1 };
         if real {
-            Object::Real(((int as f64 + frac) * sign as f64) as f32)
+            crate::pdf_real(((int as f64 + frac) * sign as f64) as f32)
         } else {
             Object::Integer(int * sign)
         }

@@ -118,6 +118,23 @@ pub(super) fn ensure_acroform(doc: &mut lopdf::Document) -> Result<ObjectId> {
     // Create a new /AcroForm dictionary with an empty /Fields array
     let mut acroform_dict = Dictionary::new();
     acroform_dict.set("Fields", Object::Array(Vec::new()));
+    // Default resources for the `/Helv` font that harumi's fields name in
+    // their `/DA`, so viewers (and flattening) can build appearances.
+    let mut helv = Dictionary::new();
+    helv.set("Type", Object::Name(b"Font".to_vec()));
+    helv.set("Subtype", Object::Name(b"Type1".to_vec()));
+    helv.set("BaseFont", Object::Name(b"Helvetica".to_vec()));
+    helv.set("Encoding", Object::Name(b"WinAnsiEncoding".to_vec()));
+    let helv_id = doc.add_object(Object::Dictionary(helv));
+    let mut fonts = Dictionary::new();
+    fonts.set("Helv", Object::Reference(helv_id));
+    let mut dr = Dictionary::new();
+    dr.set("Font", Object::Dictionary(fonts));
+    acroform_dict.set("DR", Object::Dictionary(dr));
+    acroform_dict.set(
+        "DA",
+        Object::String(b"/Helv 0 Tf 0 g".to_vec(), lopdf::StringFormat::Literal),
+    );
     let acroform_id = doc.add_object(Object::Dictionary(acroform_dict));
 
     // Get the catalog and add the /AcroForm reference
@@ -382,33 +399,37 @@ pub(super) fn build_markup_annot(subtype: &[u8], rect: [f32; 4], color: Color) -
     d.set(
         "Rect",
         Object::Array(vec![
-            Object::Real(rect[0]),
-            Object::Real(rect[1]),
-            Object::Real(x2),
-            Object::Real(y2),
+            crate::pdf_real(rect[0]),
+            crate::pdf_real(rect[1]),
+            crate::pdf_real(x2),
+            crate::pdf_real(y2),
         ]),
     );
     // QuadPoints: upper-left, upper-right, lower-left, lower-right (Acrobat convention)
     d.set(
         "QuadPoints",
         Object::Array(vec![
-            Object::Real(rect[0]),
-            Object::Real(y2),
-            Object::Real(x2),
-            Object::Real(y2),
-            Object::Real(rect[0]),
-            Object::Real(rect[1]),
-            Object::Real(x2),
-            Object::Real(rect[1]),
+            crate::pdf_real(rect[0]),
+            crate::pdf_real(y2),
+            crate::pdf_real(x2),
+            crate::pdf_real(y2),
+            crate::pdf_real(rect[0]),
+            crate::pdf_real(rect[1]),
+            crate::pdf_real(x2),
+            crate::pdf_real(rect[1]),
         ]),
     );
     let color_array = match color {
-        Color::Rgb(c) => vec![Object::Real(c[0]), Object::Real(c[1]), Object::Real(c[2])],
+        Color::Rgb(c) => vec![
+            crate::pdf_real(c[0]),
+            crate::pdf_real(c[1]),
+            crate::pdf_real(c[2]),
+        ],
         Color::Cmyk(c) => vec![
-            Object::Real(c[0]),
-            Object::Real(c[1]),
-            Object::Real(c[2]),
-            Object::Real(c[3]),
+            crate::pdf_real(c[0]),
+            crate::pdf_real(c[1]),
+            crate::pdf_real(c[2]),
+            crate::pdf_real(c[3]),
         ],
     };
     d.set("C", Object::Array(color_array));
@@ -431,10 +452,10 @@ pub(super) fn build_link_annot_base(rect: [f32; 4]) -> Dictionary {
     d.set(
         "Rect",
         Object::Array(vec![
-            Object::Real(rect[0]),
-            Object::Real(rect[1]),
-            Object::Real(rect[0] + rect[2]),
-            Object::Real(rect[1] + rect[3]),
+            crate::pdf_real(rect[0]),
+            crate::pdf_real(rect[1]),
+            crate::pdf_real(rect[0] + rect[2]),
+            crate::pdf_real(rect[1] + rect[3]),
         ]),
     );
     // No visible border ([0 0 0] = no border)
@@ -526,7 +547,7 @@ pub(super) fn parse_box_array(obj: &Object) -> Result<[f32; 4]> {
     let get = |i: usize| -> f32 {
         match &arr[i] {
             Object::Integer(v) => *v as f32,
-            Object::Real(v) => *v,
+            Object::Real(v) => *v as f32,
             _ => 0.0,
         }
     };
@@ -543,10 +564,10 @@ pub(super) fn set_page_box(
     rect: [f32; 4],
 ) -> Result<()> {
     let box_arr = Object::Array(vec![
-        Object::Real(rect[0]),
-        Object::Real(rect[1]),
-        Object::Real(rect[0] + rect[2]),
-        Object::Real(rect[1] + rect[3]),
+        crate::pdf_real(rect[0]),
+        crate::pdf_real(rect[1]),
+        crate::pdf_real(rect[0] + rect[2]),
+        crate::pdf_real(rect[1] + rect[3]),
     ]);
     doc.get_object_mut(page_id)?
         .as_dict_mut()?
@@ -1740,7 +1761,7 @@ pub(super) fn inherited_media_box_raw(doc: &lopdf::Document, page_id: ObjectId) 
             let get = |i: usize| -> f32 {
                 match &arr[i] {
                     Object::Integer(v) => *v as f32,
-                    Object::Real(v) => *v,
+                    Object::Real(v) => *v as f32,
                     _ => 0.0,
                 }
             };

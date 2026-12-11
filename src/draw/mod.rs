@@ -111,8 +111,8 @@ impl ExtGStateRegistry {
             let opacity = *key as f32 / 1000.0;
             let mut gs = Dictionary::new();
             gs.set("Type", Object::Name(b"ExtGState".to_vec()));
-            gs.set("ca", Object::Real(opacity)); // non-stroking (fill) alpha
-            gs.set("CA", Object::Real(opacity)); // stroking alpha
+            gs.set("ca", crate::pdf_real(opacity)); // non-stroking (fill) alpha
+            gs.set("CA", crate::pdf_real(opacity)); // stroking alpha
             ext_g.set(name.as_bytes(), Object::Dictionary(gs));
         }
         ext_g

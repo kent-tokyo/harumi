@@ -3,6 +3,7 @@ pub(crate) mod helpers;
 mod links;
 mod outline;
 mod page;
+mod structure;
 mod types;
 
 pub use helpers::{
@@ -12,6 +13,7 @@ pub use helpers::{
 pub use links::{Link, LinkTarget};
 pub use outline::OutlineItem;
 pub use page::{PageHandle, VerticalAlign};
+pub use structure::{Annotation, FlattenReport, SaveOptions};
 pub use types::{
     AttachmentInfo, BatchEntry, BoxFitOptions, Color, Document, FieldType, FitOptions, FitResult,
     FormField, FragmentReplaceFailureReason, FragmentReplaceOpts, MutationReport, OverflowPolicy,
@@ -310,8 +312,8 @@ impl Document {
                     Object::Array(vec![
                         Object::Integer(0),
                         Object::Integer(0),
-                        Object::Real(size.0),
-                        Object::Real(size.1),
+                        crate::pdf_real(size.0),
+                        crate::pdf_real(size.1),
                     ]),
                 );
                 d.set("Resources", Object::Dictionary(Dictionary::new()));
@@ -864,8 +866,8 @@ impl Document {
                 Object::Array(vec![
                     Object::Integer(0),
                     Object::Integer(0),
-                    Object::Real(size.0),
-                    Object::Real(size.1),
+                    crate::pdf_real(size.0),
+                    crate::pdf_real(size.1),
                 ]),
             );
             d.set("Resources", Object::Dictionary(Dictionary::new()));
@@ -979,12 +981,15 @@ impl Document {
     /// document (`from_file` / `from_bytes`) or reload after `save_to_bytes()`.
     ///
     /// # What is preserved
-    /// All page content, embedded fonts, images, and resources from `other`.
+    /// All page content, embedded fonts, images, and resources from `other`,
+    /// including attributes its pages inherit from its page tree, and its
+    /// form fields (added to this document's `/AcroForm`).
     ///
     /// # What is NOT preserved
-    /// `other`'s Outlines/Bookmarks, AcroForm, and `/Info` metadata (author,
-    /// creation date, etc.). `other`'s catalog and root Pages object become
-    /// unreferenced objects in the merged file.
+    /// `other`'s Outlines/Bookmarks and `/Info` metadata (author, creation
+    /// date, etc.). `other`'s catalog and root Pages object become
+    /// unreferenced objects in the merged file; save with
+    /// [`SaveOptions::prune_unused_objects`] to drop them.
     ///
     /// # Example
     /// ```no_run
@@ -1002,6 +1007,37 @@ impl Document {
     /// Returns [`Error::InvalidInput`] if this document has been finalized via
     /// [`save`](Document::save) or if `other` has unflushed pending operations.
     pub fn merge_from(&mut self, other: Document) -> Result<()> {
+        let after = self.page_count();
+        self.insert_pages_from(after, other)
+    }
+
+    /// Inserts all pages from `other` after page `after` of this document
+    /// (`0` prepends, [`page_count`](Document::page_count) appends, which is
+    /// what [`merge_from`](Document::merge_from) does).
+    ///
+    /// Attributes the pages of `other` inherit from its page tree
+    /// (`/Resources`, `/MediaBox`, `/CropBox`, `/Rotate`) are copied onto the
+    /// pages, and `other`'s form fields are added to this document's
+    /// `/AcroForm` so they stay fillable. Its outline, `/Info` and other
+    /// catalog entries are not carried over.
+    ///
+    /// ```
+    /// # fn main() -> harumi::Result<()> {
+    /// let mut doc = harumi::Document::new((595.0, 842.0))?;
+    /// doc.insert_blank_page(1, (595.0, 842.0))?;
+    /// let cover = harumi::Document::new((300.0, 300.0))?;
+    /// doc.insert_pages_from(0, cover)?;
+    /// assert_eq!(doc.page_count(), 3);
+    /// assert_eq!(doc.page_size(1)?, (300.0, 300.0));
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    /// Returns [`Error::InvalidInput`] if `after > page_count()`, this
+    /// document has been finalized via [`save`](Document::save), or `other`
+    /// has unflushed pending operations.
+    pub fn insert_pages_from(&mut self, after: u32, other: Document) -> Result<()> {
         self.page_id_cache = None;
         self.ensure_not_finalized(
             "merge_from after save() is not supported; create a new Document",
@@ -1012,6 +1048,12 @@ impl Document {
                     .into(),
             ));
         }
+        let count = self.page_count();
+        if after > count {
+            return Err(Error::InvalidInput(format!(
+                "after={after} exceeds page_count={count}"
+            )));
+        }
 
         // Renumber other's object IDs so they don't collide with self's.
         let mut other_inner = other.inner;
@@ -1019,15 +1061,42 @@ impl Document {
 
         // Collect other's page IDs (already renumbered) before we consume other_inner.
         let other_page_ids: Vec<ObjectId> = other_inner.get_pages().into_values().collect();
+        // The pages leave other's page tree: copy what they inherit from it.
+        for &pid in &other_page_ids {
+            realize_page_inherited_attrs(&mut other_inner, pid)?;
+        }
+        let other_fields: Vec<Object> = helpers::acroform_id(&other_inner)
+            .and_then(|id| other_inner.get_dictionary(id).ok())
+            .and_then(|af| af.get(b"Fields").ok())
+            .and_then(|f| match f {
+                Object::Reference(id) => other_inner.get_object(*id).ok(),
+                o => Some(o),
+            })
+            .and_then(|f| f.as_array().ok())
+            .cloned()
+            .unwrap_or_default();
+        let other_dr: Option<Object> = helpers::acroform_id(&other_inner)
+            .and_then(|id| other_inner.get_dictionary(id).ok())
+            .and_then(|af| af.get(b"DR").ok())
+            .cloned();
 
         // Merge all of other's objects into self.
-        // other's /Catalog and /Pages root become orphan objects — acceptable.
+        // other's /Catalog and /Pages root become orphan objects (dropped by
+        // `SaveOptions::prune_unused_objects`).
         self.inner.objects.extend(other_inner.objects);
-        self.inner.max_id = other_inner.max_id;
+        self.inner.max_id = self.inner.max_id.max(other_inner.max_id);
 
         // Get self's pages root and current ordered page list.
         let pages_root = root_pages_id(&self.inner)?;
-        let self_page_ids: Vec<ObjectId> = self.inner.get_pages().into_values().collect();
+        let mut self_page_ids: Vec<ObjectId> = self.inner.get_pages().into_values().collect();
+        // Self's pages are re-parented to the root too when inserting in the middle.
+        for &pid in &self_page_ids {
+            if helpers::page_parent(&self.inner, pid) != Some(pages_root) {
+                realize_page_inherited_attrs(&mut self.inner, pid)?;
+                let d = self.inner.get_object_mut(pid)?.as_dict_mut()?;
+                d.set("Parent", Object::Reference(pages_root));
+            }
+        }
 
         // Re-parent each of other's pages to self's /Pages root.
         for &pid in &other_page_ids {
@@ -1035,14 +1104,97 @@ impl Document {
             d.set("Parent", Object::Reference(pages_root));
         }
 
-        // Rebuild /Kids with self's pages followed by other's pages, update /Count.
-        let combined: Vec<ObjectId> = self_page_ids.into_iter().chain(other_page_ids).collect();
+        let tail = self_page_ids.split_off(after as usize);
+        let combined: Vec<ObjectId> = self_page_ids
+            .into_iter()
+            .chain(other_page_ids)
+            .chain(tail)
+            .collect();
         let count = combined.len();
         let new_kids: Vec<Object> = combined.into_iter().map(Object::Reference).collect();
         let pages_dict = self.inner.get_object_mut(pages_root)?.as_dict_mut()?;
         pages_dict.set("Kids", Object::Array(new_kids));
         pages_dict.set("Count", Object::Integer(count as i64));
 
+        if !other_fields.is_empty() {
+            self.merge_acroform_fields(other_fields, other_dr)?;
+        }
+        Ok(())
+    }
+
+    /// Appends `fields` (already renumbered into this document) to
+    /// `/AcroForm /Fields`, and copies `/DR` font entries this form lacks.
+    fn merge_acroform_fields(&mut self, fields: Vec<Object>, dr: Option<Object>) -> Result<()> {
+        let af_id = ensure_acroform(&mut self.inner)?;
+        let fields_ref = match self.inner.get_dictionary(af_id)?.get(b"Fields") {
+            Ok(Object::Reference(id)) => Some(*id),
+            _ => None,
+        };
+        match fields_ref {
+            Some(id) => self
+                .inner
+                .get_object_mut(id)?
+                .as_array_mut()?
+                .extend(fields),
+            None => {
+                let af = self.inner.get_dictionary_mut(af_id)?;
+                match af.get_mut(b"Fields") {
+                    Ok(Object::Array(arr)) => arr.extend(fields),
+                    _ => af.set("Fields", Object::Array(fields)),
+                }
+            }
+        }
+        // Default resources: fonts the merged fields' /DA strings name.
+        let other_fonts: Option<Dictionary> = dr
+            .as_ref()
+            .and_then(|o| match o {
+                Object::Reference(id) => self.inner.get_dictionary(*id).ok(),
+                Object::Dictionary(d) => Some(d),
+                _ => None,
+            })
+            .and_then(|d| d.get(b"Font").ok())
+            .and_then(|o| match o {
+                Object::Reference(id) => self.inner.get_dictionary(*id).ok(),
+                Object::Dictionary(d) => Some(d),
+                _ => None,
+            })
+            .cloned();
+        let Some(other_fonts) = other_fonts else {
+            return Ok(());
+        };
+        let af = self.inner.get_dictionary(af_id)?;
+        let dr_ref = match af.get(b"DR") {
+            Ok(Object::Reference(id)) => Some(*id),
+            _ => None,
+        };
+        let dr_dict: &mut Dictionary = match dr_ref {
+            Some(id) => self.inner.get_dictionary_mut(id)?,
+            None => {
+                let af = self.inner.get_dictionary_mut(af_id)?;
+                if !matches!(af.get(b"DR"), Ok(Object::Dictionary(_))) {
+                    af.set("DR", Object::Dictionary(Dictionary::new()));
+                }
+                af.get_mut(b"DR")?.as_dict_mut()?
+            }
+        };
+        let font_ref = match dr_dict.get(b"Font") {
+            Ok(Object::Reference(id)) => Some(*id),
+            _ => None,
+        };
+        let font_dict: &mut Dictionary = match font_ref {
+            Some(id) => self.inner.get_dictionary_mut(id)?,
+            None => {
+                if !matches!(dr_dict.get(b"Font"), Ok(Object::Dictionary(_))) {
+                    dr_dict.set("Font", Object::Dictionary(Dictionary::new()));
+                }
+                dr_dict.get_mut(b"Font")?.as_dict_mut()?
+            }
+        };
+        for (k, v) in other_fonts.iter() {
+            if !font_dict.has(k) {
+                font_dict.set(k.clone(), v.clone());
+            }
+        }
         Ok(())
     }
 
@@ -1139,10 +1291,10 @@ impl Document {
             form_dict.set(
                 "BBox",
                 Object::Array(vec![
-                    Object::Real(bbox[0]),
-                    Object::Real(bbox[1]),
-                    Object::Real(bbox[2]),
-                    Object::Real(bbox[3]),
+                    crate::pdf_real(bbox[0]),
+                    crate::pdf_real(bbox[1]),
+                    crate::pdf_real(bbox[2]),
+                    crate::pdf_real(bbox[3]),
                 ]),
             );
             form_dict.set("Resources", Object::Dictionary(resources_dict));
@@ -1474,16 +1626,16 @@ impl Document {
         widget_dict.set(
             "Rect",
             Object::Array(vec![
-                Object::Real(rect[0]),
-                Object::Real(rect[1]),
-                Object::Real(rect[0] + rect[2]),
-                Object::Real(rect[1] + rect[3]),
+                crate::pdf_real(rect[0]),
+                crate::pdf_real(rect[1]),
+                crate::pdf_real(rect[0] + rect[2]),
+                crate::pdf_real(rect[1] + rect[3]),
             ]),
         );
         widget_dict.set("P", Object::Reference(page_id));
         widget_dict.set(
             "DA",
-            Object::String(b"(/Helv 12 Tf 0 g)".to_vec(), StringFormat::Literal),
+            Object::String(b"/Helv 12 Tf 0 g".to_vec(), StringFormat::Literal),
         );
 
         // Set flags
@@ -1570,10 +1722,10 @@ impl Document {
         widget_dict.set(
             "Rect",
             Object::Array(vec![
-                Object::Real(rect[0]),
-                Object::Real(rect[1]),
-                Object::Real(rect[0] + rect[2]),
-                Object::Real(rect[1] + rect[3]),
+                crate::pdf_real(rect[0]),
+                crate::pdf_real(rect[1]),
+                crate::pdf_real(rect[0] + rect[2]),
+                crate::pdf_real(rect[1] + rect[3]),
             ]),
         );
         widget_dict.set("P", Object::Reference(page_id));
@@ -1581,7 +1733,7 @@ impl Document {
         widget_dict.set("AS", Object::Name(state.to_vec()));
         widget_dict.set(
             "DA",
-            Object::String(b"(/Helv 12 Tf 0 g)".to_vec(), StringFormat::Literal),
+            Object::String(b"/Helv 12 Tf 0 g".to_vec(), StringFormat::Literal),
         );
 
         let widget_id = self.inner.add_object(Object::Dictionary(widget_dict));
@@ -1673,10 +1825,10 @@ impl Document {
             button_dict.set(
                 "Rect",
                 Object::Array(vec![
-                    Object::Real(rect[0]),
-                    Object::Real(rect[1]),
-                    Object::Real(rect[0] + rect[2]),
-                    Object::Real(rect[1] + rect[3]),
+                    crate::pdf_real(rect[0]),
+                    crate::pdf_real(rect[1]),
+                    crate::pdf_real(rect[0] + rect[2]),
+                    crate::pdf_real(rect[1] + rect[3]),
                 ]),
             );
             button_dict.set("Parent", Object::Reference(parent_id));
@@ -1685,7 +1837,7 @@ impl Document {
             button_dict.set("V", Object::Name(value_name.as_bytes().to_vec()));
             button_dict.set(
                 "DA",
-                Object::String(b"(/Helv 12 Tf 0 g)".to_vec(), StringFormat::Literal),
+                Object::String(b"/Helv 12 Tf 0 g".to_vec(), StringFormat::Literal),
             );
 
             let button_id = self.inner.add_object(Object::Dictionary(button_dict));
@@ -1801,17 +1953,17 @@ impl Document {
         field_dict.set(
             "Rect",
             Object::Array(vec![
-                Object::Real(rect[0]),
-                Object::Real(rect[1]),
-                Object::Real(rect[0] + rect[2]),
-                Object::Real(rect[1] + rect[3]),
+                crate::pdf_real(rect[0]),
+                crate::pdf_real(rect[1]),
+                crate::pdf_real(rect[0] + rect[2]),
+                crate::pdf_real(rect[1] + rect[3]),
             ]),
         );
         field_dict.set("V", Object::Reference(sig_id));
         field_dict.set("P", Object::Reference(page_id));
         field_dict.set(
             "DA",
-            Object::String(b"(/Helv 12 Tf 0 g)".to_vec(), StringFormat::Literal),
+            Object::String(b"/Helv 12 Tf 0 g".to_vec(), StringFormat::Literal),
         );
 
         let field_id = self.inner.add_object(Object::Dictionary(field_dict));
@@ -2989,7 +3141,9 @@ impl Document {
     /// be checked with [`verify_signatures`](Document::verify_signatures).
     ///
     /// The whole document is written out (not as an incremental update), so any
-    /// signature already present in a loaded PDF is invalidated. Like
+    /// signature already present in a loaded PDF is invalidated; use
+    /// [`sign_document_incremental`](Document::sign_document_incremental) to
+    /// keep them. Like
     /// [`save`](Document::save), this finalizes the document.
     ///
     /// # Errors
@@ -3031,6 +3185,37 @@ impl Document {
         &mut self,
         context: &crate::SigningContext,
         field_name: &str,
+    ) -> Result<Vec<u8>> {
+        self.sign_document_impl(context, field_name, None)
+    }
+
+    /// Like [`sign_document`](Document::sign_document), but writes the
+    /// signature as an incremental update of `original` (the bytes this
+    /// document was loaded from), like
+    /// [`save_incremental`](Document::save_incremental). Signatures already
+    /// in `original` stay valid for the revision they signed (see
+    /// [`verify_signature_revisions`](Document::verify_signature_revisions)),
+    /// so a document can be signed by several people in turn.
+    ///
+    /// # Errors
+    /// As for [`sign_document`](Document::sign_document) and
+    /// [`save_incremental`](Document::save_incremental).
+    #[cfg(feature = "digital-signature")]
+    pub fn sign_document_incremental(
+        &mut self,
+        context: &crate::SigningContext,
+        field_name: &str,
+        original: &[u8],
+    ) -> Result<Vec<u8>> {
+        self.sign_document_impl(context, field_name, Some(original))
+    }
+
+    #[cfg(feature = "digital-signature")]
+    fn sign_document_impl(
+        &mut self,
+        context: &crate::SigningContext,
+        field_name: &str,
+        original: Option<&[u8]>,
     ) -> Result<Vec<u8>> {
         use crate::signature_create::inner::{build_cms_signed_data, digest_byte_range};
 
@@ -3083,7 +3268,10 @@ impl Document {
             .as_dict_mut()?
             .set("SigFlags", Object::Integer(3));
 
-        let mut pdf = self.save_to_bytes()?;
+        let mut pdf = match original {
+            Some(original) => self.save_incremental(original)?,
+            None => self.save_to_bytes()?,
+        };
 
         // Locate the placeholders written by lopdf.
         let contents_hex = format!("<{}>", "00".repeat(CONTENTS_CAPACITY));
@@ -4015,7 +4203,7 @@ impl Document {
                     Object::Reference(page_id),
                     Object::Name(b"XYZ".to_vec()),
                     Object::Null,
-                    Object::Real(bookmarks[i].y),
+                    crate::pdf_real(bookmarks[i].y),
                     Object::Null,
                 ]),
             );
@@ -4148,7 +4336,7 @@ impl Document {
                     Object::Reference(page_id),
                     Object::Name(b"XYZ".to_vec()),
                     Object::Null,
-                    Object::Real(bm.y),
+                    crate::pdf_real(bm.y),
                     Object::Null,
                 ]),
             );

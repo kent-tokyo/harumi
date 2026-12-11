@@ -115,8 +115,8 @@ fn exp_fn(c0: Vec<f32>, c1: Vec<f32>) -> Object {
     Object::Dictionary(dictionary! {
         "FunctionType" => 2,
         "Domain" => vec![0.into(), 1.into()],
-        "C0" => c0.into_iter().map(Object::Real).collect::<Vec<_>>(),
-        "C1" => c1.into_iter().map(Object::Real).collect::<Vec<_>>(),
+        "C0" => c0.into_iter().map(|v| Object::Real(v.into())).collect::<Vec<_>>(),
+        "C1" => c1.into_iter().map(|v| Object::Real(v.into())).collect::<Vec<_>>(),
         "N" => 1,
     })
 }
@@ -187,7 +187,11 @@ fn build(f: &Fixture) -> Document {
         Dictionary::new(),
         f.content.as_bytes().to_vec(),
     ));
-    let mb = |b: [f32; 4]| b.iter().map(|&v| Object::Real(v)).collect::<Vec<_>>();
+    let mb = |b: [f32; 4]| {
+        b.iter()
+            .map(|&v| Object::Real(f64::from(v)))
+            .collect::<Vec<_>>()
+    };
     let mut page = dictionary! {
         "Type" => "Page",
         "Parent" => pages_id,
@@ -228,7 +232,7 @@ fn page_doc(
     let page_id = doc.add_object(dictionary! {
         "Type" => "Page",
         "Parent" => pages_id,
-        "MediaBox" => media.iter().map(|&v| Object::Real(v)).collect::<Vec<_>>(),
+        "MediaBox" => media.iter().map(|&v| Object::Real(f64::from(v))).collect::<Vec<_>>(),
         "Contents" => content,
         "Resources" => resources,
     });

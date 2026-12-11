@@ -17,7 +17,7 @@ harumi = { version = "1", features = ["draw"] }   # was "1.1.0"
 |---|---|
 | `Document`, `PageHandle`, `embed_font`, `add_text*`, `add_rect*`, `add_line`, `add_ellipse`, `add_polygon`, `add_path`, `save_to_bytes`, extraction, merge/split | Nothing. Bump the version. |
 | `FlowOptions` / `HtmlRenderOptions` built with a full struct literal (`flow` / `html` features) | Add `..Default::default()` (see below). |
-| `harumi::lopdf` types | Update for lopdf 0.40 → 0.46. |
+| `harumi::lopdf` types | Update for lopdf 0.40 → 0.48 (`Object::Real` holds an `f64` since 1.30). |
 | `match` on `harumi::Error` that names hidden `_`-prefixed variants | Remove those arms. |
 | The new `jpx`, `jbig2` or `render-full` features | Rust 1.92 or later. |
 
@@ -53,12 +53,21 @@ keep-with-next off. `paragraph_min_lines` defaults to 2 (widow and orphan
 control), so a page break can fall one line earlier than in 1.1; set it to 1
 for the old behaviour.
 
-### `harumi::lopdf` is now lopdf 0.46
+### `harumi::lopdf` is now lopdf 0.48
 
-harumi re-exports `lopdf`. 1.1 used lopdf 0.40; current harumi uses 0.46. If
-your code uses `harumi::lopdf::…` types directly, or passes them to your own
-`lopdf` dependency, use lopdf 0.46 for both. Code that only uses harumi's own
-API is unaffected.
+harumi re-exports `lopdf`. 1.1 used lopdf 0.40; harumi 1.30 uses 0.48 (1.2x to
+1.29 used 0.46). If your code uses `harumi::lopdf::…` types directly, or
+passes them to your own `lopdf` dependency, use lopdf 0.48 for both. Code that
+only uses harumi's own API is unaffected.
+
+In lopdf 0.48, `Object::Real` holds an `f64` (it was `f32`). Build reals with
+`Object::from(value)` or `value.into()`, which accept both `f32` and `f64`,
+and convert when matching: `Object::Real(r) => *r as f32`.
+
+Since 1.30 the re-export is documented and `Document::as_lopdf` /
+`as_lopdf_mut` / `into_lopdf` / `from_lopdf` give object-level access, so it
+is part of harumi's public API; a future lopdf upgrade will be called out
+here and in the changelog.
 
 ### Hidden `Error` placeholder variants were removed (1.23.9)
 

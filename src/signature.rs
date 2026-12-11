@@ -42,6 +42,55 @@ pub struct SignatureInfo {
     pub reason: Option<String>,
 }
 
+/// One signature's coverage, as returned by
+/// [`Document::verify_signature_revisions`].
+///
+/// A document signed several times with
+/// [`Document::sign_document_incremental`] has one revision per signature:
+/// earlier signatures still verify for the bytes they signed, but no longer
+/// cover the whole file, so [`SignatureInfo::is_valid`] is `false` for them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SignatureRevision {
+    /// The signature field name (from `/T`).
+    pub field_name: String,
+    /// Whether the signature is cryptographically valid for the revision it
+    /// signs: its `/ByteRange` starts at the beginning of the file and ends at
+    /// an `%%EOF` marker (or the end of the file), and the digest and RSA
+    /// signature verify. Always `false` without the `digital-signature`
+    /// feature.
+    pub signed_revision_valid: bool,
+    /// Whether the signed bytes reach the end of the file, i.e. nothing was
+    /// appended after this signature.
+    pub covers_whole_file: bool,
+    /// Length of the signed revision in bytes (end of the `/ByteRange`).
+    pub signed_length: usize,
+}
+
+impl Document {
+    /// Reports, for every signature, whether it is valid for the revision it
+    /// signed and whether that revision is the whole file.
+    ///
+    /// Use it with multiply signed or incrementally updated documents, where
+    /// [`verify_signatures`](Document::verify_signatures) marks every
+    /// signature but the last as invalid because later bytes were appended.
+    ///
+    /// # Errors
+    /// Returns an error if the PDF structure is malformed or unreadable.
+    pub fn verify_signature_revisions(&self, pdf_bytes: &[u8]) -> Result<Vec<SignatureRevision>> {
+        Ok(self
+            .signature_fields(pdf_bytes)?
+            .into_iter()
+            .map(|(info, v, end)| SignatureRevision {
+                field_name: info.field_name,
+                signed_revision_valid: v.as_ref().is_some_and(|v| v.is_valid),
+                covers_whole_file: v.as_ref().is_some_and(|v| v.covers_whole_file),
+                signed_length: end,
+            })
+            .collect())
+    }
+}
+
 impl Document {
     /// Verifies all signatures in the PDF document.
     ///
@@ -78,6 +127,18 @@ impl Document {
     /// # }
     /// ```
     pub fn verify_signatures(&self, pdf_bytes: &[u8]) -> Result<Vec<SignatureInfo>> {
+        Ok(self
+            .signature_fields(pdf_bytes)?
+            .into_iter()
+            .map(|(info, _, _)| info)
+            .collect())
+    }
+
+    /// Every signature field with its verification and signed length.
+    fn signature_fields(
+        &self,
+        pdf_bytes: &[u8],
+    ) -> Result<Vec<(SignatureInfo, Option<CmsVerification>, usize)>> {
         let mut signatures = Vec::new();
 
         // Locate the AcroForm in the document catalog
@@ -128,7 +189,7 @@ impl Document {
         &self,
         field: &Dictionary,
         pdf_bytes: &[u8],
-    ) -> Option<SignatureInfo> {
+    ) -> Option<(SignatureInfo, Option<CmsVerification>, usize)> {
         let field_name = dict_string(field, b"T").unwrap_or_else(|| "unknown".to_string());
 
         // Resolve the signature dictionary referenced by /V.
@@ -159,19 +220,27 @@ impl Document {
         let signer_name = dict_string(sig_dict, b"Name")
             .or_else(|| verification.as_ref().and_then(|v| v.signer_name.clone()));
 
-        Some(SignatureInfo {
+        let info = SignatureInfo {
             field_name,
             signer_name,
             signing_time,
-            is_valid: verification.is_some_and(|v| v.is_valid),
+            is_valid: verification
+                .as_ref()
+                .is_some_and(|v| v.is_valid && v.covers_whole_file),
             reason,
-        })
+        };
+        let end = byte_range[2].saturating_add(byte_range[3]);
+        Some((info, verification, end))
     }
 }
 
 /// Outcome of checking one CMS signature.
 struct CmsVerification {
+    /// The signature verifies over its byte ranges, which cover one whole
+    /// revision (from the file start to an `%%EOF`) except `/Contents`.
     is_valid: bool,
+    /// The byte ranges reach the end of the file.
+    covers_whole_file: bool,
     signer_name: Option<String>,
 }
 
@@ -219,17 +288,24 @@ fn verify_cms(contents: &[u8], byte_range: [usize; 4], pdf: &[u8]) -> Option<Cms
             SignerIdentifier::SubjectKeyIdentifier(_) => true,
         })?;
     let signer_name = subject_common_name(certificate);
+    let [s1, l1, s2, l2] = byte_range;
+    let end = s2.checked_add(l2);
+    let covers_whole_file = end == Some(pdf.len());
     let invalid = || {
         Some(CmsVerification {
             is_valid: false,
+            covers_whole_file,
             signer_name: signer_name.clone(),
         })
     };
 
-    // The signed ranges must be in order and cover the whole file except /Contents;
-    // anything appended later would otherwise go unnoticed.
-    let [s1, l1, s2, l2] = byte_range;
-    if s1 != 0 || l1 > s2 || s2.checked_add(l2) != Some(pdf.len()) {
+    // The signed ranges must be in order and cover one whole revision except
+    // /Contents: from the start of the file to the `%%EOF` that ends it.
+    // Whether anything was appended later is reported as `covers_whole_file`.
+    let Some(end) = end.filter(|&e| e <= pdf.len()) else {
+        return invalid();
+    };
+    if s1 != 0 || l1 > s2 || (!covers_whole_file && !ends_revision(&pdf[..end])) {
         return invalid();
     }
     if signer.digest_alg.oid != OID_SHA256 {
@@ -269,8 +345,20 @@ fn verify_cms(contents: &[u8], byte_range: [usize; 4], pdf: &[u8]) -> Option<Cms
         .is_ok();
     Some(CmsVerification {
         is_valid,
+        covers_whole_file,
         signer_name,
     })
+}
+
+/// Whether `prefix` ends with an `%%EOF` marker (optionally followed by an
+/// end-of-line), i.e. is a complete revision of the file.
+#[cfg(feature = "digital-signature")]
+fn ends_revision(prefix: &[u8]) -> bool {
+    let mut end = prefix.len();
+    while end > 0 && matches!(prefix[end - 1], b'\r' | b'\n' | b' ' | b'\t' | 0) {
+        end -= 1;
+    }
+    prefix[..end].ends_with(b"%%EOF")
 }
 
 #[cfg(test)]

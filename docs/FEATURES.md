@@ -23,7 +23,11 @@
 | Need to embed JPEG / PNG images | `add_image` / `add_image_with_opacity` (`image` feature) |
 | Need PNG transparency (signatures, watermarks) | Transparent PNGs use PDF SMask automatically — no white background |
 | Need to rotate, remove, or reorder pages | `rotate_page` / `remove_page` / `insert_blank_page` / `reorder_pages` (no feature gate) |
-| Need to merge two PDFs into one | `merge_from` appends all pages from another document; content and fonts preserved |
+| Need to merge two PDFs into one | `merge_from` appends all pages from another document (`insert_pages_from` at any position); content, inherited resources and form fields preserved |
+| Need to save a small edit without rewriting the file (or keep signatures valid) | `save_incremental(&original)` appends only changed objects; `sign_document_incremental` adds another signature |
+| Need a smaller output file | `save_to_bytes_with_options(SaveOptions::compact())` drops unused objects, compresses streams and uses object streams |
+| Need to list, remove or flatten annotations and forms | `annotations(page)`, `remove_annotations(page, predicate)`, `flatten_annotations(page)`, `flatten_form()` |
+| Need to edit any PDF object directly | `as_lopdf()` / `as_lopdf_mut()` expose the underlying `lopdf::Document` (`harumi::lopdf`) |
 | Need to create a PDF from scratch (no existing file) | `Document::new(size)` creates a blank 1-page PDF; add pages with `insert_blank_page` |
 | Need to split a PDF into separate files | `extract_pages` returns a new `Document` with the specified pages in any order |
 | Need to extract text positions from an existing PDF | `extract_text_runs` decodes CID fonts and standard simple fonts (Type1, TrueType, Type3, WinAnsi, etc.) |
