@@ -172,11 +172,37 @@ pub(super) fn parse_font_attributes(raw: &str) -> (String, bool, bool, String) {
     (name.to_string(), is_bold, is_italic, family)
 }
 
+/// The `/Resources` of the page or of its closest ancestor that has one
+/// (PDF spec §7.7.3 inheritance).
+fn inherited_resources(doc: &lopdf::Document, page_id: ObjectId) -> Option<&Dictionary> {
+    let mut current_id = page_id;
+    loop {
+        let dict = doc.get_object(current_id).ok()?.as_dict().ok()?;
+        if let Ok(resources) = dict.get(b"Resources") {
+            return resolve_dict(doc, resources);
+        }
+        current_id = dict.get(b"Parent").ok()?.as_reference().ok()?;
+    }
+}
+
+/// Names and ids of the XObjects in the inherited page resources.
+fn inherited_xobjects(doc: &lopdf::Document, page_id: ObjectId) -> Vec<(&Vec<u8>, ObjectId)> {
+    inherited_resources(doc, page_id)
+        .and_then(|res| resolve_dict(doc, res.get(b"XObject").ok()?))
+        .map(|xobjects| {
+            xobjects
+                .iter()
+                .filter_map(|(name, value)| Some((name, value.as_reference().ok()?)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub(crate) fn collect_fonts(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> HashMap<Vec<u8>, FontInfo> {
-    collect_fonts_inner(doc, page_id).unwrap_or_default()
+    collect_fonts_verbose(doc, page_id, &mut Vec::new())
 }
 
 /// Collect non-stroking opacity values from the inherited page `/ExtGState`
@@ -185,28 +211,9 @@ pub(super) fn collect_extgstates(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> HashMap<Vec<u8>, f32> {
-    let mut current_id = page_id;
-    loop {
-        let Ok(obj) = doc.get_object(current_id) else {
-            return HashMap::new();
-        };
-        let Ok(dict) = obj.as_dict() else {
-            return HashMap::new();
-        };
-        if let Ok(resources_obj) = dict.get(b"Resources") {
-            let Some(resources_dict) = resolve_dict(doc, resources_obj) else {
-                return HashMap::new();
-            };
-            return collect_extgstates_from_resources(doc, resources_dict);
-        }
-        let Ok(parent_ref) = dict.get(b"Parent") else {
-            return HashMap::new();
-        };
-        let Object::Reference(parent_id) = parent_ref else {
-            return HashMap::new();
-        };
-        current_id = *parent_id;
-    }
+    inherited_resources(doc, page_id)
+        .map(|res| collect_extgstates_from_resources(doc, res))
+        .unwrap_or_default()
 }
 
 pub(super) fn collect_extgstates_from_resources(
@@ -242,28 +249,9 @@ pub(super) fn collect_fonts_verbose(
     page_id: ObjectId,
     warnings: &mut Vec<ExtractionWarning>,
 ) -> HashMap<Vec<u8>, FontInfo> {
-    let mut current_id = page_id;
-    loop {
-        let Ok(obj) = doc.get_object(current_id) else {
-            return HashMap::new();
-        };
-        let Ok(dict) = obj.as_dict() else {
-            return HashMap::new();
-        };
-        if let Ok(resources_obj) = dict.get(b"Resources") {
-            let Some(resources_dict) = resolve_dict(doc, resources_obj) else {
-                return HashMap::new();
-            };
-            return collect_fonts_from_resources_verbose(doc, resources_dict, warnings);
-        }
-        let Ok(parent_ref) = dict.get(b"Parent") else {
-            return HashMap::new();
-        };
-        let Object::Reference(parent_id) = parent_ref else {
-            return HashMap::new();
-        };
-        current_id = *parent_id;
-    }
+    inherited_resources(doc, page_id)
+        .map(|res| collect_fonts_from_resources_verbose(doc, res, warnings))
+        .unwrap_or_default()
 }
 
 /// Collect fonts from a resources dictionary directly.
@@ -272,15 +260,7 @@ pub(crate) fn collect_fonts_from_resources(
     doc: &lopdf::Document,
     resources_dict: &Dictionary,
 ) -> HashMap<Vec<u8>, FontInfo> {
-    let mut fonts = HashMap::new();
-    let Ok(font_obj) = resources_dict.get(b"Font") else {
-        return fonts;
-    };
-    let Some(font_dict) = resolve_dict(doc, font_obj) else {
-        return fonts;
-    };
-    collect_font_dict_entries(doc, font_dict, &mut fonts);
-    fonts
+    collect_fonts_from_resources_verbose(doc, resources_dict, &mut Vec::new())
 }
 
 pub(super) fn collect_fonts_from_resources_verbose(
@@ -299,74 +279,16 @@ pub(super) fn collect_fonts_from_resources_verbose(
     fonts
 }
 
-pub(super) fn collect_fonts_inner(
-    doc: &lopdf::Document,
-    page_id: ObjectId,
-) -> Option<HashMap<Vec<u8>, FontInfo>> {
-    // PDF spec §7.7.3: /Resources may be inherited from any ancestor /Pages node.
-    // Walk up the /Parent chain until we find a node that carries /Resources.
-    let mut current_id = page_id;
-    loop {
-        let obj = doc.get_object(current_id).ok()?;
-        let dict = obj.as_dict().ok()?;
-        if let Ok(resources_obj) = dict.get(b"Resources") {
-            let resources_dict = resolve_dict(doc, resources_obj)?;
-            return Some(collect_fonts_from_resources(doc, resources_dict));
-        }
-        // No /Resources on this node — climb to the parent Pages node.
-        let parent_ref = dict.get(b"Parent").ok()?;
-        let Object::Reference(parent_id) = parent_ref else {
-            return None;
-        };
-        current_id = *parent_id;
-    }
-}
-
 /// Walk up /Parent chain and return XObject IDs from the first
 /// /Resources/XObject dict found (PDF spec §7.7.3 inheritance).
 pub(crate) fn collect_inherited_xobject_ids(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> Vec<ObjectId> {
-    let mut current_id = page_id;
-    while let Ok(obj) = doc.get_object(current_id) {
-        let Some(dict) = obj.as_dict().ok() else {
-            break;
-        };
-        if let Ok(res_obj) = dict.get(b"Resources") {
-            let ids = resolve_dict(doc, res_obj)
-                .and_then(|res_dict| {
-                    res_dict
-                        .get(b"XObject")
-                        .ok()
-                        .and_then(|xobj_ref| resolve_dict(doc, xobj_ref))
-                })
-                .map(|xobj_dict| {
-                    xobj_dict
-                        .iter()
-                        .filter_map(|(_, v)| {
-                            if let Object::Reference(id) = v {
-                                Some(*id)
-                            } else {
-                                None
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                });
-            if let Some(ids) = ids {
-                return ids;
-            }
-            break; // /Resources found but no /XObject — stop climbing
-        }
-        let Ok(parent_ref) = dict.get(b"Parent") else {
-            break;
-        };
-        let Object::Reference(parent_id) = parent_ref else {
-            break;
-        };
-        current_id = *parent_id;
-    }
-    vec![]
+    inherited_xobjects(doc, page_id)
+        .into_iter()
+        .map(|(_, id)| id)
+        .collect()
 }
 
 /// Like `collect_inherited_xobject_ids` but returns a `name → ObjectId` map so that
@@ -375,94 +297,10 @@ pub(super) fn collect_inherited_xobject_name_map(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> HashMap<Vec<u8>, ObjectId> {
-    let mut current_id = page_id;
-    while let Ok(obj) = doc.get_object(current_id) {
-        let Some(dict) = obj.as_dict().ok() else {
-            break;
-        };
-        if let Ok(res_obj) = dict.get(b"Resources") {
-            let map = resolve_dict(doc, res_obj)
-                .and_then(|res_dict| {
-                    res_dict
-                        .get(b"XObject")
-                        .ok()
-                        .and_then(|xobj_ref| resolve_dict(doc, xobj_ref))
-                })
-                .map(|xobj_dict| {
-                    xobj_dict
-                        .iter()
-                        .filter_map(|(name, v)| {
-                            if let Object::Reference(id) = v {
-                                Some((name.clone(), *id))
-                            } else {
-                                None
-                            }
-                        })
-                        .collect::<HashMap<Vec<u8>, ObjectId>>()
-                });
-            if let Some(m) = map {
-                return m;
-            }
-            break;
-        }
-        let Ok(parent_ref) = dict.get(b"Parent") else {
-            break;
-        };
-        let Object::Reference(parent_id) = parent_ref else {
-            break;
-        };
-        current_id = *parent_id;
-    }
-    HashMap::new()
-}
-
-pub(super) fn collect_font_dict_entries(
-    doc: &lopdf::Document,
-    font_dict: &Dictionary,
-    fonts: &mut HashMap<Vec<u8>, FontInfo>,
-) {
-    for (name, font_ref) in font_dict.iter() {
-        let Object::Reference(font_id) = font_ref else {
-            continue;
-        };
-        let Ok(font_obj) = doc.get_object(*font_id) else {
-            continue;
-        };
-        let Ok(fd) = font_obj.as_dict() else { continue };
-
-        let subtype = fd.get(b"Subtype").ok().and_then(|o| {
-            if let Object::Name(n) = o {
-                Some(n.as_slice())
-            } else {
-                None
-            }
-        });
-
-        let raw_base_font = fd
-            .get(b"BaseFont")
-            .ok()
-            .and_then(|o| match o {
-                Object::Name(n) => std::str::from_utf8(n).ok().map(|s| s.to_string()),
-                _ => None,
-            })
-            .unwrap_or_default();
-        let (base_font, is_bold, is_italic, font_family) = parse_font_attributes(&raw_base_font);
-
-        let font_info = match subtype {
-            Some(b"Type0") => {
-                match collect_type0_font(fd, doc, base_font, is_bold, is_italic, font_family) {
-                    Some(fi) => fi,
-                    None => continue,
-                }
-            }
-            Some(b"Type1") | Some(b"MMType1") | Some(b"TrueType") | Some(b"Type3") => {
-                collect_simple_font(fd, doc, base_font, is_bold, is_italic, font_family)
-            }
-            _ => continue,
-        };
-
-        fonts.insert(name.clone(), font_info);
-    }
+    inherited_xobjects(doc, page_id)
+        .into_iter()
+        .map(|(name, id)| (name.clone(), id))
+        .collect()
 }
 
 pub(super) fn collect_font_dict_entries_verbose(
@@ -516,7 +354,7 @@ pub(super) fn collect_font_dict_entries_verbose(
             });
         }
     }
-    collect_font_dict_entries(doc, font_dict, fonts);
+    insert_font_infos(doc, font_dict, fonts);
     for (name, font_info) in fonts.iter() {
         if let Some(collection) = font_info.missing_table {
             warnings.push(ExtractionWarning {
@@ -1134,4 +972,54 @@ pub(super) fn parse_w2_array(arr: &[Object]) -> Vec<VerticalWidthRun> {
         }
     }
     runs
+}
+
+/// Adds the [`FontInfo`] of every supported font in `font_dict` to `fonts`.
+fn insert_font_infos(
+    doc: &lopdf::Document,
+    font_dict: &Dictionary,
+    fonts: &mut HashMap<Vec<u8>, FontInfo>,
+) {
+    for (name, font_ref) in font_dict.iter() {
+        let Object::Reference(font_id) = font_ref else {
+            continue;
+        };
+        let Ok(font_obj) = doc.get_object(*font_id) else {
+            continue;
+        };
+        let Ok(fd) = font_obj.as_dict() else { continue };
+
+        let subtype = fd.get(b"Subtype").ok().and_then(|o| {
+            if let Object::Name(n) = o {
+                Some(n.as_slice())
+            } else {
+                None
+            }
+        });
+
+        let raw_base_font = fd
+            .get(b"BaseFont")
+            .ok()
+            .and_then(|o| match o {
+                Object::Name(n) => std::str::from_utf8(n).ok().map(|s| s.to_string()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let (base_font, is_bold, is_italic, font_family) = parse_font_attributes(&raw_base_font);
+
+        let font_info = match subtype {
+            Some(b"Type0") => {
+                match collect_type0_font(fd, doc, base_font, is_bold, is_italic, font_family) {
+                    Some(fi) => fi,
+                    None => continue,
+                }
+            }
+            Some(b"Type1") | Some(b"MMType1") | Some(b"TrueType") | Some(b"Type3") => {
+                collect_simple_font(fd, doc, base_font, is_bold, is_italic, font_family)
+            }
+            _ => continue,
+        };
+
+        fonts.insert(name.clone(), font_info);
+    }
 }

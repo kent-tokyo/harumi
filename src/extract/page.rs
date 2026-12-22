@@ -1,39 +1,22 @@
 //! Per-page extraction entry points and page geometry.
 
 use super::content::{ParseCarryState, parse_content_stream};
-use super::fonts::{collect_extgstates, collect_fonts, collect_fonts_verbose, resolve_object};
+use super::fonts::{
+    FontInfo, collect_extgstates, collect_fonts, collect_fonts_verbose, resolve_object,
+};
 use super::glyphs::quad_bbox;
 use super::streams::{page_content_streams, page_content_streams_verbose};
 use super::types::{ExtractionWarning, TextChar, TextFragment};
-use super::xobject::{extract_text_from_xobjects, extract_text_from_xobjects_verbose};
+use super::xobject::extract_text_from_xobjects;
 use crate::error::Result;
 use lopdf::{Object, ObjectId};
+use std::collections::HashMap;
 
 pub(crate) fn extract_text_runs_from_page(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> Result<Vec<TextFragment>> {
-    let streams = page_content_streams(doc, page_id);
-    let fonts = collect_fonts(doc, page_id);
-    let extgstates = collect_extgstates(doc, page_id);
-
-    let mut fragments = Vec::new();
-    // Carry graphics state (colour, render-mode) across streams on the same page.
-    let mut carry = ParseCarryState::default();
-    for (stream_idx, stream_bytes) in streams.iter().enumerate() {
-        parse_content_stream(
-            stream_bytes,
-            &fonts,
-            &extgstates,
-            &mut carry,
-            &mut fragments,
-            Some(stream_idx),
-            None,
-        );
-    }
-    // Also extract text from Form XObjects (headers, footers, watermarks).
-    extract_text_from_xobjects(doc, page_id, &mut carry, &mut fragments, 0);
-    normalize_page_coordinates(doc, page_id, &mut fragments);
+    let (fragments, _warnings) = extract_text_runs_from_page_verbose(doc, page_id)?;
     Ok(fragments)
 }
 
@@ -42,27 +25,22 @@ pub(crate) fn extract_text_chars_from_page(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> Result<Vec<TextChar>> {
-    let streams = page_content_streams(doc, page_id);
-    let fonts = collect_fonts(doc, page_id);
-    let extgstates = collect_extgstates(doc, page_id);
-
     let mut fragments = Vec::new();
     let mut carry = ParseCarryState {
         chars: Some(Vec::new()),
         ..ParseCarryState::default()
     };
-    for (stream_idx, stream_bytes) in streams.iter().enumerate() {
-        parse_content_stream(
-            stream_bytes,
-            &fonts,
-            &extgstates,
-            &mut carry,
-            &mut fragments,
-            Some(stream_idx),
-            None,
-        );
-    }
-    extract_text_from_xobjects(doc, page_id, &mut carry, &mut fragments, 0);
+    let streams = page_content_streams(doc, page_id);
+    let fonts = collect_fonts(doc, page_id);
+    parse_page(
+        doc,
+        page_id,
+        &streams,
+        &fonts,
+        &mut carry,
+        &mut fragments,
+        &mut Vec::new(),
+    );
     let mut chars = carry.chars.take().unwrap_or_default();
     let geometry = page_geometry(doc, page_id);
     for ch in &mut chars {
@@ -273,22 +251,44 @@ pub(crate) fn extract_text_runs_from_page_verbose(
 ) -> Result<(Vec<TextFragment>, Vec<ExtractionWarning>)> {
     let (streams, mut warnings) = page_content_streams_verbose(doc, page_id);
     let fonts = collect_fonts_verbose(doc, page_id, &mut warnings);
-    let extgstates = collect_extgstates(doc, page_id);
-
     let mut fragments = Vec::new();
     let mut carry = ParseCarryState::default();
+    parse_page(
+        doc,
+        page_id,
+        &streams,
+        &fonts,
+        &mut carry,
+        &mut fragments,
+        &mut warnings,
+    );
+    normalize_page_coordinates(doc, page_id, &mut fragments);
+    Ok((fragments, warnings))
+}
+
+/// Runs the page content streams, then its Form XObjects (headers, footers,
+/// watermarks), through the text state machine. `carry` keeps the graphics
+/// state (colour, render mode) across streams.
+fn parse_page(
+    doc: &lopdf::Document,
+    page_id: ObjectId,
+    streams: &[Vec<u8>],
+    fonts: &HashMap<Vec<u8>, FontInfo>,
+    carry: &mut ParseCarryState,
+    fragments: &mut Vec<TextFragment>,
+    warnings: &mut Vec<ExtractionWarning>,
+) {
+    let extgstates = collect_extgstates(doc, page_id);
     for (stream_idx, stream_bytes) in streams.iter().enumerate() {
         parse_content_stream(
             stream_bytes,
-            &fonts,
+            fonts,
             &extgstates,
-            &mut carry,
-            &mut fragments,
+            carry,
+            fragments,
             Some(stream_idx),
             None,
         );
     }
-    extract_text_from_xobjects_verbose(doc, page_id, &mut carry, &mut fragments, 0, &mut warnings);
-    normalize_page_coordinates(doc, page_id, &mut fragments);
-    Ok((fragments, warnings))
+    extract_text_from_xobjects(doc, page_id, carry, fragments, warnings);
 }
