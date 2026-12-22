@@ -1,0 +1,508 @@
+//! AcroForm fields.
+
+use crate::error::{Error, Result};
+use lopdf::{Dictionary, Object, StringFormat};
+
+use super::helpers::{
+    acroform_id, append_annotation_to_page, check_finite, collect_field_ids,
+    collect_fields_recursive, ensure_acroform, pdf_text_string,
+};
+use super::types::Document;
+use super::*;
+
+impl Document {
+    /// Returns all interactive form fields present in the document.
+    ///
+    /// Fields are collected recursively from the `/AcroForm` field tree.
+    /// Leaf fields carry a [`FieldType`] and their current string value.
+    /// Non-interactive documents (no `/AcroForm`) return an empty `Vec`.
+    ///
+    /// # Errors
+    /// Returns [`Error::Pdf`] only on structurally malformed AcroForm data.
+    pub fn form_fields(&self) -> Result<Vec<FormField>> {
+        let Some(acroform) = helpers::acroform_dict(&self.inner) else {
+            return Ok(Vec::new());
+        };
+        let Ok(fields_obj) = acroform.get(b"Fields") else {
+            return Ok(Vec::new());
+        };
+        let field_refs: Vec<Object> = match fields_obj {
+            Object::Array(arr) => arr.clone(),
+            Object::Reference(id) => match self.inner.get_object(*id)? {
+                Object::Array(arr) => arr.clone(),
+                _ => return Ok(Vec::new()),
+            },
+            _ => return Ok(Vec::new()),
+        };
+        let mut out = Vec::new();
+        collect_fields_recursive(&self.inner, &field_refs, "", &mut out);
+        Ok(out)
+    }
+
+    /// Fills one or more form fields by name.
+    ///
+    /// `values` is a slice of `(field_name, value_string)` pairs.
+    ///
+    /// For **text fields** the string is used as-is. For **checkboxes** the
+    /// strings `"true"`, `"yes"`, `"on"`, `"1"` (case-insensitive) set the field
+    /// to its `/Yes` state; everything else sets it to `/Off`.
+    ///
+    /// The method sets `/NeedAppearances true` on the `/AcroForm` dictionary
+    /// so that PDF viewers regenerate the visual appearance.
+    ///
+    /// Returns the number of fields that were updated.
+    ///
+    /// # Errors
+    /// Returns [`Error::InvalidInput`] if called after [`save`](Document::save).
+    pub fn fill_form(&mut self, values: &[(&str, &str)]) -> Result<usize> {
+        self.ensure_not_finalized("fill_form() called after save(); create a new Document")?;
+        if values.is_empty() {
+            return Ok(0);
+        }
+        let Some(acroform_id) = acroform_id(&mut self.inner) else {
+            return Ok(0);
+        };
+
+        // Collect field IDs and their types so we can update them.
+        let field_ids = collect_field_ids(&self.inner, acroform_id);
+
+        let mut updated = 0usize;
+        for (name, value) in values {
+            for (id, ft, _partial_name) in &field_ids {
+                if _partial_name == name {
+                    if let Ok(dict) = self.inner.get_object_mut(*id)?.as_dict_mut() {
+                        match ft {
+                            FieldType::Checkbox | FieldType::Radio => {
+                                let on = matches!(
+                                    value.to_ascii_lowercase().as_str(),
+                                    "true" | "yes" | "on" | "1"
+                                );
+                                let state = if on { b"Yes".as_ref() } else { b"Off".as_ref() };
+                                dict.set("V", Object::Name(state.to_vec()));
+                                dict.set("AS", Object::Name(state.to_vec()));
+                            }
+                            _ => {
+                                dict.set("V", pdf_text_string(value));
+                            }
+                        }
+                        updated += 1;
+                    }
+                    break;
+                }
+            }
+        }
+
+        // Signal viewers to regenerate appearances.
+        if updated > 0
+            && let Ok(d) = self.inner.get_object_mut(acroform_id)?.as_dict_mut()
+        {
+            d.set("NeedAppearances", Object::Boolean(true));
+        }
+        Ok(updated)
+    }
+
+    /// Creates a new text field on the specified page.
+    ///
+    /// The field is added to the document's `/AcroForm` if it doesn't exist,
+    /// and registered in the page's `/Annots` array.
+    ///
+    /// The `rect` parameter is `[x, y, width, height]` in PDF points
+    /// (origin: bottom-left of page).
+    ///
+    /// # Errors
+    /// - [`Error::PageNotFound`] if the page number is invalid.
+    /// - [`Error::InvalidInput`] if field creation fails.
+    pub fn add_text_field(
+        &mut self,
+        page: u32,
+        name: &str,
+        rect: [f32; 4],
+        options: &TextFieldOptions,
+    ) -> Result<()> {
+        self.ensure_not_finalized("add_text_field() called after save(); create a new Document")?;
+
+        let page_id = *self
+            .inner
+            .get_pages()
+            .get(&page)
+            .ok_or(Error::PageNotFound(page))?;
+
+        check_finite(&rect, "add_text_field rect")?;
+
+        let acroform_id = ensure_acroform(&mut self.inner)?;
+
+        // Build widget dictionary
+        let mut widget_dict = Dictionary::new();
+        widget_dict.set("Type", Object::Name(b"Annot".to_vec()));
+        widget_dict.set("Subtype", Object::Name(b"Widget".to_vec()));
+        widget_dict.set("FT", Object::Name(b"Tx".to_vec()));
+        widget_dict.set(
+            "T",
+            Object::String(name.as_bytes().to_vec(), StringFormat::Literal),
+        );
+        widget_dict.set(
+            "Rect",
+            Object::Array(vec![
+                crate::pdf_real(rect[0]),
+                crate::pdf_real(rect[1]),
+                crate::pdf_real(rect[0] + rect[2]),
+                crate::pdf_real(rect[1] + rect[3]),
+            ]),
+        );
+        widget_dict.set("P", Object::Reference(page_id));
+        widget_dict.set(
+            "DA",
+            Object::String(b"/Helv 12 Tf 0 g".to_vec(), StringFormat::Literal),
+        );
+
+        // Set flags
+        let mut flags = 0i64;
+        if options.multiline {
+            flags |= 1 << 12;
+        }
+        if options.read_only {
+            flags |= 1;
+        }
+        if flags != 0 {
+            widget_dict.set("Ff", Object::Integer(flags));
+        }
+
+        // Set default value
+        if !options.default_value.is_empty() {
+            widget_dict.set("V", pdf_text_string(&options.default_value));
+        }
+
+        let widget_id = self.inner.add_object(Object::Dictionary(widget_dict));
+
+        // Add to AcroForm /Fields array
+        let acroform_dict = self.inner.get_object_mut(acroform_id)?.as_dict_mut()?;
+        let fields_arr = if let Ok(Object::Array(arr)) = acroform_dict.get(b"Fields") {
+            let mut arr = arr.clone();
+            arr.push(Object::Reference(widget_id));
+            arr
+        } else {
+            vec![Object::Reference(widget_id)]
+        };
+        acroform_dict.set("Fields", Object::Array(fields_arr));
+
+        // Add to page /Annots array
+        append_annotation_to_page(&mut self.inner, page_id, widget_id)?;
+
+        // Signal viewers to regenerate appearances
+        if let Ok(d) = self.inner.get_object_mut(acroform_id)?.as_dict_mut() {
+            d.set("NeedAppearances", Object::Boolean(true));
+        }
+
+        Ok(())
+    }
+
+    /// Creates a new checkbox field on the specified page.
+    ///
+    /// The `rect` parameter is `[x, y, width, height]` in PDF points.
+    ///
+    /// # Errors
+    /// - [`Error::PageNotFound`] if the page number is invalid.
+    /// - [`Error::InvalidInput`] if field creation fails.
+    pub fn add_checkbox(
+        &mut self,
+        page: u32,
+        name: &str,
+        rect: [f32; 4],
+        checked: bool,
+    ) -> Result<()> {
+        self.ensure_not_finalized("add_checkbox() called after save(); create a new Document")?;
+
+        let page_id = *self
+            .inner
+            .get_pages()
+            .get(&page)
+            .ok_or(Error::PageNotFound(page))?;
+
+        check_finite(&rect, "add_checkbox rect")?;
+
+        let acroform_id = ensure_acroform(&mut self.inner)?;
+
+        let state = if checked {
+            b"Yes".as_ref()
+        } else {
+            b"Off".as_ref()
+        };
+
+        let mut widget_dict = Dictionary::new();
+        widget_dict.set("Type", Object::Name(b"Annot".to_vec()));
+        widget_dict.set("Subtype", Object::Name(b"Widget".to_vec()));
+        widget_dict.set("FT", Object::Name(b"Btn".to_vec()));
+        widget_dict.set(
+            "T",
+            Object::String(name.as_bytes().to_vec(), StringFormat::Literal),
+        );
+        widget_dict.set(
+            "Rect",
+            Object::Array(vec![
+                crate::pdf_real(rect[0]),
+                crate::pdf_real(rect[1]),
+                crate::pdf_real(rect[0] + rect[2]),
+                crate::pdf_real(rect[1] + rect[3]),
+            ]),
+        );
+        widget_dict.set("P", Object::Reference(page_id));
+        widget_dict.set("V", Object::Name(state.to_vec()));
+        widget_dict.set("AS", Object::Name(state.to_vec()));
+        widget_dict.set(
+            "DA",
+            Object::String(b"/Helv 12 Tf 0 g".to_vec(), StringFormat::Literal),
+        );
+
+        let widget_id = self.inner.add_object(Object::Dictionary(widget_dict));
+
+        // Add to AcroForm /Fields array
+        let acroform_dict = self.inner.get_object_mut(acroform_id)?.as_dict_mut()?;
+        let fields_arr = if let Ok(Object::Array(arr)) = acroform_dict.get(b"Fields") {
+            let mut arr = arr.clone();
+            arr.push(Object::Reference(widget_id));
+            arr
+        } else {
+            vec![Object::Reference(widget_id)]
+        };
+        acroform_dict.set("Fields", Object::Array(fields_arr));
+
+        // Add to page /Annots array
+        append_annotation_to_page(&mut self.inner, page_id, widget_id)?;
+
+        // Signal viewers to regenerate appearances
+        if let Ok(d) = self.inner.get_object_mut(acroform_id)?.as_dict_mut() {
+            d.set("NeedAppearances", Object::Boolean(true));
+        }
+
+        Ok(())
+    }
+
+    /// Creates a new radio button group on the specified page.
+    ///
+    /// Each button in `buttons` is a `(value_name, rect)` pair where `rect` is
+    /// `[x, y, width, height]` in PDF points.
+    ///
+    /// # Errors
+    /// - [`Error::PageNotFound`] if the page number is invalid.
+    /// - [`Error::InvalidInput`] if field creation fails or `buttons` is empty.
+    pub fn add_radio_group(
+        &mut self,
+        page: u32,
+        group_name: &str,
+        buttons: &[(&str, [f32; 4])],
+        selected: Option<&str>,
+    ) -> Result<()> {
+        self.ensure_not_finalized("add_radio_group() called after save(); create a new Document")?;
+
+        if buttons.is_empty() {
+            return Err(Error::InvalidInput(
+                "radio group must have at least one button".into(),
+            ));
+        }
+
+        let page_id = *self
+            .inner
+            .get_pages()
+            .get(&page)
+            .ok_or(Error::PageNotFound(page))?;
+
+        let acroform_id = ensure_acroform(&mut self.inner)?;
+
+        // Determine which button is selected
+        let selected_value = selected.unwrap_or_else(|| buttons[0].0);
+
+        // Create parent field dictionary (intermediate node, no /Subtype)
+        let mut parent_dict = Dictionary::new();
+        parent_dict.set("FT", Object::Name(b"Btn".to_vec()));
+        parent_dict.set("Ff", Object::Integer(1 << 15)); // Radio flag
+        parent_dict.set(
+            "T",
+            Object::String(group_name.as_bytes().to_vec(), StringFormat::Literal),
+        );
+        parent_dict.set("V", Object::Name(selected_value.as_bytes().to_vec()));
+
+        let parent_id = self
+            .inner
+            .add_object(Object::Dictionary(parent_dict.clone()));
+
+        let mut kids = Vec::new();
+        for (value_name, rect) in buttons {
+            check_finite(rect, "radio button rect")?;
+
+            let is_selected = value_name == &selected_value;
+            let state = if is_selected {
+                b"Yes".as_ref()
+            } else {
+                b"Off".as_ref()
+            };
+
+            let mut button_dict = Dictionary::new();
+            button_dict.set("Type", Object::Name(b"Annot".to_vec()));
+            button_dict.set("Subtype", Object::Name(b"Widget".to_vec()));
+            button_dict.set(
+                "Rect",
+                Object::Array(vec![
+                    crate::pdf_real(rect[0]),
+                    crate::pdf_real(rect[1]),
+                    crate::pdf_real(rect[0] + rect[2]),
+                    crate::pdf_real(rect[1] + rect[3]),
+                ]),
+            );
+            button_dict.set("Parent", Object::Reference(parent_id));
+            button_dict.set("P", Object::Reference(page_id));
+            button_dict.set("AS", Object::Name(state.to_vec()));
+            button_dict.set("V", Object::Name(value_name.as_bytes().to_vec()));
+            button_dict.set(
+                "DA",
+                Object::String(b"/Helv 12 Tf 0 g".to_vec(), StringFormat::Literal),
+            );
+
+            let button_id = self.inner.add_object(Object::Dictionary(button_dict));
+            kids.push(Object::Reference(button_id));
+
+            // Add to page /Annots array
+            append_annotation_to_page(&mut self.inner, page_id, button_id)?;
+        }
+
+        // Update parent dict with /Kids array
+        let parent_dict_mut = self.inner.get_object_mut(parent_id)?.as_dict_mut()?;
+        parent_dict_mut.set("Kids", Object::Array(kids));
+
+        // Add to AcroForm /Fields array
+        let acroform_dict = self.inner.get_object_mut(acroform_id)?.as_dict_mut()?;
+        let fields_arr = if let Ok(Object::Array(arr)) = acroform_dict.get(b"Fields") {
+            let mut arr = arr.clone();
+            arr.push(Object::Reference(parent_id));
+            arr
+        } else {
+            vec![Object::Reference(parent_id)]
+        };
+        acroform_dict.set("Fields", Object::Array(fields_arr));
+
+        // Signal viewers to regenerate appearances
+        if let Ok(d) = self.inner.get_object_mut(acroform_id)?.as_dict_mut() {
+            d.set("NeedAppearances", Object::Boolean(true));
+        }
+
+        Ok(())
+    }
+
+    /// Adds a digital signature field to a page.
+    ///
+    /// The signature field is a widget annotation that will hold a digital signature.
+    /// After calling this method, use [`sign_document`](Document::sign_document) to create
+    /// the actual signature (requires the `digital-signature` feature).
+    ///
+    /// # Arguments
+    ///
+    /// * `page` — 1-indexed page number
+    /// * `rect` — [x, y, width, height] of the signature field
+    /// * `options` — [`SignatureFieldOptions`](crate::SignatureFieldOptions) with field metadata
+    ///
+    /// # Example
+    /// ```no_run
+    /// # #[cfg(feature = "digital-signature")] {
+    /// # use harumi::{Document, SignatureFieldOptions};
+    /// # fn main() -> harumi::Result<()> {
+    /// let mut doc = Document::from_file("unsigned.pdf")?;
+    /// let options = SignatureFieldOptions {
+    ///     field_name: "Sig1".into(),
+    ///     reason: Some("Approval".into()),
+    ///     contact_info: None,
+    ///     lock_permissions: false,
+    /// };
+    /// doc.add_signature_field(1, [50.0, 600.0, 200.0, 50.0], &options)?;
+    /// # Ok(())
+    /// # }
+    /// # }
+    /// ```
+    #[cfg(feature = "digital-signature")]
+    pub fn add_signature_field(
+        &mut self,
+        page: u32,
+        rect: [f32; 4],
+        options: &crate::SignatureFieldOptions,
+    ) -> Result<()> {
+        self.ensure_not_finalized("add_signature_field() called after save()")?;
+
+        check_finite(&rect, "signature field rect")?;
+
+        let page_id = *self
+            .inner
+            .get_pages()
+            .get(&page)
+            .ok_or(Error::PageNotFound(page))?;
+
+        let acroform_id = ensure_acroform(&mut self.inner)?;
+
+        let mut sig_dict = Dictionary::new();
+        sig_dict.set("Type", Object::Name(b"Sig".to_vec()));
+        sig_dict.set("Filter", Object::Name(b"Adobe.PPKLite".to_vec()));
+        sig_dict.set("SubFilter", Object::Name(b"adbe.pkcs7.detached".to_vec()));
+
+        if let Some(reason) = &options.reason {
+            sig_dict.set(
+                "Reason",
+                Object::String(reason.as_bytes().to_vec(), StringFormat::Literal),
+            );
+        }
+
+        if let Some(contact) = &options.contact_info {
+            sig_dict.set(
+                "ContactInfo",
+                Object::String(contact.as_bytes().to_vec(), StringFormat::Literal),
+            );
+        }
+
+        let sig_id = self.inner.add_object(Object::Dictionary(sig_dict));
+
+        let mut field_dict = Dictionary::new();
+        field_dict.set("Type", Object::Name(b"Annot".to_vec()));
+        field_dict.set("Subtype", Object::Name(b"Widget".to_vec()));
+        field_dict.set("FT", Object::Name(b"Sig".to_vec()));
+        field_dict.set(
+            "T",
+            Object::String(
+                options.field_name.as_bytes().to_vec(),
+                StringFormat::Literal,
+            ),
+        );
+        field_dict.set(
+            "Rect",
+            Object::Array(vec![
+                crate::pdf_real(rect[0]),
+                crate::pdf_real(rect[1]),
+                crate::pdf_real(rect[0] + rect[2]),
+                crate::pdf_real(rect[1] + rect[3]),
+            ]),
+        );
+        field_dict.set("V", Object::Reference(sig_id));
+        field_dict.set("P", Object::Reference(page_id));
+        field_dict.set(
+            "DA",
+            Object::String(b"/Helv 12 Tf 0 g".to_vec(), StringFormat::Literal),
+        );
+
+        let field_id = self.inner.add_object(Object::Dictionary(field_dict));
+
+        // Add to page /Annots array
+        append_annotation_to_page(&mut self.inner, page_id, field_id)?;
+
+        // Add to AcroForm /Fields array
+        let acroform_dict = self.inner.get_object_mut(acroform_id)?.as_dict_mut()?;
+        let fields_arr = if let Ok(Object::Array(arr)) = acroform_dict.get(b"Fields") {
+            let mut arr = arr.clone();
+            arr.push(Object::Reference(field_id));
+            arr
+        } else {
+            vec![Object::Reference(field_id)]
+        };
+        acroform_dict.set("Fields", Object::Array(fields_arr));
+
+        if let Ok(d) = self.inner.get_object_mut(acroform_id)?.as_dict_mut() {
+            d.set("NeedAppearances", Object::Boolean(true));
+        }
+
+        Ok(())
+    }
+}
