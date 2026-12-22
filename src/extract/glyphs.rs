@@ -1,10 +1,10 @@
 //! Glyph placement and text bounding boxes.
 
+use super::content::StreamSource;
 use super::fonts::FontInfo;
 use super::matrix::apply_ctm;
 use super::page::normalize_rotation;
 use super::types::{TextChar, TextFragment};
-use std::collections::HashMap;
 
 /// Horizontal advance, in text-space units (1/1000 em already divided out),
 /// of a string whose codes all lack a Unicode mapping.  Such strings yield no
@@ -226,37 +226,45 @@ pub(super) fn quad_bbox(q: &[f32; 8]) -> [f32; 4] {
     [min_x, min_y, max_x - min_x, max_y - min_y]
 }
 
-#[allow(clippy::too_many_arguments)] // All args are logically required; a ctx struct would add ceremony
+/// Everything about a `Tj`/`TJ` operator that its strings share.
+pub(super) struct ShowContext {
+    pub(super) placement: GlyphPlacement,
+    /// Uniform scale of the CTM.
+    pub(super) scale: f32,
+    /// Effective font size in page space.
+    pub(super) font_size: f32,
+    /// Font size along the x-axis, for advances.
+    pub(super) x_font_size: f32,
+    pub(super) color: [f32; 3],
+    pub(super) opacity: f32,
+    pub(super) render_mode: u8,
+    pub(super) tm_y_scale: f32,
+    pub(super) source: StreamSource,
+    pub(super) op_range: (usize, usize),
+    pub(super) tm_origin: Option<(f32, f32)>,
+    pub(super) tm_x_scale: Option<f32>,
+    pub(super) tm_line_origin: Option<(f32, f32)>,
+}
+
+/// The fragment for one string shown at page position `(x, y)`, or `None` if it
+/// has no decodable text.
 pub(super) fn decode_chars_to_fragment(
     char_bytes: &[u8],
     font_name: &[u8],
-    font_size: f32,
-    x_font_size: f32,
-    x: f32,
-    y: f32,
-    ctm: [f32; 6],
-    tm_matrix: [f32; 4],
-    horizontal_scale: f32,
-    fonts: &HashMap<Vec<u8>, FontInfo>,
-    color: [f32; 3],
-    opacity: f32,
-    render_mode: u8,
-    tf_font_size: f32,
-    tm_y_scale: f32,
-    source_stream: Option<usize>,
-    source_op_start: Option<usize>,
-    source_op_end: Option<usize>,
-    source_xobject: Option<(u32, u16)>,
-    tm_origin_x: Option<f32>,
-    tm_origin_y: Option<f32>,
-    tm_x_scale: Option<f32>,
-    tm_lm_x: Option<f32>,
-    tm_lm_y: Option<f32>,
+    font_info: &FontInfo,
+    (x, y): (f32, f32),
+    context: &ShowContext,
 ) -> Option<TextFragment> {
     if char_bytes.is_empty() {
         return None;
     }
-    let font_info = fonts.get(font_name)?;
+    let GlyphPlacement {
+        ctm,
+        tm_matrix,
+        tf_font_size,
+        horizontal_scale,
+        ..
+    } = context.placement;
 
     let mut text = String::new();
     let mut total_advance = 0.0f32;
@@ -360,7 +368,7 @@ pub(super) fn decode_chars_to_fragment(
         .to_unicode_text
         .iter()
         .find(|&(&gid, text)| text == " " || font_info.to_unicode.get(&gid) == Some(&' '))
-        .map(|(&gid, _)| font_info.advance_width(gid) as f32 / 1000.0 * x_font_size)
+        .map(|(&gid, _)| font_info.advance_width(gid) as f32 / 1000.0 * context.x_font_size)
         .unwrap_or(0.0);
     Some(TextFragment {
         text,
@@ -369,27 +377,27 @@ pub(super) fn decode_chars_to_fragment(
         width: bbox_width,
         height: bbox_height,
         rotation_degrees,
-        font_size,
+        font_size: context.font_size,
         font_name: String::from_utf8_lossy(font_name).into_owned(),
-        color,
-        opacity,
-        invisible: render_mode == 3,
+        color: context.color,
+        opacity: context.opacity,
+        invisible: context.render_mode == 3,
         is_bold: font_info.is_bold,
         is_italic: font_info.is_italic,
         font_family: font_info.font_family.clone(),
         base_font: font_info.base_font.clone(),
         space_advance,
         tf_font_size,
-        tm_y_scale,
-        source_stream,
-        source_op_start,
-        source_op_end,
-        source_xobject,
-        tm_origin_x,
-        tm_origin_y,
-        tm_x_scale,
-        tm_lm_x,
-        tm_lm_y,
+        tm_y_scale: context.tm_y_scale,
+        source_stream: context.source.stream,
+        source_op_start: Some(context.op_range.0),
+        source_op_end: Some(context.op_range.1),
+        source_xobject: context.source.xobject,
+        tm_origin_x: context.tm_origin.map(|p| p.0),
+        tm_origin_y: context.tm_origin.map(|p| p.1),
+        tm_x_scale: context.tm_x_scale,
+        tm_lm_x: context.tm_line_origin.map(|p| p.0),
+        tm_lm_y: context.tm_line_origin.map(|p| p.1),
     })
 }
 

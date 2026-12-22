@@ -1,7 +1,7 @@
 //! Text state machine over the content stream tokens.
 
 use super::fonts::FontInfo;
-use super::glyphs::{GlyphPlacement, decode_chars_to_fragment, shown_glyphs};
+use super::glyphs::{GlyphPlacement, ShowContext, decode_chars_to_fragment, shown_glyphs};
 use super::matrix::{IDENTITY_CTM, apply_ctm, ctm_scale, multiply_ctm};
 use super::tokenizer::{Token, expand_quote_operators, tokenize};
 use super::types::{TextChar, TextFragment};
@@ -117,6 +117,42 @@ impl Default for ParseCarryState {
     }
 }
 
+/// Where the operators being parsed come from, recorded on each fragment.
+#[derive(Clone, Copy)]
+pub(super) struct StreamSource {
+    pub(super) stream: Option<usize>,
+    pub(super) xobject: Option<(u32, u16)>,
+}
+
+type Operands = Vec<Token>;
+
+fn pop_number(operands: &mut Operands) -> Option<f32> {
+    match operands.pop() {
+        Some(Token::Number(v)) => Some(v),
+        _ => None,
+    }
+}
+
+fn pop_name(operands: &mut Operands) -> Option<Vec<u8>> {
+    match operands.pop() {
+        Some(Token::Name(name)) => Some(name),
+        _ => None,
+    }
+}
+
+/// The last `N` operands in written order, if all of them are numbers.
+fn pop_numbers<const N: usize>(operands: &mut Operands) -> Option<[f32; N]> {
+    let mut values = [None; N];
+    for value in values.iter_mut().rev() {
+        *value = pop_number(operands);
+    }
+    let mut numbers = [0.0; N];
+    for (number, value) in numbers.iter_mut().zip(values) {
+        *number = value?;
+    }
+    Some(numbers)
+}
+
 pub(super) fn parse_content_stream(
     bytes: &[u8],
     fonts: &HashMap<Vec<u8>, FontInfo>,
@@ -126,537 +162,335 @@ pub(super) fn parse_content_stream(
     stream_idx: Option<usize>,
     xobj_id: Option<(u32, u16)>,
 ) {
-    let tokens = expand_quote_operators(tokenize(bytes));
-    let mut stack: Vec<(Token, usize)> = Vec::new();
-    // Read text state from carry so that BT blocks split across stream boundaries
-    // (a Distiller/PScript5 pattern) are handled correctly.
-    let mut in_bt = state.in_bt;
-    let mut font_name = state.font_name.clone();
-    let mut tf_font_size = state.tf_font_size;
-    let mut font_size = state.font_size;
-    let mut tm_y_scale = state.tm_y_scale;
-    let mut tm_matrix = state.tm_matrix;
-    let mut tm_x_scale = state.tm_x_scale;
-    let mut tm_lm_x = state.tm_lm_x;
-    let mut tm_lm_y = state.tm_lm_y;
-    let mut x = state.text_x;
-    let mut y = state.text_y;
-    let mut tm_origin_set = state.tm_origin_set;
-    let mut text_leading = state.text_leading;
-    let mut char_spacing = state.char_spacing;
-    let mut word_spacing = state.word_spacing;
-    let mut horizontal_scale = state.horizontal_scale;
-    let mut text_rise = state.text_rise;
-    // CTM stack lives in state.ctm_stack so it persists across multiple content
-    // streams on the same page (PDF spec: Contents array streams share graphics state).
+    let source = StreamSource {
+        stream: stream_idx,
+        xobject: xobj_id,
+    };
+    let mut operands = Operands::new();
+    for (token, position) in expand_quote_operators(tokenize(bytes)) {
+        let Token::Keyword(keyword) = token else {
+            operands.push(token);
+            continue;
+        };
+        match keyword.as_slice() {
+            b"Tj" if state.in_bt => {
+                if let Some(item @ (Token::HexStr(_) | Token::LitStr(_))) = operands.pop() {
+                    state.show_text(&[item], position, source, fonts, out);
+                }
+            }
+            b"TJ" if state.in_bt => {
+                if let Some(Token::Array(items)) = operands.pop() {
+                    state.show_text(&items, position, source, fonts, out);
+                }
+            }
+            operator => {
+                if !state.apply_text_operator(operator, &mut operands) {
+                    state.apply_graphics_operator(operator, &mut operands, extgstates);
+                }
+            }
+        }
+        // Every operator consumes its operands, handled or not.
+        operands.clear();
+    }
+}
 
-    for (token, tok_pos) in tokens {
-        match token {
-            Token::Keyword(kw) => match kw.as_slice() {
-                b"BT" => {
-                    in_bt = true;
-                    x = 0.0;
-                    y = 0.0;
-                    tm_origin_set = false;
-                    tm_x_scale = 1.0;
-                    tm_y_scale = 1.0;
-                    tm_matrix = [1.0, 0.0, 0.0, 1.0];
-                    tm_lm_x = 0.0;
-                    tm_lm_y = 0.0;
-                    stack.clear();
+impl ParseCarryState {
+    /// Handles the text object, text state and text positioning operators.
+    /// Returns `false` for any other operator.
+    fn apply_text_operator(&mut self, operator: &[u8], operands: &mut Operands) -> bool {
+        match operator {
+            b"BT" => self.begin_text(),
+            b"ET" => self.in_bt = false,
+            b"TL" => self.text_leading = pop_number(operands).unwrap_or(self.text_leading),
+            b"Tc" => self.char_spacing = pop_number(operands).unwrap_or(self.char_spacing),
+            b"Tw" => self.word_spacing = pop_number(operands).unwrap_or(self.word_spacing),
+            b"Tz" => {
+                if let Some(v) = pop_number(operands)
+                    && v.is_finite()
+                    && v > 0.0
+                {
+                    self.horizontal_scale = v / 100.0;
                 }
-                b"ET" => {
-                    in_bt = false;
-                    stack.clear();
+            }
+            b"Ts" => {
+                if let Some(v) = pop_number(operands)
+                    && v.is_finite()
+                {
+                    self.text_rise = v;
                 }
-                b"TL" => {
-                    if let Some((Token::Number(tl), _)) = stack.pop() {
-                        text_leading = tl;
+            }
+            b"Tf" if self.in_bt => {
+                let size = pop_number(operands);
+                if let (Some(size), Some(name)) = (size, pop_name(operands)) {
+                    self.font_name = name;
+                    self.tf_font_size = size;
+                    // Per PDF spec, the text rendering matrix combines Tf size with
+                    // the current Tm y-scale.  A Tf operator does not reset the Tm
+                    // matrix, so the effective font size must stay tf × tm_y_scale.
+                    self.font_size = size * self.tm_y_scale;
+                }
+            }
+            b"Td" | b"TD" if self.in_bt => {
+                if let Some([tx, ty]) = pop_numbers(operands) {
+                    self.move_line(tx, ty);
+                    // TD also sets the text leading: TL = -ty (PDF spec §9.4.1).
+                    if operator == b"TD" {
+                        self.text_leading = -ty;
                     }
-                    stack.clear();
                 }
-                b"Tc" => {
-                    if let Some((Token::Number(v), _)) = stack.pop() {
-                        char_spacing = v;
-                    }
-                    stack.clear();
+            }
+            b"T*" if self.in_bt => {
+                // T* ≡ `0 -TL Td` (PDF spec §9.4.1).
+                self.tm_lm_x -= self.text_leading * self.tm_matrix[2];
+                self.tm_lm_y -= self.text_leading * self.tm_matrix[3];
+                self.text_x = self.tm_lm_x;
+                self.text_y = self.tm_lm_y;
+            }
+            b"Tm" if self.in_bt => self.set_text_matrix(operands),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Handles the colour, render mode and graphics state operators.
+    fn apply_graphics_operator(
+        &mut self,
+        operator: &[u8],
+        operands: &mut Operands,
+        extgstates: &HashMap<Vec<u8>, f32>,
+    ) {
+        match operator {
+            b"Tr" => {
+                if let Some(mode) = pop_number(operands) {
+                    self.cur_render_mode = mode as u8;
                 }
-                b"Tw" => {
-                    if let Some((Token::Number(v), _)) = stack.pop() {
-                        word_spacing = v;
-                    }
-                    stack.clear();
+            }
+            b"rg" => {
+                if let Some(color) = pop_numbers(operands) {
+                    self.cur_color = color;
                 }
-                b"Tz" => {
-                    if let Some((Token::Number(v), _)) = stack.pop()
-                        && v.is_finite()
-                        && v > 0.0
-                    {
-                        horizontal_scale = v / 100.0;
-                    }
-                    stack.clear();
+            }
+            b"g" => {
+                if let Some(gray) = pop_number(operands) {
+                    self.cur_color = [gray; 3];
                 }
-                b"Ts" => {
-                    if let Some((Token::Number(v), _)) = stack.pop()
-                        && v.is_finite()
-                    {
-                        text_rise = v;
-                    }
-                    stack.clear();
+            }
+            b"q" => {
+                self.ctm_stack.push(self.current_ctm());
+                self.opacity_stack.push(self.cur_opacity);
+            }
+            b"Q" => {
+                if self.ctm_stack.len() > 1 {
+                    self.ctm_stack.pop();
                 }
-                b"Tf" if in_bt => {
-                    let top = stack.pop();
-                    let second = stack.pop();
-                    if let (Some((Token::Number(size), _)), Some((Token::Name(name), _))) =
-                        (top, second)
-                    {
-                        font_name = name;
-                        tf_font_size = size;
-                        // Per PDF spec, the text rendering matrix combines Tf size with
-                        // the current Tm y-scale.  A Tf operator does not reset the Tm
-                        // matrix, so the effective font size must stay tf × tm_y_scale.
-                        font_size = size * tm_y_scale;
-                    }
-                    stack.clear();
+                if let Some(opacity) = self.opacity_stack.pop() {
+                    self.cur_opacity = opacity;
                 }
-                b"Td" | b"TD" if in_bt => {
-                    let top = stack.pop();
-                    let second = stack.pop();
-                    if let (Some((Token::Number(ty), _)), Some((Token::Number(tx), _))) =
-                        (top, second)
-                    {
-                        // Translate along the text line matrix's axes and reset Tm to Tlm.
-                        let [a, b, c, d] = tm_matrix;
-                        tm_lm_x += tx * a + ty * c;
-                        tm_lm_y += tx * b + ty * d;
-                        x = tm_lm_x;
-                        y = tm_lm_y;
-                        // TD also sets the text leading: TL = -ty (PDF spec §9.4.1).
-                        if kw.as_slice() == b"TD" {
-                            text_leading = -ty;
-                        }
-                    }
-                    stack.clear();
+            }
+            b"gs" => {
+                if let Some(name) = pop_name(operands)
+                    && let Some(opacity) = extgstates.get(&name)
+                {
+                    self.cur_opacity = *opacity;
                 }
-                b"T*" if in_bt => {
-                    // T* ≡ `0 -TL Td` (PDF spec §9.4.1).
-                    tm_lm_x -= text_leading * tm_matrix[2];
-                    tm_lm_y -= text_leading * tm_matrix[3];
-                    x = tm_lm_x;
-                    y = tm_lm_y;
-                    stack.clear();
+            }
+            b"Do" => {
+                let ctm = self.current_ctm();
+                self.ctm = ctm;
+                // Record the XObject name (top of stack) paired with the CTM active
+                // at this invocation so extract_text_from_xobjects() can apply the
+                // correct per-Do CTM rather than the last one in the stream.
+                if let Some(Token::Name(name)) = operands.last() {
+                    self.do_ctm_map.push((name.clone(), ctm));
                 }
-                b"Tm" if in_bt => {
-                    // Tm: a b c d e f Tm (stack top = f)
-                    let pop_f = stack.pop(); // f = y translation
-                    let pop_e = stack.pop(); // e = x translation
-                    let pop_d = stack.pop(); // d = y-axis component of scale/rotation
-                    let pop_c = stack.pop(); // c = y-axis component of skew/rotation
-                    let pop_b = stack.pop(); // b = x-axis vertical component
-                    let pop_a = stack.pop(); // a = x-axis horizontal component
-                    if let (Some((Token::Number(fy), _)), Some((Token::Number(ex), _))) =
-                        (pop_f, pop_e)
-                    {
-                        x = ex;
-                        y = fy;
-                        // Record the Tm-set position as the BT-block column anchor.
-                        // tm_origin_x is NOT updated by Td; it stays at the Tm value.
-                        state.tm_origin_x = ex;
-                        state.tm_origin_y = fy;
-                        tm_origin_set = true;
-                        // Also reset T_lm to the Tm translation (Td will update from here).
-                        tm_lm_x = ex;
-                        tm_lm_y = fy;
-                    }
-                    if let (
-                        Some((Token::Number(av), _)),
-                        Some((Token::Number(bv), _)),
-                        Some((Token::Number(cv), _)),
-                        Some((Token::Number(dv), _)),
-                    ) = (
-                        pop_a.as_ref(),
-                        pop_b.as_ref(),
-                        pop_c.as_ref(),
-                        pop_d.as_ref(),
-                    ) {
-                        tm_matrix = [*av, *bv, *cv, *dv];
-                    }
-                    // Compute effective font size from the Tm y-scale:
-                    // y_scale = sqrt(c² + d²) handles both scaling and rotation.
-                    if let (Some((Token::Number(dv), _)), Some((Token::Number(cv), _))) =
-                        (pop_d, pop_c)
-                    {
-                        let y_scale = (cv * cv + dv * dv).sqrt();
-                        if y_scale > 0.0 {
-                            font_size = tf_font_size * y_scale;
-                            tm_y_scale = y_scale;
-                        }
-                    }
-                    // Compute x-scale from the Tm a/b components: sqrt(a² + b²).
-                    if let (Some((Token::Number(av), _)), Some((Token::Number(bv), _))) =
-                        (pop_a, pop_b)
-                    {
-                        let x_scale = (av * av + bv * bv).sqrt();
-                        if x_scale > 0.0 {
-                            tm_x_scale = x_scale;
-                            state.tm_x_scale = x_scale;
-                        }
-                    }
-                    stack.clear();
+            }
+            b"cm" => {
+                if let Some(matrix) = pop_numbers(operands) {
+                    let top = self.ctm_stack.last_mut().unwrap();
+                    *top = multiply_ctm(*top, matrix);
                 }
-                b"Tr" => {
-                    if let Some((Token::Number(mode), _)) = stack.pop() {
-                        state.cur_render_mode = mode as u8;
-                    }
-                    stack.clear();
-                }
-                b"rg" => {
-                    let b_val = stack.pop();
-                    let g_val = stack.pop();
-                    let r_val = stack.pop();
-                    if let (
-                        Some((Token::Number(bv), _)),
-                        Some((Token::Number(gv), _)),
-                        Some((Token::Number(rv), _)),
-                    ) = (b_val, g_val, r_val)
-                    {
-                        state.cur_color = [rv, gv, bv];
-                    }
-                    stack.clear();
-                }
-                b"g" => {
-                    if let Some((Token::Number(gray), _)) = stack.pop() {
-                        state.cur_color = [gray, gray, gray];
-                    }
-                    stack.clear();
-                }
-                b"q" => {
-                    state
-                        .ctm_stack
-                        .push(*state.ctm_stack.last().unwrap_or(&IDENTITY_CTM));
-                    state.opacity_stack.push(state.cur_opacity);
-                    stack.clear();
-                }
-                b"Q" => {
-                    if state.ctm_stack.len() > 1 {
-                        state.ctm_stack.pop();
-                    }
-                    if let Some(opacity) = state.opacity_stack.pop() {
-                        state.cur_opacity = opacity;
-                    }
-                    stack.clear();
-                }
-                b"gs" => {
-                    if let Some((Token::Name(name), _)) = stack.pop()
-                        && let Some(opacity) = extgstates.get(&name)
-                    {
-                        state.cur_opacity = *opacity;
-                    }
-                    stack.clear();
-                }
-                b"Do" => {
-                    let ctm = *state.ctm_stack.last().unwrap_or(&IDENTITY_CTM);
-                    state.ctm = ctm;
-                    // Record the XObject name (top of stack) paired with the CTM active
-                    // at this invocation so extract_text_from_xobjects() can apply the
-                    // correct per-Do CTM rather than the last one in the stream.
-                    if let Some((Token::Name(name), _)) = stack.last() {
-                        state.do_ctm_map.push((name.clone(), ctm));
-                    }
-                    stack.clear();
-                }
-                b"cm" => {
-                    // Stack layout (bottom→top): a b c d e f  then  cm
-                    let fv = stack.pop();
-                    let ev = stack.pop();
-                    let dv = stack.pop();
-                    let cv = stack.pop();
-                    let bv = stack.pop();
-                    let av = stack.pop();
-                    if let (
-                        Some((Token::Number(f), _)),
-                        Some((Token::Number(e), _)),
-                        Some((Token::Number(d), _)),
-                        Some((Token::Number(c), _)),
-                        Some((Token::Number(b), _)),
-                        Some((Token::Number(a), _)),
-                    ) = (fv, ev, dv, cv, bv, av)
-                    {
-                        let mat = [a, b, c, d, e, f];
-                        let top = state.ctm_stack.last_mut().unwrap();
-                        *top = multiply_ctm(*top, mat);
-                    }
-                    stack.clear();
-                }
-                b"Tj" if in_bt => {
-                    let op_start = Some(tok_pos);
-                    let op_end = Some(tok_pos + 2); // "Tj" is 2 bytes
-                    let bytes_opt = match stack.pop() {
-                        Some((Token::HexStr(b), _)) => Some(b),
-                        Some((Token::LitStr(b), _)) => Some(b),
-                        _ => None,
-                    };
-                    if let Some(char_bytes) = bytes_opt {
-                        let ctm = *state.ctm_stack.last().unwrap_or(&IDENTITY_CTM);
-                        let (px, py) = apply_ctm(ctm, x, y + text_rise);
-                        let scale = ctm_scale(ctm);
-                        let (tm_ox, tm_oy) = if tm_origin_set {
-                            let (ox, oy) = apply_ctm(ctm, state.tm_origin_x, state.tm_origin_y);
-                            (Some(ox), Some(oy))
-                        } else {
-                            (None, None)
-                        };
-                        let tm_xs = if tm_origin_set {
-                            Some(tm_x_scale)
-                        } else {
-                            None
-                        };
-                        let (tm_lm_ox, tm_lm_oy) = if tm_origin_set {
-                            let (lx, ly) = apply_ctm(ctm, tm_lm_x, tm_lm_y);
-                            (Some(lx), Some(ly))
-                        } else {
-                            (None, None)
-                        };
-                        // x_font_size uses the Tm x-scale for width; font_size (y-scale)
-                        // is kept for height.  For uniform Tm they are equal.
-                        let x_font_size = tf_font_size * tm_x_scale * horizontal_scale * scale;
-                        let placement = GlyphPlacement {
-                            ctm,
-                            tm_matrix,
-                            tf_font_size,
-                            horizontal_scale,
-                            char_spacing,
-                            word_spacing,
-                            invisible: state.cur_render_mode == 3,
-                        };
-                        if let Some(frag) = decode_chars_to_fragment(
-                            &char_bytes,
-                            &font_name,
-                            font_size * scale,
-                            x_font_size,
-                            px,
-                            py,
-                            ctm,
-                            tm_matrix,
-                            horizontal_scale,
-                            fonts,
-                            state.cur_color,
-                            state.cur_opacity,
-                            state.cur_render_mode,
-                            tf_font_size,
-                            tm_y_scale,
-                            stream_idx,
-                            op_start,
-                            op_end,
-                            xobj_id,
-                            tm_ox,
-                            tm_oy,
-                            tm_xs,
-                            tm_lm_ox,
-                            tm_lm_oy,
-                        ) {
-                            let fi = fonts.get(font_name.as_slice());
-                            let exact_advance =
-                                fi.is_some_and(|f| placement.requires_glyph_advance(f));
-                            let glyphs = fi
-                                .filter(|_| exact_advance || state.chars.is_some())
-                                .map(|f| shown_glyphs(&char_bytes, f));
-                            if let (Some(chars), Some(f), Some(g)) =
-                                (state.chars.as_mut(), fi, glyphs.as_ref())
-                            {
-                                placement.emit(chars, out.len(), g, (x, y + text_rise), f);
-                            }
-                            if exact_advance && let (Some(f), Some(g)) = (fi, glyphs.as_ref()) {
-                                let (dx, dy) = placement.user_advance(g, f.vertical);
-                                x += dx;
-                                y += dy;
-                                out.push(frag);
-                                stack.clear();
-                                continue;
-                            }
-                            // frag.width is page-space (x-axis); reverse CTM scale to get
-                            // local-space advance for the x cursor.
-                            let local_advance = if scale > 0.0 {
-                                frag.width / scale
-                            } else {
-                                frag.width
-                            };
-                            // Apply Tc/Tw spacing (in unscaled text space → user space via tm_x_scale).
-                            let n_chars = frag.text.chars().count() as f32;
-                            let n_spaces = frag.text.chars().filter(|&c| c == ' ').count() as f32;
-                            x += local_advance
-                                + char_spacing * tm_x_scale * horizontal_scale * n_chars
-                                + word_spacing * tm_x_scale * horizontal_scale * n_spaces;
-                            out.push(frag);
-                        } else {
-                            if let Some(f) = fonts.get(font_name.as_slice()) {
-                                let (dx, dy) = placement
-                                    .user_advance(&shown_glyphs(&char_bytes, f), f.vertical);
-                                x += dx;
-                                y += dy;
-                            }
-                        }
-                    }
-                    stack.clear();
-                }
-                b"TJ" if in_bt => {
-                    let op_start = Some(tok_pos);
-                    let op_end = Some(tok_pos + 2); // "TJ" is 2 bytes
-                    if let Some((Token::Array(items), _)) = stack.pop() {
-                        let ctm = *state.ctm_stack.last().unwrap_or(&IDENTITY_CTM);
-                        let scale = ctm_scale(ctm);
-                        let (tm_ox, tm_oy) = if tm_origin_set {
-                            let (ox, oy) = apply_ctm(ctm, state.tm_origin_x, state.tm_origin_y);
-                            (Some(ox), Some(oy))
-                        } else {
-                            (None, None)
-                        };
-                        let tm_xs = if tm_origin_set {
-                            Some(tm_x_scale)
-                        } else {
-                            None
-                        };
-                        let (tm_lm_ox, tm_lm_oy) = if tm_origin_set {
-                            let (lx, ly) = apply_ctm(ctm, tm_lm_x, tm_lm_y);
-                            (Some(lx), Some(ly))
-                        } else {
-                            (None, None)
-                        };
-                        let x_font_size = tf_font_size * tm_x_scale * horizontal_scale * scale;
-                        let mut cur_x = x; // local-space cursor
-                        let mut cur_y = y;
-                        let fi = fonts.get(font_name.as_slice());
-                        let vertical = fi.is_some_and(|f| f.vertical);
-                        let placement = GlyphPlacement {
-                            ctm,
-                            tm_matrix,
-                            tf_font_size,
-                            horizontal_scale,
-                            char_spacing,
-                            word_spacing,
-                            invisible: state.cur_render_mode == 3,
-                        };
-                        let exact_advance = fi.is_some_and(|f| placement.requires_glyph_advance(f));
-                        for item in items {
-                            match item {
-                                Token::HexStr(ref b) | Token::LitStr(ref b) => {
-                                    let (px, py) = apply_ctm(ctm, cur_x, cur_y + text_rise);
-                                    if let Some(frag) = decode_chars_to_fragment(
-                                        b,
-                                        &font_name,
-                                        font_size * scale,
-                                        x_font_size,
-                                        px,
-                                        py,
-                                        ctm,
-                                        tm_matrix,
-                                        horizontal_scale,
-                                        fonts,
-                                        state.cur_color,
-                                        state.cur_opacity,
-                                        state.cur_render_mode,
-                                        tf_font_size,
-                                        tm_y_scale,
-                                        stream_idx,
-                                        op_start,
-                                        op_end,
-                                        xobj_id,
-                                        tm_ox,
-                                        tm_oy,
-                                        tm_xs,
-                                        tm_lm_ox,
-                                        tm_lm_oy,
-                                    ) {
-                                        let glyphs = fi
-                                            .filter(|_| exact_advance || state.chars.is_some())
-                                            .map(|f| shown_glyphs(b, f));
-                                        if let (Some(chars), Some(f), Some(g)) =
-                                            (state.chars.as_mut(), fi, glyphs.as_ref())
-                                        {
-                                            placement.emit(
-                                                chars,
-                                                out.len(),
-                                                g,
-                                                (cur_x, cur_y + text_rise),
-                                                f,
-                                            );
-                                        }
-                                        if exact_advance && let Some(g) = glyphs.as_ref() {
-                                            let (dx, dy) = placement.user_advance(g, vertical);
-                                            cur_x += dx;
-                                            cur_y += dy;
-                                            out.push(frag);
-                                            continue;
-                                        }
-                                        let local_advance = if scale > 0.0 {
-                                            frag.width / scale
-                                        } else {
-                                            frag.width
-                                        };
-                                        let n_chars = frag.text.chars().count() as f32;
-                                        let n_spaces =
-                                            frag.text.chars().filter(|&c| c == ' ').count() as f32;
-                                        cur_x += local_advance
-                                            + char_spacing
-                                                * tm_x_scale
-                                                * horizontal_scale
-                                                * n_chars
-                                            + word_spacing
-                                                * tm_x_scale
-                                                * horizontal_scale
-                                                * n_spaces;
-                                        out.push(frag);
-                                    } else if let Some(f) = fi {
-                                        let (dx, dy) =
-                                            placement.user_advance(&shown_glyphs(b, f), vertical);
-                                        cur_x += dx;
-                                        cur_y += dy;
-                                    }
-                                }
-                                Token::Number(kern) => {
-                                    let shift = -kern / 1000.0 * tf_font_size;
-                                    let (dx, dy) = if vertical {
-                                        placement.user_offset(0.0, shift)
-                                    } else {
-                                        placement.user_offset(shift * horizontal_scale, 0.0)
-                                    };
-                                    cur_x += dx;
-                                    cur_y += dy;
-                                }
-                                _ => {}
-                            }
-                        }
-                        x = cur_x;
-                        y = cur_y;
-                    }
-                    stack.clear();
-                }
-                _ => {
-                    stack.clear();
-                }
-            },
-            other => {
-                stack.push((other, tok_pos));
+            }
+            _ => {}
+        }
+    }
+
+    fn current_ctm(&self) -> [f32; 6] {
+        *self.ctm_stack.last().unwrap_or(&IDENTITY_CTM)
+    }
+
+    fn begin_text(&mut self) {
+        self.in_bt = true;
+        self.text_x = 0.0;
+        self.text_y = 0.0;
+        self.tm_origin_set = false;
+        self.tm_x_scale = 1.0;
+        self.tm_y_scale = 1.0;
+        self.tm_matrix = [1.0, 0.0, 0.0, 1.0];
+        self.tm_lm_x = 0.0;
+        self.tm_lm_y = 0.0;
+    }
+
+    /// `Td`: translate along the text line matrix's axes and reset Tm to Tlm.
+    fn move_line(&mut self, tx: f32, ty: f32) {
+        let [a, b, c, d] = self.tm_matrix;
+        self.tm_lm_x += tx * a + ty * c;
+        self.tm_lm_y += tx * b + ty * d;
+        self.text_x = self.tm_lm_x;
+        self.text_y = self.tm_lm_y;
+    }
+
+    /// `a b c d e f Tm`. Each operand pair takes effect if both are numbers.
+    fn set_text_matrix(&mut self, operands: &mut Operands) {
+        let mut popped = [None; 6];
+        for value in popped.iter_mut().rev() {
+            *value = pop_number(operands);
+        }
+        let [a, b, c, d, e, f] = popped;
+        if let (Some(e), Some(f)) = (e, f) {
+            self.text_x = e;
+            self.text_y = f;
+            // Record the Tm-set position as the BT-block column anchor.
+            // tm_origin_x is NOT updated by Td; it stays at the Tm value.
+            self.tm_origin_x = e;
+            self.tm_origin_y = f;
+            self.tm_origin_set = true;
+            // Also reset T_lm to the Tm translation (Td will update from here).
+            self.tm_lm_x = e;
+            self.tm_lm_y = f;
+        }
+        if let (Some(a), Some(b), Some(c), Some(d)) = (a, b, c, d) {
+            self.tm_matrix = [a, b, c, d];
+        }
+        // Compute effective font size from the Tm y-scale:
+        // y_scale = sqrt(c² + d²) handles both scaling and rotation.
+        if let (Some(c), Some(d)) = (c, d) {
+            let y_scale = (c * c + d * d).sqrt();
+            if y_scale > 0.0 {
+                self.font_size = self.tf_font_size * y_scale;
+                self.tm_y_scale = y_scale;
+            }
+        }
+        // Compute x-scale from the Tm a/b components: sqrt(a² + b²).
+        if let (Some(a), Some(b)) = (a, b) {
+            let x_scale = (a * a + b * b).sqrt();
+            if x_scale > 0.0 {
+                self.tm_x_scale = x_scale;
             }
         }
     }
 
-    // Write text state back so the next stream on this page inherits it.
-    state.in_bt = in_bt;
-    state.font_name = font_name;
-    state.tf_font_size = tf_font_size;
-    state.font_size = font_size;
-    state.tm_y_scale = tm_y_scale;
-    state.tm_matrix = tm_matrix;
-    state.tm_x_scale = tm_x_scale;
-    state.tm_lm_x = tm_lm_x;
-    state.tm_lm_y = tm_lm_y;
-    state.text_x = x;
-    state.text_y = y;
-    state.tm_origin_set = tm_origin_set;
-    state.text_leading = text_leading;
-    state.char_spacing = char_spacing;
-    state.word_spacing = word_spacing;
-    state.horizontal_scale = horizontal_scale;
-    state.text_rise = text_rise;
+    /// Text state shared by every string of one `Tj`/`TJ` operator.
+    fn show_context(&self, position: usize, source: StreamSource) -> ShowContext {
+        let ctm = self.current_ctm();
+        let scale = ctm_scale(ctm);
+        let anchored = |x, y| self.tm_origin_set.then(|| apply_ctm(ctm, x, y));
+        ShowContext {
+            placement: GlyphPlacement {
+                ctm,
+                tm_matrix: self.tm_matrix,
+                tf_font_size: self.tf_font_size,
+                horizontal_scale: self.horizontal_scale,
+                char_spacing: self.char_spacing,
+                word_spacing: self.word_spacing,
+                invisible: self.cur_render_mode == 3,
+            },
+            scale,
+            font_size: self.font_size * scale,
+            // x_font_size uses the Tm x-scale for width; font_size (y-scale)
+            // is kept for height.  For uniform Tm they are equal.
+            x_font_size: self.tf_font_size * self.tm_x_scale * self.horizontal_scale * scale,
+            color: self.cur_color,
+            opacity: self.cur_opacity,
+            render_mode: self.cur_render_mode,
+            tm_y_scale: self.tm_y_scale,
+            source,
+            // `Tj` and `TJ` are both 2 bytes.
+            op_range: (position, position + 2),
+            tm_origin: anchored(self.tm_origin_x, self.tm_origin_y),
+            tm_x_scale: self.tm_origin_set.then_some(self.tm_x_scale),
+            tm_line_origin: anchored(self.tm_lm_x, self.tm_lm_y),
+        }
+    }
+
+    /// Shows the strings and kerning numbers of a `Tj`/`TJ` operand, moving the
+    /// text cursor past them.
+    fn show_text(
+        &mut self,
+        items: &[Token],
+        position: usize,
+        source: StreamSource,
+        fonts: &HashMap<Vec<u8>, FontInfo>,
+        out: &mut Vec<TextFragment>,
+    ) {
+        let context = self.show_context(position, source);
+        let font = fonts.get(self.font_name.as_slice());
+        let vertical = font.is_some_and(|f| f.vertical);
+        let exact_advance = font.is_some_and(|f| context.placement.requires_glyph_advance(f));
+        for item in items {
+            let (dx, dy) = match item {
+                Token::HexStr(bytes) | Token::LitStr(bytes) => {
+                    self.show_string(bytes, &context, font, exact_advance, out)
+                }
+                Token::Number(kern) => {
+                    let shift = -kern / 1000.0 * context.placement.tf_font_size;
+                    if vertical {
+                        context.placement.user_offset(0.0, shift)
+                    } else {
+                        let shift = shift * context.placement.horizontal_scale;
+                        context.placement.user_offset(shift, 0.0)
+                    }
+                }
+                _ => continue,
+            };
+            self.text_x += dx;
+            self.text_y += dy;
+        }
+    }
+
+    /// Emits the fragment for one string and returns the cursor advance.
+    fn show_string(
+        &mut self,
+        bytes: &[u8],
+        context: &ShowContext,
+        font: Option<&FontInfo>,
+        exact_advance: bool,
+        out: &mut Vec<TextFragment>,
+    ) -> (f32, f32) {
+        let placement = &context.placement;
+        let origin = (self.text_x, self.text_y + self.text_rise);
+        let (x, y) = apply_ctm(placement.ctm, origin.0, origin.1);
+        let Some(font) = font else {
+            return (0.0, 0.0);
+        };
+        let Some(fragment) =
+            decode_chars_to_fragment(bytes, &self.font_name, font, (x, y), context)
+        else {
+            return placement.user_advance(&shown_glyphs(bytes, font), font.vertical);
+        };
+        let glyphs = (exact_advance || self.chars.is_some()).then(|| shown_glyphs(bytes, font));
+        if let (Some(chars), Some(glyphs)) = (self.chars.as_mut(), glyphs.as_ref()) {
+            placement.emit(chars, out.len(), glyphs, origin, font);
+        }
+        let advance = match glyphs {
+            Some(glyphs) if exact_advance => placement.user_advance(&glyphs, font.vertical),
+            _ => {
+                // fragment.width is page-space (x-axis); reverse CTM scale to get
+                // local-space advance for the x cursor.
+                let local = if context.scale > 0.0 {
+                    fragment.width / context.scale
+                } else {
+                    fragment.width
+                };
+                // Apply Tc/Tw spacing (in unscaled text space → user space via tm_x_scale).
+                let n_chars = fragment.text.chars().count() as f32;
+                let n_spaces = fragment.text.chars().filter(|&c| c == ' ').count() as f32;
+                let advance = local
+                    + self.char_spacing * self.tm_x_scale * self.horizontal_scale * n_chars
+                    + self.word_spacing * self.tm_x_scale * self.horizontal_scale * n_spaces;
+                (advance, 0.0)
+            }
+        };
+        out.push(fragment);
+        advance
+    }
 }
