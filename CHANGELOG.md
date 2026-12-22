@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `replace_text_fragments*` with `shrink_to_fit`, and `BoxFitOptions` shrinking,
+  no longer loop forever when rounding leaves the text a hair wider than the box.
+
 ## [1.31.0] — 2026-12-11
 
 ### Fixed
