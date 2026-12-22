@@ -39,7 +39,7 @@ jpeg-decoder = { version = "0.3", default-features = false, optional = true }
 # Already a lopdf dependency; decodes legacy CJK CMaps of non-embedded fonts.
 encoding_rs = "0.8"
 fax = { version = "0.3", optional = true }
-miniz_oxide = { version = "0.9", optional = true }
+miniz_oxide = "0.9"
 # Pure-Rust JPEG 2000 / JBIG2 decoders for the renderer; they need Rust 1.92.
 hayro-jpeg2000 = { version = "0.5", default-features = false, features = ["simd"], optional = true }
 hayro-jbig2 = { version = "0.4", default-features = false, features = ["simd"], optional = true }
@@ -54,7 +54,7 @@ html = ["flow"]
 digital-signature = ["dep:sha2", "dep:rsa", "dep:pkcs1", "dep:pkcs8", "dep:x509-cert", "dep:der", "dep:cms", "dep:spki", "dep:rand"]
 json = ["dep:serde", "dep:serde_json"]
 svg = ["draw", "dep:roxmltree"]
-render = ["dep:tiny-skia", "dep:jpeg-decoder", "dep:fax", "dep:miniz_oxide"]
+render = ["dep:tiny-skia", "dep:jpeg-decoder", "dep:fax"]
 # Built-in JPEG 2000 (JPXDecode) decoding for `render` (needs Rust 1.92).
 jpx = ["render", "dep:hayro-jpeg2000"]
 # Built-in JBIG2 (JBIG2Decode) decoding for `render` (needs Rust 1.92).

@@ -90,6 +90,23 @@ fn unicode_cmaps_are_decoded() {
 }
 
 #[test]
+fn literal_control_escapes_preserve_cid_bytes() {
+    let pdf = cid_pdf(
+        "Korea1",
+        "UniKS-UCS2-H",
+        br"BT /F1 10 Tf 100 300 Td (0\b0\f) Tj [(0\f)] TJ ET",
+    );
+    let chars = Document::from_bytes(&pdf)
+        .unwrap()
+        .extract_text_chars(1)
+        .unwrap();
+    assert_eq!(
+        chars.iter().map(|c| c.text.as_str()).collect::<String>(),
+        "〈「「"
+    );
+}
+
+#[test]
 fn legacy_cmaps_are_decoded() {
     assert_eq!(text("GB1", "GBK-EUC-H", "41D6D0CEC4"), "A中文");
     assert_eq!(text("CNS1", "ETen-B5-H", "A4A4A4E5"), "中文");
@@ -263,4 +280,113 @@ fn legacy_cmap_vertical_advance_uses_w2_by_cid() {
     let o = origins(&pdf);
     assert_eq!(o.len(), 2);
     assert_close(o[0][1] - o[1][1], 8.0, "vertical advance");
+}
+
+#[test]
+fn unicode_widths_are_looked_up_by_cid() {
+    let pdf = cid_pdf_widths(
+        "Korea1",
+        "UniKS-UCS2-H",
+        &shown("002000310030"),
+        &[(1, 333), (17, 625), (18, 625)],
+        &[],
+    );
+    let o = origins(&pdf);
+    assert_close(o[1][0], 103.33, "UniKS space");
+    assert_close(o[2][0], 109.58, "UniKS digit");
+
+    // U+20BB7 is one code and maps to CID 13706 in these Unicode CMaps.
+    for (encoding, hex) in [
+        ("UniJIS-UTF16-H", "D842DFB70041"),
+        ("UniJIS-UTF8-H", "F0A0AEB741"),
+        ("UniJIS-UTF32-H", "00020BB700000041"),
+    ] {
+        let pdf = cid_pdf_widths("Japan1", encoding, &shown(hex), &[(13706, 300)], &[]);
+        let o = origins(&pdf);
+        assert_eq!(o.len(), 2, "{encoding}");
+        assert_close(o[1][0], 103.0, encoding);
+    }
+}
+
+#[test]
+fn unicode_vertical_widths_use_the_vertical_cid() {
+    // UniJIS-UCS2-V maps U+3008 to CID 7907 rather than the horizontal CID 682.
+    let pdf = cid_pdf_widths(
+        "Japan1",
+        "UniJIS-UCS2-V",
+        &shown("3008304D"),
+        &[],
+        &[(682, -500), (7907, -800)],
+    );
+    let o = origins(&pdf);
+    assert_close(o[0][1] - o[1][1], 8.0, "vertical CID");
+}
+
+#[test]
+fn adobe_japan1_decodes_ideographic_space_and_vertical_punctuation() {
+    let pdf = cid_pdf("Japan1", "Identity-V", &shown("02791ECF034B"));
+    let chars = Document::from_bytes(&pdf)
+        .unwrap()
+        .extract_text_chars(1)
+        .unwrap();
+    assert_eq!(
+        chars.iter().map(|c| c.text.as_str()).collect::<String>(),
+        "　、あ"
+    );
+}
+
+#[test]
+fn four_byte_unicode_codes_honor_to_unicode_and_cid_widths() {
+    let pdf = cid_pdf_widths(
+        "Japan1",
+        "UniJIS-UTF16-H",
+        &shown("D842DFB70041"),
+        &[(13706, 300)],
+        &[],
+    );
+    let mut pdf = lopdf::Document::load_mem(&pdf).unwrap();
+    let cmap = pdf.add_object(Stream::new(
+        Dictionary::new(),
+        b"2 beginbfchar\n<D842DFB7> <5409>\n<0041> <0042>\nendbfchar\n".to_vec(),
+    ));
+    let font = pdf
+        .objects
+        .values_mut()
+        .find_map(|obj| {
+            let dict = obj.as_dict_mut().ok()?;
+            (dict.get(b"Subtype").ok()?.as_name().ok()? == b"Type0").then_some(dict)
+        })
+        .unwrap();
+    font.set("ToUnicode", cmap);
+    let mut bytes = Vec::new();
+    pdf.save_to(&mut bytes).unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    assert_eq!(doc.extract_text(1).unwrap(), "吉B");
+    let chars = doc.extract_text_chars(1).unwrap();
+    assert_eq!(
+        chars.iter().map(|c| c.text.as_str()).collect::<String>(),
+        "吉B"
+    );
+    assert_close(
+        chars[1].origin[0],
+        103.0,
+        "explicit ToUnicode and CID width",
+    );
+}
+
+#[test]
+fn adobe_japan1_preserves_unicode_sequences() {
+    assert_eq!(text("Japan1", "Identity-H", "046D"), "逢\u{E0100}");
+}
+
+#[cfg(feature = "cjk-cns1")]
+#[test]
+fn adobe_cns1_supplementary_character_replaces_private_use() {
+    assert_eq!(text("CNS1", "Identity-H", "3A32"), "\u{21903}");
+}
+
+#[cfg(feature = "cjk-korea1")]
+#[test]
+fn adobe_korea1_angle_quotes_use_the_official_code_points() {
+    assert_eq!(text("Korea1", "Identity-H", "00B000B1"), "≪≫");
 }

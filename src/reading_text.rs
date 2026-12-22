@@ -73,11 +73,19 @@ struct Line<'a> {
     pieces: Vec<Piece<'a>>,
 }
 
-/// Position of a fragment in its own writing direction: `along` runs with the
-/// baseline, `across` is perpendicular (larger = earlier line).
-fn frame(f: &TextFragment) -> (f32, f32) {
+/// Project the box onto the reading axis. When text runs down the page
+/// the top edge is the start, even though the box origin is at its bottom.
+fn frame(f: &TextFragment) -> (f32, f32, f32) {
     let (sin, cos) = f.rotation_degrees.to_radians().sin_cos();
-    (f.x * cos + f.y * sin, -f.x * sin + f.y * cos)
+    let dx = f.width.max(0.0) * cos;
+    let dy = f.height.max(0.0) * sin;
+    let along = f.x * cos + f.y * sin;
+    let across = -f.x * sin + f.y * cos;
+    (
+        along + dx.min(0.0) + dy.min(0.0),
+        across,
+        dx.abs() + dy.abs(),
+    )
 }
 
 fn angle_eq(a: f32, b: f32) -> bool {
@@ -91,16 +99,8 @@ pub(crate) fn order_fragments(frags: &[TextFragment]) -> String {
         if f.text.is_empty() {
             continue;
         }
-        let (along, across) = frame(f);
+        let (along, across, extent) = frame(f);
         let size = if f.font_size > 0.0 { f.font_size } else { 1.0 };
-        // Vertical runs report the glyph box width, not their length along
-        // the column; one em per character is the usual vertical advance.
-        let vertical = f.rotation_degrees.to_radians().sin().abs() > 0.5;
-        let extent = if vertical {
-            f.text.chars().count() as f32 * size
-        } else {
-            f.width.max(0.0)
-        };
         let piece = Piece {
             text: &f.text,
             start: along,

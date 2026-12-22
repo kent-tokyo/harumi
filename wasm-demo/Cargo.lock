@@ -354,6 +354,7 @@ dependencies = [
  "encoding_rs",
  "getrandom",
  "lopdf",
+ "miniz_oxide",
  "skrifa",
 ]
 
