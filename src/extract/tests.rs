@@ -1,5 +1,10 @@
 use super::*;
-use lopdf::Object;
+use super::{
+    cmap::*, content::*, encoding::*, fonts::*, glyphs::*, images::*, matrix::*, tokenizer::*,
+    xobject::*,
+};
+use lopdf::{Dictionary, Object};
+use std::collections::{BTreeMap, HashMap};
 
 #[test]
 fn parse_to_unicode_cmap_basic() {
