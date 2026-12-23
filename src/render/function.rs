@@ -264,11 +264,19 @@ impl Function {
                 let m = size.len();
                 let n_out = range.len();
                 // Fractional sample coordinates per input dimension.
-                let mut idx = Vec::with_capacity(m);
-                for i in 0..m {
+                // On the stack for the usual few inputs: this runs per pixel.
+                let mut few = [0.0f32; 8];
+                let mut many = Vec::new();
+                let idx: &mut [f32] = if m <= few.len() {
+                    &mut few[..m]
+                } else {
+                    many.resize(m, 0.0);
+                    &mut many
+                };
+                for (i, slot) in idx.iter_mut().enumerate() {
                     let x = clamp(input.get(i).copied().unwrap_or(0.0), domain[i]);
                     let e = interp(x, domain[i][0], domain[i][1], encode[i][0], encode[i][1]);
-                    idx.push(e.clamp(0.0, (size[i] - 1) as f32));
+                    *slot = e.clamp(0.0, (size[i] - 1) as f32);
                 }
                 let mut out = vec![0.0f32; n_out];
                 // Multilinear interpolation over the 2^m surrounding corners.
@@ -297,13 +305,11 @@ impl Function {
                         *o += weight * samples.get(offset * n_out + j).copied().unwrap_or(0.0);
                     }
                 }
-                out.iter()
-                    .enumerate()
-                    .map(|(j, &v)| {
-                        let d = decode.get(j).copied().unwrap_or([0.0, 1.0]);
-                        clamp(d[0] + v * (d[1] - d[0]), range[j])
-                    })
-                    .collect()
+                for (j, v) in out.iter_mut().enumerate() {
+                    let d = decode.get(j).copied().unwrap_or([0.0, 1.0]);
+                    *v = clamp(d[0] + *v * (d[1] - d[0]), range[j]);
+                }
+                out
             }
             Function::PostScript { domain, range, ops } => {
                 let mut stack: Vec<PsVal> = input

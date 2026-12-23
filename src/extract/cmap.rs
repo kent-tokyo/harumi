@@ -1,5 +1,6 @@
 //! `/ToUnicode` CMap parser.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// Re-flow a ToUnicode CMap so that every `bfchar` pair and `bfrange` entry
@@ -9,11 +10,11 @@ use std::collections::BTreeMap;
 /// write tokens with no whitespace between them (`<21><21><0054>`).
 pub(super) fn normalize_cmap_lines(text: &str) -> String {
     #[derive(PartialEq)]
-    enum Tok {
-        Hex(String),
+    enum Tok<'a> {
+        Hex(Cow<'a, str>),
         Open,
         Close,
-        Word(String),
+        Word(&'a str),
     }
     let bytes = text.as_bytes();
     let mut toks = Vec::new();
@@ -27,20 +28,22 @@ pub(super) fn normalize_cmap_lines(text: &str) -> String {
                 }
             }
             b'<' if bytes.get(i + 1) == Some(&b'<') => {
-                toks.push(Tok::Word("<<".into()));
+                toks.push(Tok::Word("<<"));
                 i += 2;
             }
             b'>' if bytes.get(i + 1) == Some(&b'>') => {
-                toks.push(Tok::Word(">>".into()));
+                toks.push(Tok::Word(">>"));
                 i += 2;
             }
             b'<' => {
                 let start = i + 1;
                 let end = text[start..].find('>').map_or(bytes.len(), |e| start + e);
-                let hex: String = text[start..end]
-                    .chars()
-                    .filter(|c| !c.is_ascii_whitespace())
-                    .collect();
+                let raw = &text[start..end];
+                let hex = if raw.bytes().any(|b| b.is_ascii_whitespace()) {
+                    Cow::Owned(raw.chars().filter(|c| !c.is_ascii_whitespace()).collect())
+                } else {
+                    Cow::Borrowed(raw)
+                };
                 toks.push(Tok::Hex(hex));
                 i = end + 1;
             }
@@ -65,14 +68,14 @@ pub(super) fn normalize_cmap_lines(text: &str) -> String {
                     i += 1;
                     continue;
                 }
-                toks.push(Tok::Word(text[start..i].to_string()));
+                toks.push(Tok::Word(&text[start..i]));
             }
         }
     }
 
     let mut out = String::with_capacity(text.len());
     let mut section: Option<&str> = None;
-    let mut entry: Vec<String> = Vec::new();
+    let mut entry: Vec<Cow<str>> = Vec::new();
     let mut in_array = false;
     for tok in toks {
         match tok {
@@ -80,19 +83,19 @@ pub(super) fn normalize_cmap_lines(text: &str) -> String {
                 section = Some(if w == "beginbfchar" { "char" } else { "range" });
                 entry.clear();
                 in_array = false;
-                out.push_str(&w);
+                out.push_str(w);
                 out.push('\n');
             }
             Tok::Word(w) if w == "endbfchar" || w == "endbfrange" => {
                 section = None;
                 entry.clear();
                 in_array = false;
-                out.push_str(&w);
+                out.push_str(w);
                 out.push('\n');
             }
             Tok::Word(w) => {
                 if section.is_none() {
-                    out.push_str(&w);
+                    out.push_str(w);
                     out.push('\n');
                 }
             }
@@ -100,13 +103,17 @@ pub(super) fn normalize_cmap_lines(text: &str) -> String {
                 if section.is_none() {
                     continue;
                 }
-                entry.push(format!("<{h}>"));
+                entry.push(h);
                 let done = match section {
                     Some("char") => entry.len() == 2,
                     _ => !in_array && entry.len() == 3,
                 };
                 if done {
-                    out.push_str(&entry.join(" "));
+                    for (k, h) in entry.iter().enumerate() {
+                        out.push_str(if k == 0 { "<" } else { " <" });
+                        out.push_str(h);
+                        out.push('>');
+                    }
                     out.push('\n');
                     entry.clear();
                 }
@@ -114,14 +121,17 @@ pub(super) fn normalize_cmap_lines(text: &str) -> String {
             Tok::Open => {
                 if section == Some("range") && entry.len() == 2 {
                     in_array = true;
-                    entry.push("[".into());
+                    entry.push(Cow::Borrowed("["));
                 }
             }
             Tok::Close => {
                 if in_array {
-                    let lo_hi = entry[..2].join(" ");
-                    let items = entry[3..].join(" ");
-                    out.push_str(&format!("{lo_hi} [ {items} ]\n"));
+                    let (lo, hi) = (&entry[0], &entry[1]);
+                    out.extend(["<", lo, "> <", hi, "> [ "]);
+                    for (k, h) in entry[3..].iter().enumerate() {
+                        out.extend([if k == 0 { "<" } else { " <" }, h, ">"]);
+                    }
+                    out.push_str(" ]\n");
                     entry.clear();
                     in_array = false;
                 }
@@ -131,12 +141,17 @@ pub(super) fn normalize_cmap_lines(text: &str) -> String {
     out
 }
 
+#[cfg(test)]
 pub(super) fn parse_to_unicode_cmap(bytes: &[u8]) -> BTreeMap<u16, char> {
+    std::str::from_utf8(bytes).map_or_else(
+        |_| BTreeMap::new(),
+        |text| parse_normalized_cmap(&normalize_cmap_lines(text)),
+    )
+}
+
+/// [`parse_to_unicode_cmap`] of text already through [`normalize_cmap_lines`].
+pub(super) fn parse_normalized_cmap(text: &str) -> BTreeMap<u16, char> {
     let mut map = BTreeMap::new();
-    let text = match std::str::from_utf8(bytes) {
-        Ok(s) => s,
-        Err(_) => return map,
-    };
 
     enum Section {
         None,
@@ -145,7 +160,6 @@ pub(super) fn parse_to_unicode_cmap(bytes: &[u8]) -> BTreeMap<u16, char> {
     }
     let mut section = Section::None;
 
-    let text = normalize_cmap_lines(text);
     for line in text.lines() {
         let line = line.trim();
         if line.ends_with("beginbfchar") {
@@ -173,15 +187,21 @@ pub(super) fn parse_to_unicode_cmap(bytes: &[u8]) -> BTreeMap<u16, char> {
     map
 }
 
+#[cfg(test)]
 pub(super) fn parse_to_unicode_cmap_text<K: Ord + TryFrom<u32>>(
     bytes: &[u8],
 ) -> BTreeMap<K, String> {
+    std::str::from_utf8(bytes).map_or_else(
+        |_| BTreeMap::new(),
+        |text| parse_normalized_cmap_text(&normalize_cmap_lines(text)),
+    )
+}
+
+/// [`parse_to_unicode_cmap_text`] of text already through
+/// [`normalize_cmap_lines`].
+pub(super) fn parse_normalized_cmap_text<K: Ord + TryFrom<u32>>(text: &str) -> BTreeMap<K, String> {
     let mut map = BTreeMap::new();
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return map;
-    };
     let mut section = None;
-    let text = normalize_cmap_lines(text);
     for line in text.lines().map(str::trim) {
         if line.ends_with("beginbfchar") {
             section = Some("char");
@@ -251,10 +271,16 @@ pub(super) fn parse_to_unicode_cmap_text<K: Ord + TryFrom<u32>>(
                     let Some(value) = start.checked_add(offset) else {
                         break;
                     };
-                    let dst = format!("{value:0width$X}", width = dst_hex.len());
-                    if let (Ok(key), Some(decoded)) =
-                        (K::try_from(lo + offset), hex_to_unicode_string(&dst))
-                    {
+                    // The usual four-digit destination is one UTF-16 unit.
+                    let text = if dst_hex.len() == 4 {
+                        (value <= 0xFFFF)
+                            .then(|| char::from_u32(value))
+                            .flatten()
+                            .map(String::from)
+                    } else {
+                        hex_to_unicode_string(&format!("{value:0width$X}", width = dst_hex.len()))
+                    };
+                    if let (Ok(key), Some(decoded)) = (K::try_from(lo + offset), text) {
                         map.insert(key, decoded);
                     }
                 }

@@ -1728,6 +1728,7 @@ mod tests {
             code_to_cid: None,
             predefined: None,
             missing_table: None,
+            space_code: Default::default(),
             legacy_cids: None,
             unicode_cids: None,
             wide_to_unicode: BTreeMap::new(),

@@ -124,7 +124,7 @@ pub(super) struct StreamSource {
     pub(super) xobject: Option<(u32, u16)>,
 }
 
-type Operands = Vec<Token>;
+type Operands<'a> = Vec<Token<'a>>;
 
 fn pop_number(operands: &mut Operands) -> Option<f32> {
     match operands.pop() {
@@ -172,7 +172,7 @@ pub(super) fn parse_content_stream(
             operands.push(token);
             continue;
         };
-        match keyword.as_slice() {
+        match keyword {
             b"Tj" if state.in_bt => {
                 if let Some(item @ (Token::HexStr(_) | Token::LitStr(_))) = operands.pop() {
                     state.show_text(&[item], position, source, fonts, out);

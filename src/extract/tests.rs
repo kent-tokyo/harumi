@@ -95,7 +95,7 @@ fn tokenizer_smoke() {
         .iter()
         .filter_map(|(t, _)| {
             if let Token::Keyword(k) = t {
-                Some(k.as_slice())
+                Some(*k)
             } else {
                 None
             }
@@ -172,6 +172,7 @@ fn font_info_advance_width_fallback() {
         code_to_cid: None,
         predefined: None,
         missing_table: None,
+        space_code: Default::default(),
         legacy_cids: None,
         unicode_cids: None,
         wide_to_unicode: BTreeMap::new(),
@@ -872,6 +873,7 @@ fn ctm_transforms_coordinates_to_page_space() {
             code_to_cid: None,
             predefined: None,
             missing_table: None,
+            space_code: Default::default(),
             legacy_cids: None,
             unicode_cids: None,
             wide_to_unicode: BTreeMap::new(),

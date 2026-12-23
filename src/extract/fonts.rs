@@ -1,6 +1,6 @@
 //! Font information gathered from `/Resources/Font`.
 
-use super::cmap::{parse_to_unicode_cmap, parse_to_unicode_cmap_text};
+use super::cmap::{normalize_cmap_lines, parse_normalized_cmap, parse_normalized_cmap_text};
 use super::encoding::build_encoding_map;
 use super::page::{object_number, width_number};
 use super::types::{ExtractionWarning, WarningKind};
@@ -49,6 +49,8 @@ pub(crate) struct FontInfo {
     /// CJK collection whose CID → Unicode table was needed but is not
     /// compiled in (its cargo feature is off).
     pub(crate) missing_table: Option<crate::cjk_cid::Collection>,
+    /// The code that shows a space, looked up once per font.
+    pub(crate) space_code: std::sync::OnceLock<Option<u16>>,
 }
 
 pub(crate) struct WidthRun {
@@ -68,6 +70,15 @@ impl FontInfo {
             Some(crate::cjk_cid::Japan1Codes::Mixed(m)) => Some(m),
             _ => None,
         }
+    }
+
+    pub(super) fn space_code(&self) -> Option<u16> {
+        *self.space_code.get_or_init(|| {
+            self.to_unicode_text
+                .iter()
+                .find(|&(gid, text)| text == " " || self.to_unicode.get(gid) == Some(&' '))
+                .map(|(&gid, _)| gid)
+        })
     }
 
     pub(super) fn cid_for_code(&self, code: u32) -> Option<u16> {
@@ -383,13 +394,17 @@ pub(super) fn collect_type0_font(
     is_italic: bool,
     font_family: String,
 ) -> Option<FontInfo> {
-    let to_unicode = try_parse_to_unicode(fd, doc).unwrap_or_default();
-    let to_unicode_text = try_parse_to_unicode_text(fd, doc).unwrap_or_else(|| {
-        to_unicode
-            .iter()
-            .map(|(&gid, &ch)| (gid, ch.to_string()))
-            .collect()
-    });
+    let cmap = to_unicode_cmap(fd, doc);
+    let cmap = cmap.as_deref();
+    let to_unicode = cmap.map(parse_normalized_cmap).unwrap_or_default();
+    let to_unicode_text = cmap
+        .and_then(|c| non_empty(parse_normalized_cmap_text(c)))
+        .unwrap_or_else(|| {
+            to_unicode
+                .iter()
+                .map(|(&gid, &ch)| (gid, ch.to_string()))
+                .collect()
+        });
     let mut to_unicode = to_unicode;
     let mut to_unicode_text = to_unicode_text;
 
@@ -424,7 +439,7 @@ pub(super) fn collect_type0_font(
                 | crate::cjk_cid::UnicodeForm::Utf32
         ))
     ) {
-        try_parse_to_unicode_text(fd, doc)
+        cmap.map(parse_normalized_cmap_text::<u32>)
             .unwrap_or_default()
             .into_iter()
             .filter(|&(code, _)| code > u32::from(u16::MAX))
@@ -550,6 +565,7 @@ pub(super) fn collect_type0_font(
         unicode_cids: encoding_name.and_then(crate::cjk_cid::UnicodeCids::from_cmap_name),
         wide_to_unicode,
         missing_table,
+        space_code: Default::default(),
     })
 }
 
@@ -670,17 +686,21 @@ pub(super) fn collect_simple_font(
     is_italic: bool,
     font_family: String,
 ) -> FontInfo {
-    let to_unicode = if let Some(map) = try_parse_to_unicode(fd, doc) {
+    let cmap = to_unicode_cmap(fd, doc);
+    let cmap = cmap.as_deref();
+    let to_unicode = if let Some(map) = cmap.and_then(|c| non_empty(parse_normalized_cmap(c))) {
         map
     } else {
         build_encoding_map(fd, doc)
     };
-    let to_unicode_text = try_parse_to_unicode_text(fd, doc).unwrap_or_else(|| {
-        to_unicode
-            .iter()
-            .map(|(&gid, &ch)| (gid, ch.to_string()))
-            .collect()
-    });
+    let to_unicode_text = cmap
+        .and_then(|c| non_empty(parse_normalized_cmap_text(c)))
+        .unwrap_or_else(|| {
+            to_unicode
+                .iter()
+                .map(|(&gid, &ch)| (gid, ch.to_string()))
+                .collect()
+        });
 
     let (mut w_runs, dw) = collect_simple_font_widths(fd, doc);
     if let Some(widths) = standard_font_widths(fd, doc) {
@@ -710,57 +730,31 @@ pub(super) fn collect_simple_font(
         ascent,
         descent,
         code_to_cid: None,
+        space_code: Default::default(),
     }
 }
 
-pub(super) fn try_parse_to_unicode_text<K: Ord + TryFrom<u32>>(
-    fd: &Dictionary,
-    doc: &lopdf::Document,
-) -> Option<BTreeMap<K, String>> {
-    let to_uni_ref = fd.get(b"ToUnicode").ok()?;
-    let Object::Reference(to_uni_id) = to_uni_ref else {
-        return None;
-    };
-    let Ok(to_uni_obj) = doc.get_object(*to_uni_id) else {
-        return None;
-    };
-    let Ok(stream) = to_uni_obj.as_stream() else {
-        return None;
-    };
+/// The `/ToUnicode` CMap of a font, decompressed and re-flowed for the
+/// parsers.
+fn to_unicode_cmap(fd: &Dictionary, doc: &lopdf::Document) -> Option<String> {
+    let id = fd.get(b"ToUnicode").ok()?.as_reference().ok()?;
+    let stream = doc.get_object(id).ok()?.as_stream().ok()?;
+    let decompressed;
     let cmap_bytes = if stream.dict.get(b"Filter").is_ok() {
         let mut owned = stream.clone();
         owned.decompress().ok()?;
-        owned.content
+        decompressed = owned.content;
+        &decompressed
     } else {
-        stream.content.clone()
+        &stream.content
     };
-    let map = parse_to_unicode_cmap_text(&cmap_bytes);
-    if map.is_empty() { None } else { Some(map) }
+    std::str::from_utf8(cmap_bytes)
+        .ok()
+        .map(normalize_cmap_lines)
 }
 
-pub(super) fn try_parse_to_unicode(
-    fd: &Dictionary,
-    doc: &lopdf::Document,
-) -> Option<BTreeMap<u16, char>> {
-    let to_uni_ref = fd.get(b"ToUnicode").ok()?;
-    let Object::Reference(to_uni_id) = to_uni_ref else {
-        return None;
-    };
-    let Ok(to_uni_obj) = doc.get_object(*to_uni_id) else {
-        return None;
-    };
-    let Ok(stream) = to_uni_obj.as_stream() else {
-        return None;
-    };
-    let cmap_bytes = if stream.dict.get(b"Filter").is_ok() {
-        let mut owned = stream.clone();
-        owned.decompress().ok()?;
-        owned.content
-    } else {
-        stream.content.clone()
-    };
-    let map = parse_to_unicode_cmap(&cmap_bytes);
-    if map.is_empty() { None } else { Some(map) }
+fn non_empty<K, V>(map: BTreeMap<K, V>) -> Option<BTreeMap<K, V>> {
+    (!map.is_empty()).then_some(map)
 }
 
 pub(super) fn collect_simple_font_widths(
