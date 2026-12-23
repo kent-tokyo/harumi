@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "harumi"
-version = "1.32.0"
+version = "1.32.1"
 dependencies = [
  "aes",
  "axum",
@@ -895,7 +895,7 @@ dependencies = [
 
 [[package]]
 name = "harumi-ai"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "async-trait",
  "base64",
@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "harumi-mcp"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "harumi",
  "serde",
