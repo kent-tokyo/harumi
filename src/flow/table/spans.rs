@@ -1,5 +1,6 @@
 //! Tables whose cells span columns.
 
+use super::rows::{Row, RowCell, RowTable, header_options};
 use super::*;
 
 impl FlowDocument {
@@ -84,189 +85,58 @@ impl FlowDocument {
             })
             .collect();
         let geometry = self.geometry();
-        let allocation = self.resolve_table_widths(&shadow_rows, &options)?;
-        let widths = allocation.widths;
+        let widths = self.resolve_table_widths(&shadow_rows, &options)?.widths;
         let font_size = self.options.body_font_size;
-        let line_h = geometry.line_height(font_size);
-        let mut x_boundaries = Vec::with_capacity(column_count + 1);
-        x_boundaries.push(self.active_margins.left);
-        for width in &widths {
-            x_boundaries.push(x_boundaries.last().copied().unwrap() + *width);
-        }
-        let border_color = options.border_color;
-        let border_lw = options.border_width;
-        let font_bytes_for_measurement = self.body_font_bytes.clone();
-        let face = Face::parse(&font_bytes_for_measurement, 0).ok();
-        let max_lines_per_page =
-            ((geometry.content_height() - options.cell_padding * 2.0) / line_h).floor() as usize;
-        if max_lines_per_page == 0 {
-            return Err(crate::Error::InvalidInput(
-                "table row cannot fit one line in the page content area".into(),
-            ));
-        }
-
-        let estimated_table_height = rows
+        let boundaries = column_boundaries(self.active_margins.left, &widths);
+        let measured = rows
             .iter()
-            .map(|row| {
-                let mut column = 0usize;
-                let row_lines = row
-                    .iter()
-                    .map(|cell| {
-                        let start = column;
-                        let end = column + cell.colspan;
-                        column = end;
-                        let padding = cell.padding.unwrap_or(options.cell_padding);
-                        let width =
-                            (x_boundaries[end] - x_boundaries[start] - padding * 2.0).max(1.0);
-                        self.measure_lines(
-                            cell.text.trim(),
-                            font_size,
-                            width,
-                            &self.body_font_bytes,
-                        )
-                        .len()
-                    })
-                    .max()
-                    .unwrap_or(1)
-                    .max(1);
-                row_lines as f32 * line_h + options.cell_padding * 2.0
-            })
-            .sum::<f32>();
-        if (keep_together || options.keep_with_next)
-            && estimated_table_height <= geometry.content_height() + 0.1
-            && (!options.keep_with_next
-                || estimated_table_height + self.options.paragraph_spacing + line_h
-                    <= geometry.content_height() + 0.1)
-            && self.content_y > 0.0
-        {
-            let reservation = if options.keep_with_next {
-                estimated_table_height + self.options.paragraph_spacing + line_h
-            } else {
-                estimated_table_height
-            };
-            self.ensure_space(reservation)?;
-        }
+            .map(|row| self.measure_spanned_row(row, &boundaries, &options, font_size))
+            .collect();
+        let table = RowTable {
+            rows: measured,
+            edges: (boundaries[0], boundaries[column_count]),
+            options: &options,
+            keep_together,
+            geometry,
+            font_size,
+        };
+        self.draw_rows(table, &mut |flow| {
+            let header = header_options(&options, &widths);
+            flow.push_table_cells(&rows[..options.header_rows], header)
+        })
+    }
 
-        for (row_index, row) in rows.iter().enumerate() {
-            let mut column = 0usize;
-            let cell_lines: Vec<(usize, usize, f32, TableCellAlignment, Vec<String>)> = row
-                .iter()
-                .map(|cell| {
-                    let start = column;
-                    let end = column + cell.colspan;
-                    column = end;
-                    let padding = cell.padding.unwrap_or(options.cell_padding);
-                    let width = (x_boundaries[end] - x_boundaries[start] - padding * 2.0).max(1.0);
-                    (
-                        start,
-                        end,
-                        padding,
-                        cell.alignment,
-                        self.measure_lines(
-                            cell.text.trim(),
-                            font_size,
-                            width,
-                            &self.body_font_bytes,
-                        ),
-                    )
-                })
-                .collect();
-            let row_lines = cell_lines
-                .iter()
-                .map(|(_, _, _, _, lines)| lines.len())
-                .max()
-                .unwrap_or(1)
-                .max(1);
-            let mut line_offset = 0;
-            while line_offset < row_lines {
-                let chunk_lines = (row_lines - line_offset).min(max_lines_per_page);
-                let row_h = chunk_lines as f32 * line_h + options.cell_padding * 2.0;
-                let previous_page = self.current_page;
-                self.ensure_space(row_h)?;
-                if self.current_page != previous_page
-                    && options.header_rows > 0
-                    && row_index >= options.header_rows
-                {
-                    let header_rows = rows[..options.header_rows].to_vec();
-                    self.push_table_cells(
-                        &header_rows,
-                        TableOptions {
-                            column_widths: TableColumnWidths::Fixed(widths.clone()),
-                            cell_padding: options.cell_padding,
-                            header_rows: 0,
-                            keep_with_next: false,
-                            min_column_widths: None,
-                            max_column_widths: None,
-                            border_color: options.border_color,
-                            border_width: options.border_width,
-                        },
-                    )?;
-                    self.content_y = (self.content_y - self.options.paragraph_spacing).max(0.0);
-                }
-                let row_top_y = geometry.top_y(self.content_y);
-                self.content_y += row_h;
-                let row_bottom_y = geometry.top_y(self.content_y);
-                let page_num = self.current_page;
-                let final_chunk = line_offset + chunk_lines >= row_lines;
-                let mut page = self.inner.page(page_num)?;
-                page.add_line(
-                    [x_boundaries[0], row_top_y],
-                    [*x_boundaries.last().unwrap(), row_top_y],
-                    border_color,
-                    border_lw,
-                    1.0,
-                )?;
-                for (start, end, padding, alignment, lines) in &cell_lines {
-                    page.add_line(
-                        [x_boundaries[*start], row_top_y],
-                        [x_boundaries[*start], row_bottom_y],
-                        border_color,
-                        border_lw,
-                        1.0,
-                    )?;
-                    page.add_line(
-                        [x_boundaries[*end], row_top_y],
-                        [x_boundaries[*end], row_bottom_y],
-                        border_color,
-                        border_lw,
-                        1.0,
-                    )?;
-                    for (line, text) in lines.iter().skip(line_offset).take(chunk_lines).enumerate()
-                    {
-                        let y = row_top_y - *padding - font_size - line as f32 * line_h;
-                        let cell_width = x_boundaries[*end] - x_boundaries[*start];
-                        let inner_width = (cell_width - *padding * 2.0).max(0.0);
-                        let text_width = face
-                            .as_ref()
-                            .map(|face| geometry.text_width(text, face, font_size))
-                            .unwrap_or(text.chars().count() as f32 * font_size * 0.5);
-                        let align_offset = match alignment {
-                            TableCellAlignment::Left => 0.0,
-                            TableCellAlignment::Center => (inner_width - text_width).max(0.0) / 2.0,
-                            TableCellAlignment::Right => (inner_width - text_width).max(0.0),
-                        };
-                        page.add_text(
-                            text,
-                            self.body_font,
-                            [x_boundaries[*start] + *padding + align_offset, y],
-                            font_size,
-                            [0.0, 0.0, 0.0],
-                        )?;
-                    }
-                }
-                if row_index + 1 == rows.len() && final_chunk {
-                    page.add_line(
-                        [x_boundaries[0], row_bottom_y],
-                        [*x_boundaries.last().unwrap(), row_bottom_y],
-                        border_color,
-                        border_lw,
-                        1.0,
-                    )?;
-                }
-                line_offset += chunk_lines;
-            }
+    fn measure_spanned_row(
+        &self,
+        row: &[FlowTableCell],
+        boundaries: &[f32],
+        options: &TableOptions,
+        font_size: f32,
+    ) -> Row {
+        let mut column = 0;
+        let mut cells = Vec::with_capacity(row.len());
+        for cell in row {
+            let (x0, x1) = (boundaries[column], boundaries[column + cell.colspan]);
+            column += cell.colspan;
+            let padding = cell.padding.unwrap_or(options.cell_padding);
+            let width = x1 - x0 - padding * 2.0;
+            cells.push(RowCell {
+                x: x0,
+                inner_width: width.max(0.0),
+                padding,
+                alignment: cell.alignment,
+                lines: self.measure_lines(
+                    cell.text.trim(),
+                    font_size,
+                    width.max(1.0),
+                    &self.body_font_bytes,
+                ),
+                rules: vec![x0, x1],
+            });
         }
-        self.content_y += self.options.paragraph_spacing;
-        Ok(())
+        Row {
+            cells,
+            rules: Vec::new(),
+        }
     }
 }

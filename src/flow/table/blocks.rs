@@ -3,6 +3,13 @@
 use super::widths::apply_table_width_constraints;
 use super::*;
 
+/// A child table with its measurements.
+struct NestedTable<'a> {
+    rows: &'a [Vec<FlowTableCell>],
+    options: &'a TableOptions,
+    layout: NestedTableLayout,
+}
+
 #[derive(Clone, Debug)]
 struct NestedTableLayout {
     widths: Vec<f32>,
@@ -45,38 +52,7 @@ impl FlowDocument {
         if rows.is_empty() {
             return Ok(());
         }
-        if options.header_rows > rows.len() {
-            return Err(crate::Error::InvalidInput(
-                "table header_rows cannot exceed the row count".into(),
-            ));
-        }
-        if options.header_rows > 0 {
-            return Err(crate::Error::InvalidInput(
-                "nested table blocks do not support repeated header rows yet".into(),
-            ));
-        }
-        let column_count = rows[0]
-            .iter()
-            .try_fold(0usize, |sum, cell| sum.checked_add(cell.colspan))
-            .ok_or_else(|| crate::Error::InvalidInput("table column count overflow".into()))?;
-        if column_count == 0
-            || rows.iter().any(|row| {
-                row.is_empty()
-                    || row
-                        .iter()
-                        .any(|cell| cell.colspan == 0 || cell.blocks.is_empty())
-                    || row.iter().map(|cell| cell.colspan).sum::<usize>() != column_count
-                    || row.iter().any(|cell| {
-                        cell.padding
-                            .is_some_and(|padding| !padding.is_finite() || padding < 0.0)
-                    })
-            })
-        {
-            return Err(crate::Error::InvalidInput(
-                "nested table rows must have the same non-zero column count".into(),
-            ));
-        }
-
+        validate_block_rows(rows, &options)?;
         let shadow_rows: Vec<Vec<String>> = rows
             .iter()
             .map(|row| {
@@ -92,35 +68,20 @@ impl FlowDocument {
             })
             .collect();
         let geometry = self.geometry();
-        let allocation = self.resolve_table_widths(&shadow_rows, &options)?;
-        let widths = allocation.widths;
+        let widths = self.resolve_table_widths(&shadow_rows, &options)?.widths;
         let font_size = self.options.body_font_size;
         let line_h = geometry.line_height(font_size);
-        let mut x_boundaries = Vec::with_capacity(column_count + 1);
-        x_boundaries.push(self.active_margins.left);
-        for width in &widths {
-            x_boundaries.push(x_boundaries.last().copied().unwrap() + *width);
-        }
+        let boundaries = column_boundaries(self.active_margins.left, &widths);
 
         let cell_heights: Vec<Vec<f32>> = rows
             .iter()
             .map(|row| {
-                row.iter()
-                    .enumerate()
-                    .map(|(cell_index, cell)| {
-                        let start = row[..cell_index]
-                            .iter()
-                            .map(|candidate| candidate.colspan)
-                            .sum::<usize>();
-                        let end = start + cell.colspan;
+                cell_edges(row, &boundaries)
+                    .map(|(cell, x0, x1)| {
                         let padding = cell.padding.unwrap_or(options.cell_padding);
-                        self.measure_table_cell_blocks(
-                            &cell.blocks,
-                            (x_boundaries[end] - x_boundaries[start] - padding * 2.0).max(1.0),
-                            line_h,
-                            font_size,
-                        )
-                        .map(|height| height + padding * 2.0)
+                        let width = (x1 - x0 - padding * 2.0).max(1.0);
+                        self.measure_table_cell_blocks(&cell.blocks, width, line_h, font_size)
+                            .map(|height| height + padding * 2.0)
                     })
                     .collect::<Result<Vec<_>>>()
             })
@@ -136,105 +97,128 @@ impl FlowDocument {
             })
             .collect();
         let table_height: f32 = row_heights.iter().sum();
-        if row_heights
-            .iter()
-            .any(|height| *height > geometry.content_height() + 0.1)
-        {
-            if rows.len() != 1 {
-                let paragraph_spacing = self.options.paragraph_spacing;
-                self.options.paragraph_spacing = 0.0;
-                let result = (|| {
-                    for row in rows {
-                        let mut row_options = options.clone();
-                        row_options.column_widths = TableColumnWidths::Fixed(widths.clone());
-                        row_options.keep_with_next = false;
-                        row_options.header_rows = 0;
-                        self.push_table_blocks(std::slice::from_ref(row), row_options)?;
-                    }
-                    Ok(())
-                })();
-                self.options.paragraph_spacing = paragraph_spacing;
-                return result;
-            }
-            let oversized_cells: Vec<usize> = cell_heights[0]
-                .iter()
-                .enumerate()
-                .filter_map(|(index, height)| {
-                    (*height > geometry.content_height() + 0.1).then_some(index)
-                })
-                .collect();
-            let mut child_splits = Vec::with_capacity(oversized_cells.len());
-            for oversized_index in oversized_cells {
-                let cell = &rows[0][oversized_index];
-                let Some(FlowTableCellBlock::NestedTable {
-                    rows: child_rows,
-                    options: child_options,
-                }) = (cell.blocks.len() == 1).then(|| &cell.blocks[0])
-                else {
-                    return Err(crate::Error::InvalidInput(
-                        "an oversized nested cell must contain only one child table".into(),
-                    ));
-                };
-                let outer_start = rows[0][..oversized_index]
-                    .iter()
-                    .map(|candidate| candidate.colspan)
-                    .sum::<usize>();
-                let outer_end = outer_start + cell.colspan;
-                let outer_padding = cell.padding.unwrap_or(options.cell_padding);
-                let child_layout = self.measure_nested_table(
-                    child_rows,
-                    child_options,
-                    (x_boundaries[outer_end] - x_boundaries[outer_start] - outer_padding * 2.0)
-                        .max(1.0),
-                    line_h,
-                    font_size,
+        let page_height = geometry.content_height() + 0.1;
+        let oversized = row_heights.iter().any(|height| *height > page_height);
+        if oversized && rows.len() == 1 {
+            let segments =
+                self.split_oversized_row(&rows[0], &cell_heights[0], &boundaries, &options)?;
+            return self.push_rows_separately(&segments, widths, &options);
+        }
+        if oversized || table_height > page_height {
+            return self.push_rows_separately(rows, widths, &options);
+        }
+
+        let following_line = if options.keep_with_next { line_h } else { 0.0 };
+        let mut y_top = self.reserve_table(geometry, table_height, following_line)?;
+        let edges = (boundaries[0], boundaries[widths.len()]);
+        for (row, height) in rows.iter().zip(&row_heights) {
+            let y_bottom = y_top - *height;
+            let mut page = self.inner.page(self.current_page)?;
+            draw_horizontal_rule(&mut page, edges, y_top, &options)?;
+            for (cell, x0, x1) in cell_edges(row, &boundaries) {
+                let mut page = self.inner.page(self.current_page)?;
+                draw_vertical_rule(&mut page, x0, (y_top, y_bottom), &options)?;
+                draw_vertical_rule(&mut page, x1, (y_top, y_bottom), &options)?;
+                let padding = cell.padding.unwrap_or(options.cell_padding);
+                self.render_table_cell_blocks(
+                    &cell.blocks,
+                    TableCellRenderSpec {
+                        x: x0 + padding,
+                        top: y_top - padding,
+                        width: (x1 - x0 - padding * 2.0).max(1.0),
+                        line_h,
+                        font_size,
+                        alignment: cell.alignment,
+                    },
                 )?;
-                let child_capacity = geometry.content_height() - outer_padding * 2.0;
-                let mut chunks: Vec<Vec<Vec<FlowTableCell>>> = Vec::new();
-                let mut chunk_start = 0usize;
-                let mut chunk_height = 0.0;
-                for (index, row_height) in child_layout.row_heights.iter().copied().enumerate() {
-                    if row_height > child_capacity + 0.1 {
-                        return Err(crate::Error::InvalidInput(
-                            "nested child table row must fit on one page".into(),
-                        ));
-                    }
-                    if chunk_height > 0.0 && chunk_height + row_height > child_capacity + 0.1 {
-                        chunks.push(child_rows[chunk_start..index].to_vec());
-                        chunk_start = index;
-                        chunk_height = 0.0;
-                    }
-                    chunk_height += row_height;
-                }
-                if chunk_start < child_rows.len() {
-                    chunks.push(child_rows[chunk_start..].to_vec());
-                }
-                let mut fixed_options = child_options.clone();
-                fixed_options.column_widths = TableColumnWidths::Fixed(child_layout.widths.clone());
-                child_splits.push(NestedChildSplit {
-                    cell_index: oversized_index,
-                    colspan: cell.colspan,
-                    padding: outer_padding,
-                    alignment: cell.alignment,
-                    chunks,
-                    options: fixed_options,
-                });
             }
-            let segment_count = child_splits
-                .iter()
-                .map(|split| split.chunks.len())
-                .max()
-                .unwrap_or(0);
-            let paragraph_spacing = self.options.paragraph_spacing;
-            self.options.paragraph_spacing = 0.0;
-            let result = (|| {
-                for chunk_index in 0..segment_count {
-                    let mut segment_row = rows[0].clone();
-                    for (index, segment_cell) in segment_row.iter_mut().enumerate() {
-                        if let Some(split) =
-                            child_splits.iter().find(|split| split.cell_index == index)
-                        {
-                            if let Some(chunk) = split.chunks.get(chunk_index) {
+            let mut page = self.inner.page(self.current_page)?;
+            draw_horizontal_rule(&mut page, edges, y_bottom, &options)?;
+            y_top = y_bottom;
+        }
+        self.content_y += self.options.paragraph_spacing;
+        Ok(())
+    }
+
+    /// Pushes each row as its own table with the shared column `widths`, with
+    /// no spacing between them.
+    fn push_rows_separately(
+        &mut self,
+        rows: &[Vec<FlowTableBlockCell>],
+        widths: Vec<f32>,
+        options: &TableOptions,
+    ) -> Result<()> {
+        let mut row_options = options.clone();
+        row_options.column_widths = TableColumnWidths::Fixed(widths);
+        row_options.keep_with_next = false;
+        row_options.header_rows = 0;
+        let paragraph_spacing = self.options.paragraph_spacing;
+        self.options.paragraph_spacing = 0.0;
+        let result = rows.iter().try_for_each(|row| {
+            self.push_table_blocks(std::slice::from_ref(row), row_options.clone())
+        });
+        self.options.paragraph_spacing = paragraph_spacing;
+        result
+    }
+
+    /// Splits a row taller than a page into page-sized rows. Each oversized
+    /// cell must hold a single child table, which is divided between its rows;
+    /// the other cells keep their content in the first segment.
+    fn split_oversized_row(
+        &self,
+        row: &[FlowTableBlockCell],
+        cell_heights: &[f32],
+        boundaries: &[f32],
+        options: &TableOptions,
+    ) -> Result<Vec<Vec<FlowTableBlockCell>>> {
+        let geometry = self.geometry();
+        let font_size = self.options.body_font_size;
+        let line_h = geometry.line_height(font_size);
+        let mut child_splits = Vec::new();
+        for (index, (cell, x0, x1)) in cell_edges(row, boundaries).enumerate() {
+            if cell_heights[index] <= geometry.content_height() + 0.1 {
+                continue;
+            }
+            let Some(FlowTableCellBlock::NestedTable {
+                rows: child_rows,
+                options: child_options,
+            }) = (cell.blocks.len() == 1).then(|| &cell.blocks[0])
+            else {
+                return Err(crate::Error::InvalidInput(
+                    "an oversized nested cell must contain only one child table".into(),
+                ));
+            };
+            let padding = cell.padding.unwrap_or(options.cell_padding);
+            let child_layout = self.measure_nested_table(
+                child_rows,
+                child_options,
+                (x1 - x0 - padding * 2.0).max(1.0),
+                line_h,
+                font_size,
+            )?;
+            let capacity = geometry.content_height() - padding * 2.0;
+            let chunks = chunk_rows(child_rows, &child_layout.row_heights, capacity)?;
+            let mut fixed_options = child_options.clone();
+            fixed_options.column_widths = TableColumnWidths::Fixed(child_layout.widths);
+            child_splits.push(NestedChildSplit {
+                cell_index: index,
+                colspan: cell.colspan,
+                padding,
+                alignment: cell.alignment,
+                chunks,
+                options: fixed_options,
+            });
+        }
+
+        let segment_count = child_splits.iter().map(|split| split.chunks.len()).max();
+        let empty = || vec![FlowTableCellBlock::Text(String::new())];
+        Ok((0..segment_count.unwrap_or(0))
+            .map(|chunk_index| {
+                let mut segment = row.to_vec();
+                for (index, segment_cell) in segment.iter_mut().enumerate() {
+                    if let Some(split) = child_splits.iter().find(|s| s.cell_index == index) {
+                        match split.chunks.get(chunk_index) {
+                            Some(chunk) => {
                                 *segment_cell = FlowTableBlockCell::nested_table(
                                     chunk.clone(),
                                     split.options.clone(),
@@ -242,121 +226,16 @@ impl FlowDocument {
                                 .with_colspan(split.colspan)
                                 .with_padding(split.padding)
                                 .with_alignment(split.alignment);
-                            } else {
-                                segment_cell.blocks = vec![FlowTableCellBlock::Text(String::new())];
                             }
-                        } else if chunk_index > 0 {
-                            segment_cell.blocks = vec![FlowTableCellBlock::Text(String::new())];
+                            None => segment_cell.blocks = empty(),
                         }
+                    } else if chunk_index > 0 {
+                        segment_cell.blocks = empty();
                     }
-                    let mut segment_options = options.clone();
-                    segment_options.column_widths = TableColumnWidths::Fixed(widths.clone());
-                    segment_options.keep_with_next = false;
-                    segment_options.header_rows = 0;
-                    self.push_table_blocks(&[segment_row], segment_options)?;
                 }
-                Ok(())
-            })();
-            self.options.paragraph_spacing = paragraph_spacing;
-            return result;
-        }
-        if table_height > geometry.content_height() + 0.1 {
-            if row_heights
-                .iter()
-                .any(|height| *height > geometry.content_height() + 0.1)
-            {
-                return Err(crate::Error::InvalidInput(
-                    "nested table block row must fit on one page; use push_table_cells for split cells"
-                        .into(),
-                ));
-            }
-            let mut segment_options = options.clone();
-            segment_options.column_widths = TableColumnWidths::Fixed(widths);
-            segment_options.keep_with_next = false;
-            segment_options.header_rows = 0;
-            let paragraph_spacing = self.options.paragraph_spacing;
-            self.options.paragraph_spacing = 0.0;
-            let result = (|| {
-                for row in rows {
-                    self.push_table_blocks(std::slice::from_ref(row), segment_options.clone())?;
-                }
-                Ok(())
-            })();
-            self.options.paragraph_spacing = paragraph_spacing;
-            return result;
-        }
-        let following_line = if options.keep_with_next { line_h } else { 0.0 };
-        let pre_spacing = if self.content_y > 0.0 {
-            self.options.paragraph_spacing
-        } else {
-            0.0
-        };
-        self.ensure_space(
-            pre_spacing + table_height + self.options.paragraph_spacing + following_line,
-        )?;
-        if self.content_y > 0.0 {
-            self.content_y += pre_spacing;
-        }
-        let table_top = geometry.top_y(self.content_y);
-        self.content_y += table_height;
-        let row_tops: Vec<f32> = std::iter::once(table_top)
-            .chain(row_heights.iter().scan(table_top, |top, height| {
-                *top -= *height;
-                Some(*top)
-            }))
-            .collect();
-        for (row_index, row) in rows.iter().enumerate() {
-            let y_top = row_tops[row_index];
-            let y_bottom = row_tops[row_index + 1];
-            self.inner.page(self.current_page)?.add_line(
-                [x_boundaries[0], y_top],
-                [*x_boundaries.last().unwrap(), y_top],
-                options.border_color,
-                options.border_width,
-                1.0,
-            )?;
-            let mut column = 0usize;
-            for cell in row {
-                let start = column;
-                let end = start + cell.colspan;
-                column = end;
-                self.inner.page(self.current_page)?.add_line(
-                    [x_boundaries[start], y_top],
-                    [x_boundaries[start], y_bottom],
-                    options.border_color,
-                    options.border_width,
-                    1.0,
-                )?;
-                self.inner.page(self.current_page)?.add_line(
-                    [x_boundaries[end], y_top],
-                    [x_boundaries[end], y_bottom],
-                    options.border_color,
-                    options.border_width,
-                    1.0,
-                )?;
-                let padding = cell.padding.unwrap_or(options.cell_padding);
-                self.render_table_cell_blocks(
-                    &cell.blocks,
-                    TableCellRenderSpec {
-                        x: x_boundaries[start] + padding,
-                        top: y_top - padding,
-                        width: (x_boundaries[end] - x_boundaries[start] - padding * 2.0).max(1.0),
-                        line_h,
-                        font_size,
-                        alignment: cell.alignment,
-                    },
-                )?;
-            }
-            self.inner.page(self.current_page)?.add_line(
-                [x_boundaries[0], y_bottom],
-                [*x_boundaries.last().unwrap(), y_bottom],
-                options.border_color,
-                options.border_width,
-                1.0,
-            )?;
-        }
-        self.content_y += self.options.paragraph_spacing;
-        Ok(())
+                segment
+            })
+            .collect())
     }
 
     fn table_block_text(block: &FlowTableCellBlock) -> String {
@@ -550,7 +429,8 @@ impl FlowDocument {
         blocks: &[FlowTableCellBlock],
         spec: TableCellRenderSpec,
     ) -> Result<()> {
-        let face = Face::parse(&self.body_font_bytes, 0).ok();
+        let face_bytes = self.body_font_bytes.clone();
+        let face = Face::parse(&face_bytes, 0).ok();
         let mut cursor = spec.top;
         for block in blocks {
             match block {
@@ -561,23 +441,18 @@ impl FlowDocument {
                         spec.width,
                         &self.body_font_bytes,
                     );
+                    let geometry = self.geometry();
+                    let baseline_offset = self.options.baseline_offset;
+                    let body_font = self.body_font;
+                    let mut page = self.inner.page(self.current_page)?;
                     for line in lines {
-                        let text_width = face
-                            .as_ref()
-                            .map(|face| self.geometry().text_width(&line, face, spec.font_size))
-                            .unwrap_or(line.chars().count() as f32 * spec.font_size * 0.5);
-                        let offset = match spec.alignment {
-                            TableCellAlignment::Left => 0.0,
-                            TableCellAlignment::Center => (spec.width - text_width).max(0.0) / 2.0,
-                            TableCellAlignment::Right => (spec.width - text_width).max(0.0),
-                        };
-                        self.inner.page(self.current_page)?.add_text(
+                        let text_width =
+                            measured_width(face.as_ref(), geometry, &line, spec.font_size);
+                        let offset = aligned_offset(spec.alignment, spec.width, text_width);
+                        page.add_text(
                             &line,
-                            self.body_font,
-                            [
-                                spec.x + offset,
-                                cursor - spec.font_size + self.options.baseline_offset,
-                            ],
+                            body_font,
+                            [spec.x + offset, cursor - spec.font_size + baseline_offset],
                             spec.font_size,
                             [0.0, 0.0, 0.0],
                         )?;
@@ -592,88 +467,147 @@ impl FlowDocument {
                         spec.line_h,
                         spec.font_size,
                     )?;
-                    let mut boundaries = Vec::with_capacity(layout.widths.len() + 1);
-                    boundaries.push(spec.x);
-                    for nested_width in &layout.widths {
-                        boundaries.push(boundaries.last().copied().unwrap() + nested_width);
-                    }
-                    let nested_top = cursor;
-                    let mut row_top = nested_top;
-                    for (row_index, row) in layout.lines.iter().enumerate() {
-                        let row_bottom = row_top - layout.row_heights[row_index];
-                        self.inner.page(self.current_page)?.add_line(
-                            [boundaries[0], row_top],
-                            [*boundaries.last().unwrap(), row_top],
-                            options.border_color,
-                            options.border_width,
-                            1.0,
-                        )?;
-                        for (column, cell_lines) in row.iter().enumerate() {
-                            self.inner.page(self.current_page)?.add_line(
-                                [boundaries[column], row_top],
-                                [boundaries[column], row_bottom],
-                                options.border_color,
-                                options.border_width,
-                                1.0,
-                            )?;
-                            let padding = rows[row_index][column]
-                                .padding
-                                .unwrap_or(options.cell_padding);
-                            let inner_width =
-                                (boundaries[column + 1] - boundaries[column] - padding * 2.0)
-                                    .max(0.0);
-                            for (line_index, line) in cell_lines.iter().enumerate() {
-                                let text_width = face
-                                    .as_ref()
-                                    .map(|face| {
-                                        self.geometry().text_width(line, face, spec.font_size)
-                                    })
-                                    .unwrap_or(line.chars().count() as f32 * spec.font_size * 0.5);
-                                let align_offset = match rows[row_index][column].alignment {
-                                    TableCellAlignment::Left => 0.0,
-                                    TableCellAlignment::Center => {
-                                        (inner_width - text_width).max(0.0) / 2.0
-                                    }
-                                    TableCellAlignment::Right => {
-                                        (inner_width - text_width).max(0.0)
-                                    }
-                                };
-                                self.inner.page(self.current_page)?.add_text(
-                                    line,
-                                    self.body_font,
-                                    [
-                                        boundaries[column] + padding + align_offset,
-                                        row_top
-                                            - padding
-                                            - spec.font_size
-                                            - line_index as f32 * spec.line_h
-                                            + self.options.baseline_offset,
-                                    ],
-                                    spec.font_size,
-                                    [0.0, 0.0, 0.0],
-                                )?;
-                            }
-                        }
-                        self.inner.page(self.current_page)?.add_line(
-                            [*boundaries.last().unwrap(), row_top],
-                            [*boundaries.last().unwrap(), row_bottom],
-                            options.border_color,
-                            options.border_width,
-                            1.0,
-                        )?;
-                        self.inner.page(self.current_page)?.add_line(
-                            [boundaries[0], row_bottom],
-                            [*boundaries.last().unwrap(), row_bottom],
-                            options.border_color,
-                            options.border_width,
-                            1.0,
-                        )?;
-                        row_top = row_bottom;
-                    }
-                    cursor = row_top;
+                    let table = NestedTable {
+                        rows,
+                        options,
+                        layout,
+                    };
+                    cursor = self.render_nested_table(table, face.as_ref(), spec, cursor)?;
                 }
             }
         }
         Ok(())
     }
+
+    /// Draws a measured child table with its top edge at `top` and returns the
+    /// y of its bottom edge.
+    fn render_nested_table(
+        &mut self,
+        table: NestedTable<'_>,
+        face: Option<&Face<'_>>,
+        spec: TableCellRenderSpec,
+        top: f32,
+    ) -> Result<f32> {
+        let NestedTable {
+            rows,
+            options,
+            layout,
+        } = table;
+        let geometry = self.geometry();
+        let baseline_offset = self.options.baseline_offset;
+        let body_font = self.body_font;
+        let boundaries = column_boundaries(spec.x, &layout.widths);
+        let edges = (boundaries[0], boundaries[layout.widths.len()]);
+        let mut page = self.inner.page(self.current_page)?;
+        let mut row_top = top;
+        for (row_index, row) in layout.lines.iter().enumerate() {
+            let row_bottom = row_top - layout.row_heights[row_index];
+            draw_horizontal_rule(&mut page, edges, row_top, options)?;
+            for (column, cell_lines) in row.iter().enumerate() {
+                let cell = &rows[row_index][column];
+                draw_vertical_rule(
+                    &mut page,
+                    boundaries[column],
+                    (row_top, row_bottom),
+                    options,
+                )?;
+                let padding = cell.padding.unwrap_or(options.cell_padding);
+                let inner_width =
+                    (boundaries[column + 1] - boundaries[column] - padding * 2.0).max(0.0);
+                for (line_index, line) in cell_lines.iter().enumerate() {
+                    let text_width = measured_width(face, geometry, line, spec.font_size);
+                    let offset = aligned_offset(cell.alignment, inner_width, text_width);
+                    let y = row_top - padding - spec.font_size - line_index as f32 * spec.line_h
+                        + baseline_offset;
+                    page.add_text(
+                        line,
+                        body_font,
+                        [boundaries[column] + padding + offset, y],
+                        spec.font_size,
+                        [0.0, 0.0, 0.0],
+                    )?;
+                }
+            }
+            draw_vertical_rule(&mut page, edges.1, (row_top, row_bottom), options)?;
+            draw_horizontal_rule(&mut page, edges, row_bottom, options)?;
+            row_top = row_bottom;
+        }
+        Ok(row_top)
+    }
+}
+
+/// Checks the shape of the rows and returns their column count.
+fn validate_block_rows(rows: &[Vec<FlowTableBlockCell>], options: &TableOptions) -> Result<()> {
+    let invalid = |message: &str| crate::Error::InvalidInput(message.into());
+    if options.header_rows > rows.len() {
+        return Err(invalid("table header_rows cannot exceed the row count"));
+    }
+    if options.header_rows > 0 {
+        return Err(invalid(
+            "nested table blocks do not support repeated header rows yet",
+        ));
+    }
+    let column_count = rows[0]
+        .iter()
+        .try_fold(0usize, |sum, cell| sum.checked_add(cell.colspan))
+        .ok_or_else(|| invalid("table column count overflow"))?;
+    let valid_cell = |cell: &FlowTableBlockCell| {
+        cell.colspan != 0
+            && !cell.blocks.is_empty()
+            && cell
+                .padding
+                .is_none_or(|padding| padding.is_finite() && padding >= 0.0)
+    };
+    if column_count == 0
+        || rows.iter().any(|row| {
+            row.is_empty()
+                || !row.iter().all(valid_cell)
+                || row.iter().map(|cell| cell.colspan).sum::<usize>() != column_count
+        })
+    {
+        return Err(invalid(
+            "nested table rows must have the same non-zero column count",
+        ));
+    }
+    Ok(())
+}
+
+/// Each cell of a row with its left and right edge.
+fn cell_edges<'a>(
+    row: &'a [FlowTableBlockCell],
+    boundaries: &'a [f32],
+) -> impl Iterator<Item = (&'a FlowTableBlockCell, f32, f32)> {
+    row.iter().scan(0, move |column, cell| {
+        let start = *column;
+        *column += cell.colspan;
+        Some((cell, boundaries[start], boundaries[*column]))
+    })
+}
+
+/// Groups child table rows into runs no taller than `capacity`.
+fn chunk_rows(
+    rows: &[Vec<FlowTableCell>],
+    row_heights: &[f32],
+    capacity: f32,
+) -> Result<Vec<Vec<Vec<FlowTableCell>>>> {
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    let mut height = 0.0;
+    for (index, row_height) in row_heights.iter().copied().enumerate() {
+        if row_height > capacity + 0.1 {
+            return Err(crate::Error::InvalidInput(
+                "nested child table row must fit on one page".into(),
+            ));
+        }
+        if height > 0.0 && height + row_height > capacity + 0.1 {
+            chunks.push(rows[start..index].to_vec());
+            start = index;
+            height = 0.0;
+        }
+        height += row_height;
+    }
+    if start < rows.len() {
+        chunks.push(rows[start..].to_vec());
+    }
+    Ok(chunks)
 }
