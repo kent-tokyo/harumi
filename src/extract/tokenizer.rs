@@ -1,21 +1,22 @@
 //! Content stream tokenizer.
 
 #[derive(Debug)]
-pub(super) enum Token {
+pub(super) enum Token<'a> {
     HexStr(Vec<u8>),
     LitStr(Vec<u8>),
     Name(Vec<u8>),
     Number(f32),
-    Keyword(Vec<u8>),
-    Array(Vec<Token>),
+    Keyword(&'a [u8]),
+    Array(Vec<Token<'a>>),
 }
 
 /// Tokenize a PDF content stream.  Returns `(token, byte_offset)` pairs where
 /// `byte_offset` is the index of the first byte of that token in `input`.
 /// Keyword offsets are used by `parse_content_stream` to populate
 /// `TextFragment::source_op_start` / `source_op_end`.
-pub(super) fn tokenize(input: &[u8]) -> Vec<(Token, usize)> {
-    let mut tokens = Vec::new();
+pub(super) fn tokenize(input: &[u8]) -> Vec<(Token<'_>, usize)> {
+    // Roughly one token per five bytes in real content streams.
+    let mut tokens = Vec::with_capacity(input.len() / 5);
     let mut i = 0;
 
     while i < input.len() {
@@ -97,37 +98,52 @@ pub(super) fn tokenize(input: &[u8]) -> Vec<(Token, usize)> {
             i += 1;
             continue;
         }
-        if let Ok(s) = std::str::from_utf8(word)
-            && let Ok(n) = s.parse::<f32>()
+        if let Some(n) = parse_number(word)
             && n.is_finite()
         {
             tokens.push((Token::Number(n), start));
             continue;
         }
-        tokens.push((Token::Keyword(word.to_vec()), start));
+        tokens.push((Token::Keyword(word), start));
     }
 
     tokens
 }
 
+/// `word` as an `f32`. Operators are rejected on their first byte, without
+/// running the float parser; the words it accepts that start otherwise
+/// (`inf`, `nan`) are not finite and no operand.
+fn parse_number(word: &[u8]) -> Option<f32> {
+    if !matches!(word.first(), Some(b'0'..=b'9' | b'+' | b'-' | b'.')) {
+        return None;
+    }
+    std::str::from_utf8(word).ok()?.parse().ok()
+}
+
 /// Expand PDF shorthand text-showing operators into the existing text path.
 /// `\'` is `T*` + `Tj`; `\"` sets `Tw`/`Tc`, then performs `T*` + `Tj`.
-pub(super) fn expand_quote_operators(tokens: Vec<(Token, usize)>) -> Vec<(Token, usize)> {
+pub(super) fn expand_quote_operators(tokens: Vec<(Token<'_>, usize)>) -> Vec<(Token<'_>, usize)> {
+    let has_quote = tokens
+        .iter()
+        .any(|(t, _)| matches!(t, Token::Keyword(b"'" | b"\"")));
+    if !has_quote {
+        return tokens;
+    }
     let mut expanded = Vec::with_capacity(tokens.len());
     for (token, position) in tokens {
         let Token::Keyword(keyword) = &token else {
             expanded.push((token, position));
             continue;
         };
-        if keyword == b"'" {
+        if *keyword == b"'" {
             if let Some((string, string_position)) = expanded.pop() {
-                expanded.push((Token::Keyword(b"T*".to_vec()), position));
+                expanded.push((Token::Keyword(b"T*"), position));
                 expanded.push((string, string_position));
-                expanded.push((Token::Keyword(b"Tj".to_vec()), position));
+                expanded.push((Token::Keyword(b"Tj"), position));
             } else {
                 expanded.push((token, position));
             }
-        } else if keyword == b"\"" {
+        } else if *keyword == b"\"" {
             let Some((string, string_position)) = expanded.pop() else {
                 expanded.push((token, position));
                 continue;
@@ -144,12 +160,12 @@ pub(super) fn expand_quote_operators(tokens: Vec<(Token, usize)>) -> Vec<(Token,
                 continue;
             };
             expanded.push((word_spacing, word_position));
-            expanded.push((Token::Keyword(b"Tw".to_vec()), position));
+            expanded.push((Token::Keyword(b"Tw"), position));
             expanded.push((character_spacing, character_position));
-            expanded.push((Token::Keyword(b"Tc".to_vec()), position));
-            expanded.push((Token::Keyword(b"T*".to_vec()), position));
+            expanded.push((Token::Keyword(b"Tc"), position));
+            expanded.push((Token::Keyword(b"T*"), position));
             expanded.push((string, string_position));
-            expanded.push((Token::Keyword(b"Tj".to_vec()), position));
+            expanded.push((Token::Keyword(b"Tj"), position));
         } else {
             expanded.push((token, position));
         }
@@ -157,7 +173,7 @@ pub(super) fn expand_quote_operators(tokens: Vec<(Token, usize)>) -> Vec<(Token,
     expanded
 }
 
-pub(super) fn parse_array_tokens(input: &[u8]) -> (Vec<Token>, usize) {
+pub(super) fn parse_array_tokens(input: &[u8]) -> (Vec<Token<'_>>, usize) {
     let mut tokens = Vec::new();
     let mut i = 0;
 
@@ -200,9 +216,7 @@ pub(super) fn parse_array_tokens(input: &[u8]) -> (Vec<Token>, usize) {
             i += 1;
             continue;
         }
-        if let Ok(s) = std::str::from_utf8(word)
-            && let Ok(n) = s.parse::<f32>()
-        {
+        if let Some(n) = parse_number(word) {
             tokens.push(Token::Number(n));
         }
         // Non-numeric token in array — skip
@@ -307,22 +321,24 @@ pub(crate) fn parse_literal_string(input: &[u8], mut i: usize) -> (Vec<u8>, usiz
 }
 
 pub(crate) fn decode_hex_bytes(hex: &[u8]) -> Vec<u8> {
-    let cleaned: Vec<u8> = hex
-        .iter()
-        .filter(|&&b| !is_pdf_whitespace(b))
-        .copied()
-        .collect();
-    let mut padded = cleaned;
-    if !padded.len().is_multiple_of(2) {
-        padded.push(b'0');
+    fn digit(b: u8) -> Option<u8> {
+        (b as char).to_digit(16).map(|d| d as u8)
     }
-    padded
-        .chunks(2)
-        .filter_map(|chunk| {
-            let s = std::str::from_utf8(chunk).ok()?;
-            u8::from_str_radix(s, 16).ok()
-        })
-        .collect()
+    // A pair that is not two hex digits is dropped; "+F" reads as 0x0F, as
+    // `u8::from_str_radix` does.
+    fn pair(high: u8, low: u8) -> Option<u8> {
+        let low = digit(low)?;
+        match digit(high) {
+            Some(high) => Some(high << 4 | low),
+            None => (high == b'+').then_some(low),
+        }
+    }
+    let mut out = Vec::with_capacity(hex.len().div_ceil(2));
+    let mut digits = hex.iter().copied().filter(|&b| !is_pdf_whitespace(b));
+    while let Some(high) = digits.next() {
+        out.extend(pair(high, digits.next().unwrap_or(b'0')));
+    }
+    out
 }
 
 pub(crate) fn is_pdf_whitespace(b: u8) -> bool {

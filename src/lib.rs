@@ -194,6 +194,44 @@ pub use lopdf;
 /// A PDF real number from an `f32`, written with the shortest decimal that
 /// reads back as the same `f32` (`0.1`, not `0.10000000149011612`).
 pub(crate) fn pdf_real(value: f32) -> lopdf::Object {
-    let shortest = value.to_string().parse::<f64>().unwrap_or(f64::from(value));
+    let shortest = short_decimal(value)
+        .unwrap_or_else(|| value.to_string().parse().unwrap_or(f64::from(value)));
     lopdf::Object::Real(shortest)
+}
+
+/// The same result without formatting text, for a value of at most six
+/// significant digits: only one such decimal can read back as a given `f32`.
+fn short_decimal(value: f32) -> Option<f64> {
+    let mut scale = 1.0f64;
+    for _ in 0..=9 {
+        let digits = (f64::from(value) * scale).round();
+        if digits.abs() >= 1e6 {
+            break;
+        }
+        let decimal = digits / scale;
+        if decimal as f32 == value {
+            return Some(decimal);
+        }
+        scale *= 10.0;
+    }
+    None
+}
+
+#[cfg(test)]
+mod pdf_real_tests {
+    #[test]
+    fn short_decimal_matches_formatting() {
+        // Every 4096th bit pattern, and decimals as content streams write them.
+        let patterns = (0..=u32::MAX).step_by(4096).map(f32::from_bits);
+        let decimals = (-200_000..200_000).flat_map(|n| {
+            let n = n as f32;
+            [n / 10.0, n / 100.0, n / 1000.0, n * 7.0 / 10_000.0]
+        });
+        for value in patterns.chain(decimals).filter(|v| v.is_finite()) {
+            if let Some(short) = super::short_decimal(value) {
+                let formatted: f64 = value.to_string().parse().unwrap();
+                assert_eq!(short.to_bits(), formatted.to_bits(), "{value:e}");
+            }
+        }
+    }
 }

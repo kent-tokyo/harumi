@@ -132,8 +132,8 @@ pub fn extract_vector_rules(content: &[u8], page_height: f32) -> Vec<VectorRule>
 
     for (token, _) in tokens {
         match token {
-            Token::Keyword(ref kw) => {
-                match kw.as_slice() {
+            Token::Keyword(kw) => {
+                match kw {
                     b"q" => {
                         ctm_stack.push(ctm);
                         gs_stack.push(line_width);

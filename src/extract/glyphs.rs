@@ -5,6 +5,7 @@ use super::fonts::FontInfo;
 use super::matrix::apply_ctm;
 use super::page::normalize_rotation;
 use super::types::{TextChar, TextFragment};
+use std::borrow::Cow;
 
 /// Horizontal advance, in text-space units (1/1000 em already divided out),
 /// of a string whose codes all lack a Unicode mapping.  Such strings yield no
@@ -257,6 +258,17 @@ pub(super) struct ShowContext {
     pub(super) tm_line_origin: Option<(f32, f32)>,
 }
 
+/// The Unicode text of `code`, without copying a ToUnicode entry.
+fn mapped_text(font: &FontInfo, code: u16) -> Option<Cow<'_, str>> {
+    match font.to_unicode_text.get(&code) {
+        Some(text) => Some(Cow::Borrowed(text)),
+        None => font
+            .to_unicode
+            .get(&code)
+            .map(|ch| Cow::Owned(ch.to_string())),
+    }
+}
+
 /// The fragment for one string shown at page position `(x, y)`, or `None` if it
 /// has no decodable text.
 pub(super) fn decode_chars_to_fragment(
@@ -307,20 +319,15 @@ pub(super) fn decode_chars_to_fragment(
             }
             for chunk in char_bytes.chunks(2) {
                 let gid = u16::from_be_bytes([chunk[0], chunk[1]]);
-                let mapped = font_info
-                    .to_unicode_text
-                    .get(&gid)
-                    .cloned()
-                    .or_else(|| font_info.to_unicode.get(&gid).map(|ch| ch.to_string()))
-                    .or_else(|| {
-                        if font_info.identity_fallback {
-                            char::from_u32(gid as u32)
-                                .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
-                                .map(|c| c.to_string())
-                        } else {
-                            None
-                        }
-                    });
+                let mapped = mapped_text(font_info, gid).or_else(|| {
+                    if font_info.identity_fallback {
+                        char::from_u32(gid as u32)
+                            .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+                            .map(|c| Cow::Owned(c.to_string()))
+                    } else {
+                        None
+                    }
+                });
                 // Unmapped glyphs are still drawn: keep their advance so the
                 // fragment width and the following text positions stay correct.
                 let aw = font_info.advance_width(gid);
@@ -333,11 +340,7 @@ pub(super) fn decode_chars_to_fragment(
         _ => {
             for &b in char_bytes {
                 let code = b as u16;
-                let mapped = font_info
-                    .to_unicode_text
-                    .get(&code)
-                    .cloned()
-                    .or_else(|| font_info.to_unicode.get(&code).map(|ch| ch.to_string()));
+                let mapped = mapped_text(font_info, code);
                 let aw = font_info.advance_width(code);
                 total_advance += aw as f32 / 1000.0;
                 let Some(mapped) = mapped else {
@@ -376,10 +379,8 @@ pub(super) fn decode_chars_to_fragment(
         (x, y, width, height, text_rotation_degrees(ctm, tm_matrix))
     };
     let space_advance = font_info
-        .to_unicode_text
-        .iter()
-        .find(|&(&gid, text)| text == " " || font_info.to_unicode.get(&gid) == Some(&' '))
-        .map(|(&gid, _)| font_info.advance_width(gid) as f32 / 1000.0 * context.x_font_size)
+        .space_code()
+        .map(|gid| font_info.advance_width(gid) as f32 / 1000.0 * context.x_font_size)
         .unwrap_or(0.0);
     Some(TextFragment {
         text,
