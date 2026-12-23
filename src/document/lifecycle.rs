@@ -25,6 +25,7 @@ impl Document {
             pending: Vec::new(),
             pending_bookmarks: Vec::new(),
             finalized: false,
+            redacted: false,
             pending_encryption: None,
             page_id_cache: None,
         }

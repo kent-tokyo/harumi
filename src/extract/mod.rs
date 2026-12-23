@@ -46,7 +46,7 @@ pub(crate) use fonts::{
     FontInfo, collect_fonts, collect_fonts_from_resources, collect_inherited_xobject_ids,
     resolve_dict,
 };
-pub(crate) use glyphs::push_expanding_ligatures;
+pub(crate) use glyphs::{push_expanding_ligatures, shown_glyphs};
 pub(crate) use images::extract_image_bboxes_from_page;
 pub(crate) use page::{
     PageGeometry, extract_text_chars_from_page, extract_text_runs_from_page,

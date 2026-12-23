@@ -137,6 +137,7 @@ pub use document::{
     TextFieldOptions, TextRun, VerticalAlign, calculate_text_width, diagnose_font_fallback,
     font_covers_char, glyph_advance_pt, wrap_paragraph,
 };
+pub use document::{PageLabel, PageLabelStyle, RedactionReport, SanitizeReport};
 pub use error::{Error, Result};
 pub use extract::{
     BaselinePolicy, ClassifiedCollision, Collision, CollisionKind, CollisionSeverity, ColumnZone,

@@ -10,20 +10,22 @@ use super::types::{TextChar, TextFragment};
 /// of a string whose codes all lack a Unicode mapping.  Such strings yield no
 /// fragment, but their glyphs are drawn and move the text cursor.
 /// One decoded glyph of a shown string, for per-character extraction.
-pub(super) struct ShownGlyph {
+pub(crate) struct ShownGlyph {
+    /// Number of bytes of the shown string this glyph takes.
+    pub(crate) len: usize,
     /// Unicode text (ligatures expanded); `None` for unmapped codes.
-    pub(super) text: Option<String>,
+    pub(crate) text: Option<String>,
     /// Horizontal advance `w0` in em.
-    pub(super) w0: f32,
+    pub(crate) w0: f32,
     /// Vertical advance `w1y` in em (negative = downwards).
-    pub(super) w1y: f32,
+    pub(crate) w1y: f32,
     /// Single-byte code 32, which `Tw` applies to.
-    pub(super) is_space: bool,
+    pub(crate) is_space: bool,
 }
 
 /// Split a shown string into glyphs, decoding like
 /// [`decode_chars_to_fragment`].
-pub(super) fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> {
+pub(crate) fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> {
     let lookup = |code: u16| -> Option<String> {
         fi.to_unicode_text
             .get(&code)
@@ -35,7 +37,8 @@ pub(super) fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> 
         push_expanding_ligatures(&mut out, &mapped);
         out
     };
-    let glyph = |code: u16, text: Option<String>, is_space: bool| ShownGlyph {
+    let glyph = |len: usize, code: u16, text: Option<String>, is_space: bool| ShownGlyph {
+        len,
         text: text.map(expand).filter(|t| !t.is_empty()),
         w0: fi.advance_width(code) as f32 / 1000.0,
         w1y: fi.vertical_advance(code) as f32 / 1000.0,
@@ -46,6 +49,7 @@ pub(super) fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> 
             .decode(char_bytes)
             .into_iter()
             .map(|c| ShownGlyph {
+                len: c.len,
                 text: fi
                     .predefined_text(c)
                     .map(|text| expand(text.into_owned()))
@@ -61,7 +65,14 @@ pub(super) fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> 
         return mixed
             .split(char_bytes)
             .into_iter()
-            .map(|code| glyph(code, lookup(code), code == 32))
+            .map(|code| {
+                glyph(
+                    if code > 0xFF { 2 } else { 1 },
+                    code,
+                    lookup(code),
+                    code == 32,
+                )
+            })
             .collect();
     }
     if fi.bytes_per_char == 2 {
@@ -79,13 +90,13 @@ pub(super) fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> 
                         .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
                         .map(|c| c.to_string())
                 });
-                glyph(code, text, false)
+                glyph(2, code, text, false)
             })
             .collect();
     }
     char_bytes
         .iter()
-        .map(|&b| glyph(b as u16, lookup(b as u16), b == 32))
+        .map(|&b| glyph(1, b as u16, lookup(b as u16), b == 32))
         .collect()
 }
 

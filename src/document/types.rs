@@ -630,6 +630,9 @@ pub struct Document {
     /// (Flow pagination). `None` means every lookup walks the page tree.
     /// Kept in sync by `insert_blank_page`; other page-tree mutations clear it.
     pub(super) page_id_cache: Option<Vec<lopdf::ObjectId>>,
+    /// Content was removed: saving must discard unreferenced objects, and
+    /// incremental saves are refused.
+    pub(super) redacted: bool,
 }
 
 /// Internal encryption algorithm selector for `pending_encryption`.

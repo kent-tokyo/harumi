@@ -309,6 +309,12 @@ impl Document {
                 "save_incremental() cannot change encryption; use save() for a full rewrite".into(),
             ));
         }
+        if self.redacted {
+            return Err(Error::InvalidInput(
+                "save_incremental() keeps the original bytes, including redacted content; use save()"
+                    .into(),
+            ));
+        }
         self.finalize()?;
         let options = match password {
             Some(pw) => LoadOptions::with_password(pw),
@@ -522,7 +528,7 @@ fn is_regenerated(obj: &Object) -> bool {
     matches!(obj.type_name(), Ok(n) if n == b"ObjStm" || n == b"XRef")
 }
 
-fn read_annotations(doc: &lopdf::Document, page_id: ObjectId) -> Vec<Annotation> {
+pub(super) fn read_annotations(doc: &lopdf::Document, page_id: ObjectId) -> Vec<Annotation> {
     let Some(annots) = page_annots(doc, page_id) else {
         return Vec::new();
     };
@@ -610,7 +616,7 @@ fn set_page_annots(doc: &mut lopdf::Document, page_id: ObjectId, annots: Vec<Obj
 
 /// Removes the `/Annots` entries at `indices` (plus their popups and form
 /// field entries) and returns how many annotations were removed.
-fn remove_annotation_indices(
+pub(super) fn remove_annotation_indices(
     doc: &mut lopdf::Document,
     page_id: ObjectId,
     indices: &HashSet<usize>,

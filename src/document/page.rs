@@ -1244,7 +1244,9 @@ impl<'doc> PageHandle<'doc> {
         append_annotation_to_page(&mut self.doc.inner, self.page_id, annot_id)
     }
 
-    /// Permanently blacks out the given area with a PDF Redact annotation.
+    /// Covers the given area with a black `/Redact` annotation. The content
+    /// underneath stays in the file; to remove it, use
+    /// [`redact_content`](Self::redact_content).
     ///
     /// `rect` is `[x, y, width, height]` in PDF points (origin: bottom-left).
     ///

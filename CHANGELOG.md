@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PageHandle::redact_content` removes glyphs, images, contained paths,
+  annotations and form text inside rectangles from the file (the existing
+  `redact` only covers them), and refuses pages it cannot measure reliably.
+- `Document::sanitize` removes scripts and launch actions, embedded files,
+  metadata, thumbnails and private application data.
+- `Document::remove_attachment`, `set_page_labels` and `page_labels`.
+
 ### Fixed
 
 - Text extraction returned nothing or lost text for: font dictionaries written
