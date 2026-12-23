@@ -21,11 +21,14 @@ pub(crate) const DEFAULT_REQUEST_TIMEOUT: std::time::Duration = std::time::Durat
 /// Without a timeout a stalled API connection would hang the translation forever.
 #[cfg(any(feature = "anthropic", feature = "openai"))]
 pub(crate) fn http_client(timeout: std::time::Duration) -> reqwest::Client {
+    // Redirects are refused: reqwest forwards custom headers such as
+    // `x-api-key`, and the document text, to whatever host one names.
     reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(30))
         .timeout(timeout)
         .build()
-        // Building only fails if the TLS backend cannot initialise; fall back to
-        // reqwest's defaults rather than panicking.
-        .unwrap_or_default()
+        // Building only fails if the TLS backend cannot initialise. A default
+        // client would follow redirects, so there is nothing to fall back to.
+        .expect("cannot initialise the TLS backend")
 }

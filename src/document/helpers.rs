@@ -1,6 +1,7 @@
 use crate::error::{Error, Result};
 use crate::font::face::Face;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
+use std::collections::HashSet;
 
 use super::types::{Color, FieldType, FormField};
 
@@ -180,6 +181,8 @@ pub(super) fn ensure_acroform(doc: &mut lopdf::Document) -> Result<ObjectId> {
     Ok(acroform_id)
 }
 
+const MAX_FIELD_DEPTH: usize = 64;
+
 /// Recursively collects `FormField` entries from a PDF field array.
 pub(super) fn collect_fields_recursive(
     doc: &lopdf::Document,
@@ -187,11 +190,26 @@ pub(super) fn collect_fields_recursive(
     parent_name: &str,
     out: &mut Vec<FormField>,
 ) {
+    collect_fields_recursive_at(doc, field_refs, parent_name, out, &mut HashSet::new(), 0);
+}
+
+fn collect_fields_recursive_at(
+    doc: &lopdf::Document,
+    field_refs: &[Object],
+    parent_name: &str,
+    out: &mut Vec<FormField>,
+    seen: &mut HashSet<ObjectId>,
+    depth: usize,
+) {
     for obj in field_refs {
         let id = match obj {
             Object::Reference(id) => *id,
             _ => continue,
         };
+        // Visit each field once: hostile `/Kids` can loop or fan out.
+        if depth > MAX_FIELD_DEPTH || !seen.insert(id) {
+            continue;
+        }
         let Ok(field_obj) = doc.get_object(id) else {
             continue;
         };
@@ -243,7 +261,7 @@ pub(super) fn collect_fields_recursive(
                     .unwrap_or_default(),
                 _ => vec![],
             };
-            collect_fields_recursive(doc, &kids, &full_name, out);
+            collect_fields_recursive_at(doc, &kids, &full_name, out, seen, depth + 1);
             continue;
         }
 
@@ -340,11 +358,26 @@ pub(super) fn collect_field_ids_recursive(
     parent_name: &str,
     out: &mut Vec<(ObjectId, FieldType, String)>,
 ) {
+    collect_field_ids_recursive_at(doc, field_refs, parent_name, out, &mut HashSet::new(), 0);
+}
+
+fn collect_field_ids_recursive_at(
+    doc: &lopdf::Document,
+    field_refs: &[Object],
+    parent_name: &str,
+    out: &mut Vec<(ObjectId, FieldType, String)>,
+    seen: &mut HashSet<ObjectId>,
+    depth: usize,
+) {
     for obj in field_refs {
         let id = match obj {
             Object::Reference(id) => *id,
             _ => continue,
         };
+        // Visit each field once: hostile `/Kids` can loop or fan out.
+        if depth > MAX_FIELD_DEPTH || !seen.insert(id) {
+            continue;
+        }
         let Ok(field_obj) = doc.get_object(id) else {
             continue;
         };
@@ -382,7 +415,7 @@ pub(super) fn collect_field_ids_recursive(
                     .unwrap_or_default(),
                 _ => vec![],
             };
-            collect_field_ids_recursive(doc, &kids, &full_name, out);
+            collect_field_ids_recursive_at(doc, &kids, &full_name, out, seen, depth + 1);
             continue;
         }
 

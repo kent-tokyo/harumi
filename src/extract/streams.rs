@@ -77,6 +77,7 @@ pub(crate) fn page_content_streams_verbose(
 
     let mut result = Vec::new();
     let mut warnings = Vec::new();
+    let mut budget = crate::limits::MAX_DECODED_BYTES;
     for id in ids {
         let Ok(stream_obj) = doc.get_object(id) else {
             continue;
@@ -87,7 +88,8 @@ pub(crate) fn page_content_streams_verbose(
         let has_filter = stream.dict.get(b"Filter").is_ok();
         if has_filter {
             let mut owned = stream.clone();
-            if owned.decompress().is_ok() {
+            if owned.decompress_with_limit(budget).is_ok() {
+                budget -= owned.content.len();
                 result.push(owned.content);
             } else if !stream.content.is_empty() {
                 warnings.push(ExtractionWarning {

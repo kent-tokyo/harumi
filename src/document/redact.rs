@@ -128,6 +128,8 @@ struct Redactor<'a> {
     doc: &'a mut lopdf::Document,
     areas: Vec<Bounds>,
     report: RedactionReport,
+    /// Form XObjects rewritten so far.
+    forms: usize,
 }
 
 /// The rewritten operations of one content stream.
@@ -580,9 +582,12 @@ impl Redactor<'_> {
                 if depth >= MAX_FORM_DEPTH {
                     return Err(refuse("form XObjects are nested too deeply"));
                 }
+                self.forms += 1;
+                if self.forms > crate::limits::MAX_FORM_INVOCATIONS {
+                    return Err(refuse("too many form XObject invocations"));
+                }
                 if stream.dict.has(b"Filter") {
-                    stream
-                        .decompress()
+                    crate::limits::decompress(&mut stream)
                         .map_err(|e| refuse(format!("unreadable form XObject ({e})")))?;
                 }
                 let matrix = stream
@@ -701,6 +706,7 @@ impl PageHandle<'_> {
             doc: &mut self.doc.inner,
             areas: areas.clone(),
             report: RedactionReport::default(),
+            forms: 0,
         };
         let result = redactor.rewrite(&content, resources, State::default(), 0);
         let mut report = redactor.report;

@@ -308,7 +308,12 @@ fn verify_cms(contents: &[u8], byte_range: [usize; 4], pdf: &[u8]) -> Option<Cms
     let Some(end) = end.filter(|&e| e <= pdf.len()) else {
         return invalid();
     };
-    if s1 != 0 || l1 > s2 || (!covers_whole_file && !ends_revision(&pdf[..end])) {
+    if s1 != 0 || l1 > s2 || s2 > end || (!covers_whole_file && !ends_revision(&pdf[..end])) {
+        return invalid();
+    }
+    // The unsigned gap must be the `/Contents` hex string and nothing else,
+    // or content could be smuggled in after signing.
+    if !is_hex_string_of(&pdf[l1..s2], contents) {
         return invalid();
     }
     if signer.digest_alg.oid != OID_SHA256 {
@@ -351,6 +356,25 @@ fn verify_cms(contents: &[u8], byte_range: [usize; 4], pdf: &[u8]) -> Option<Cms
         covers_whole_file,
         signer_name,
     })
+}
+
+/// Whether `gap` is one `<...>` hex string that decodes to `contents`.
+#[cfg(feature = "digital-signature")]
+fn is_hex_string_of(gap: &[u8], contents: &[u8]) -> bool {
+    let Some(hex) = gap.strip_prefix(b"<").and_then(|g| g.strip_suffix(b">")) else {
+        return false;
+    };
+    let nibble = |b: u8| (b as char).to_digit(16);
+    hex.len() == contents.len() * 2
+        && hex
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(contents)
+            .all(|(pair, &byte)| {
+                matches!((nibble(pair[0]), nibble(pair[1])),
+                (Some(h), Some(l)) if h * 16 + l == u32::from(byte))
+            })
 }
 
 /// Whether `prefix` ends with an `%%EOF` marker (optionally followed by an

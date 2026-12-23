@@ -38,4 +38,6 @@ jobs:
         with:
           tool: cargo-audit
       - name: Audit dependencies
+        # RUSTSEC-2023-0071 (rsa, Marvin Attack): no fixed 0.9 release exists.
+        # The private key is only used, with blinding, to sign.
         run: cargo audit --ignore RUSTSEC-2023-0071

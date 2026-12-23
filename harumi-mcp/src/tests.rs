@@ -341,3 +341,27 @@ fn test_page_info_nonexistent_file() {
     let result = page_info(Some(params));
     assert_eq!(result["code"], "FILE_READ_ERROR");
 }
+
+#[cfg(unix)]
+#[test]
+fn symlinks_cannot_leave_the_working_directory() {
+    use std::os::unix::fs::symlink;
+    let base = std::env::temp_dir().join(format!("harumi-mcp-links-{}", std::process::id()));
+    let root = base.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(base.join("secret.pdf"), b"x").unwrap();
+    std::fs::write(root.join("inside.pdf"), b"x").unwrap();
+    symlink(base.join("secret.pdf"), root.join("file-link")).unwrap();
+    symlink(&base, root.join("dir-link")).unwrap();
+    symlink(base.join("missing"), root.join("dangling")).unwrap();
+
+    let within = |p: &str| ensure_within(&root, std::path::Path::new(p)).is_ok();
+    assert!(within("inside.pdf"));
+    assert!(within("new.pdf"));
+    assert!(within("new-dir/new.pdf"));
+    assert!(!within("file-link"));
+    assert!(!within("dir-link/secret.pdf"));
+    assert!(!within("dir-link/new.pdf"));
+    assert!(!within("dangling"));
+    std::fs::remove_dir_all(&base).unwrap();
+}

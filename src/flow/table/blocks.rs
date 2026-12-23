@@ -1,5 +1,6 @@
 //! Tables whose cells hold nested tables.
 
+use super::MAX_SPAN;
 use super::widths::apply_table_width_constraints;
 use super::*;
 
@@ -546,6 +547,11 @@ fn validate_block_rows(rows: &[Vec<FlowTableBlockCell>], options: &TableOptions)
         return Err(invalid(
             "nested table blocks do not support repeated header rows yet",
         ));
+    }
+    if rows.iter().flatten().any(|cell| cell.colspan > MAX_SPAN)
+        || rows[0].iter().map(|cell| cell.colspan).sum::<usize>() > MAX_SPAN
+    {
+        return Err(invalid("table column count overflow"));
     }
     let column_count = rows[0]
         .iter()

@@ -34,6 +34,9 @@ impl FlowDocument {
     }
 }
 
+/// Largest column or row span, and most columns, of one table.
+pub(super) const MAX_SPAN: usize = 1000;
+
 /// x of each column edge, from `left` onwards.
 fn column_boundaries(left: f32, widths: &[f32]) -> Vec<f32> {
     let mut boundaries = Vec::with_capacity(widths.len() + 1);

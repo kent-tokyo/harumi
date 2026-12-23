@@ -135,7 +135,7 @@ fn extract_xobject_image(doc: &lopdf::Document, id: ObjectId) -> Result<PageImag
         Some(b"FlateDecode") | None => {
             let raw_pixels = if filter.is_some() {
                 let mut owned = stream.clone();
-                owned.decompress()?;
+                crate::limits::decompress(&mut owned)?;
                 owned.content
             } else {
                 stream.content.clone()
@@ -158,7 +158,10 @@ fn extract_xobject_image(doc: &lopdf::Document, id: ObjectId) -> Result<PageImag
                 _ => 3, // DeviceRGB or unrecognised → assume RGB
             };
 
-            let expected = width as usize * height as usize * channels as usize;
+            let expected = (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|pixels| pixels.checked_mul(channels as usize))
+                .ok_or_else(|| Error::InvalidInput("Image XObject is too large".into()))?;
             if raw_pixels.len() != expected {
                 return Err(Error::InvalidInput(format!(
                     "pixel buffer mismatch: expected {expected} bytes ({width}×{height}×{channels}ch), got {}",
@@ -227,7 +230,7 @@ pub(crate) fn extract_largest_image_on_page(
             let stream = obj.as_stream().ok()?;
             let w = stream.dict.get(b"Width").ok()?.as_i64().ok()? as u64;
             let h = stream.dict.get(b"Height").ok()?.as_i64().ok()? as u64;
-            Some(w * h)
+            Some(w.saturating_mul(h))
         })()
         .unwrap_or(0)
     };

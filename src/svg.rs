@@ -38,6 +38,10 @@ pub fn svg_to_pdf(svg: &[u8], font_bytes: &[u8]) -> Result<Vec<u8>> {
 pub fn svg_to_pdf_with_options(svg: &[u8], options: SvgOptions<'_>) -> Result<Vec<u8>> {
     let xml = std::str::from_utf8(svg)
         .map_err(|e| Error::InvalidInput(format!("SVG is not UTF-8: {e}")))?;
+    // The XML parser and the rendering walk both recurse once per level.
+    if nesting_exceeds(xml, MAX_DEPTH) {
+        return Err(Error::InvalidInput("SVG is nested too deeply".into()));
+    }
     let parsed = XmlDocument::parse(xml)
         .map_err(|e| Error::InvalidInput(format!("malformed SVG XML: {e}")))?;
     let root = parsed.root_element();
@@ -474,6 +478,53 @@ fn render_node(
         other => return Err(invalid(format!("unsupported SVG element <{other}>"))),
     }
     Ok(())
+}
+
+const MAX_DEPTH: usize = 256;
+
+/// Whether elements nest deeper than `limit`, without parsing the XML.
+fn nesting_exceeds(xml: &str, limit: usize) -> bool {
+    let bytes = xml.as_bytes();
+    let (mut depth, mut i) = (0usize, 0);
+    let skip_past = |from: usize, end: &str| {
+        xml[from..]
+            .find(end)
+            .map_or(xml.len(), |p| from + p + end.len())
+    };
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+        } else if xml[i..].starts_with("<!--") {
+            i = skip_past(i + 4, "-->");
+        } else if xml[i..].starts_with("<![CDATA[") {
+            i = skip_past(i + 9, "]]>");
+        } else if matches!(bytes.get(i + 1), Some(b'?' | b'!')) {
+            i += 2;
+        } else if bytes.get(i + 1) == Some(&b'/') {
+            depth = depth.saturating_sub(1);
+            i += 2;
+        } else {
+            // A start tag: find its `>`, stepping over quoted attributes.
+            let mut quote = None;
+            i += 1;
+            while i < bytes.len() {
+                match (quote, bytes[i]) {
+                    (None, b'"' | b'\'') => quote = Some(bytes[i]),
+                    (Some(q), b) if b == q => quote = None,
+                    (None, b'>') => break,
+                    _ => {}
+                }
+                i += 1;
+            }
+            if i < bytes.len() && bytes[i - 1] != b'/' {
+                depth += 1;
+                if depth > limit {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 fn contains_rendered_text(node: Node<'_, '_>) -> bool {

@@ -119,7 +119,7 @@ fn stream_content(doc: &lopdf::Document, obj_id: ObjectId) -> Option<Vec<u8>> {
     let stream = doc.get_object(obj_id).ok()?.as_stream().ok()?;
     if stream.dict.get(b"Filter").is_ok() {
         let mut owned = stream.clone();
-        owned.decompress().ok()?;
+        crate::limits::decompress(&mut owned).ok()?;
         Some(owned.content)
     } else {
         Some(stream.content.clone())

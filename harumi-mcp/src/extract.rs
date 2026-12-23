@@ -35,7 +35,7 @@ pub(super) fn extract_text(params: Option<serde_json::Value>) -> serde_json::Val
             if p == 0 {
                 return error_response("INVALID_PARAMS", "Page number must be >= 1 (1-indexed)");
             }
-            p as u32
+            u32::try_from(p).unwrap_or(u32::MAX)
         }
         None => return error_response("INVALID_PARAMS", "Missing required parameter: page"),
     };
@@ -140,7 +140,7 @@ pub(super) fn extract_text_structured(params: Option<serde_json::Value>) -> serd
             if p == 0 {
                 return error_response("INVALID_PARAMS", "Page number must be >= 1 (1-indexed)");
             }
-            p as u32
+            u32::try_from(p).unwrap_or(u32::MAX)
         }
         None => return error_response("INVALID_PARAMS", "Missing required parameter: page"),
     };

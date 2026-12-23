@@ -1,5 +1,6 @@
 //! Tables whose cells span columns.
 
+use super::MAX_SPAN;
 use super::rows::{Row, RowCell, RowTable, header_options};
 use super::*;
 
@@ -42,6 +43,13 @@ impl FlowDocument {
         if options.header_rows > rows.len() {
             return Err(crate::Error::InvalidInput(
                 "table header_rows cannot exceed the row count".into(),
+            ));
+        }
+        if rows.iter().flatten().any(|cell| cell.colspan > MAX_SPAN)
+            || rows[0].iter().map(|cell| cell.colspan).sum::<usize>() > MAX_SPAN
+        {
+            return Err(crate::Error::InvalidInput(
+                "table column count overflow".into(),
             ));
         }
         let column_count = rows[0]

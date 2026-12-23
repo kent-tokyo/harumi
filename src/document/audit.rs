@@ -66,7 +66,9 @@ fn collect_page_resource_ids(
 fn page_parent_depth(doc: &lopdf::Document, page: &Dictionary) -> Result<usize> {
     let mut depth = 0;
     let mut parent = page.get(b"Parent").ok();
-    while let Some(Object::Reference(id)) = parent {
+    while let Some(Object::Reference(id)) = parent
+        && depth < 64
+    {
         depth += 1;
         let parent_dict = doc.get_object(*id)?.as_dict()?;
         parent = parent_dict.get(b"Parent").ok();
@@ -78,21 +80,24 @@ fn count_outline_items(doc: &lopdf::Document, object: &Object) -> usize {
     let Some(dict) = resolve_dict(doc, object) else {
         return 0;
     };
+    // Iterative, visiting each item once: hostile outlines can loop or nest
+    // without end.
+    let mut pending: Vec<&Object> = dict.get(b"First").ok().into_iter().collect();
+    let mut seen = std::collections::HashSet::new();
     let mut count = 0;
-    let mut next = dict.get(b"First").ok();
-    while let Some(Object::Reference(id)) = next {
-        count += 1;
-        let Some(item) = doc
-            .get_object(*id)
-            .ok()
-            .and_then(|object| object.as_dict().ok())
-        else {
-            break;
+    while let Some(next) = pending.pop() {
+        let Object::Reference(id) = next else {
+            continue;
         };
-        if let Ok(first) = item.get(b"First") {
-            count += count_outline_items(doc, first);
+        if !seen.insert(*id) {
+            continue;
         }
-        next = item.get(b"Next").ok();
+        count += 1;
+        let Ok(item) = doc.get_object(*id).and_then(|object| object.as_dict()) else {
+            continue;
+        };
+        pending.extend(item.get(b"First").ok());
+        pending.extend(item.get(b"Next").ok());
     }
     count
 }

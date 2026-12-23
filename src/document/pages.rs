@@ -130,7 +130,7 @@ impl Document {
             _ => 0,
         };
         // Use i64 throughout to avoid i32 overflow on crafted inputs.
-        let new_rotate = ((current + degrees as i64) % 360 + 360) % 360;
+        let new_rotate = (current % 360 + i64::from(degrees) % 360).rem_euclid(360);
         page_dict.set("Rotate", Object::Integer(new_rotate));
         Ok(())
     }

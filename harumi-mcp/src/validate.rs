@@ -43,7 +43,33 @@ pub(super) fn validate_path(path: &str) -> Result<PathBuf, serde_json::Value> {
         ));
     }
 
+    ensure_within(Path::new("."), p)?;
     Ok(p.to_path_buf())
+}
+
+/// Rejects a relative path that a symlink takes outside `root`.
+pub(super) fn ensure_within(root: &Path, path: &Path) -> Result<(), serde_json::Value> {
+    let outside = || {
+        error_response(
+            "INVALID_PARAMS",
+            "Path resolves outside the working directory",
+        )
+    };
+    let root = root.canonicalize().map_err(|_| outside())?;
+    // Check the deepest part that exists; the rest cannot contain links.
+    let mut existing = root.join(path);
+    while existing.symlink_metadata().is_err() {
+        if !existing.pop() {
+            return Err(outside());
+        }
+    }
+    // A dangling link fails here and is refused too.
+    let resolved = existing.canonicalize().map_err(|_| outside())?;
+    if resolved.starts_with(&root) {
+        Ok(())
+    } else {
+        Err(outside())
+    }
 }
 
 pub(super) fn read_file_with_limit(
@@ -97,6 +123,17 @@ pub(super) fn validate_output_path(path: &str) -> Result<PathBuf, serde_json::Va
             "Path traversal in output_path is not allowed",
         ));
     }
+
+    // Writing through a symlink would modify whatever it points at.
+    if p.symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
+        return Err(error_response(
+            "INVALID_PARAMS",
+            "output_path must not be a symbolic link",
+        ));
+    }
+    ensure_within(Path::new("."), p)?;
 
     Ok(p.to_path_buf())
 }

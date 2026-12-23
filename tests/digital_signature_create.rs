@@ -272,3 +272,97 @@ fn test_second_signature_keeps_first_valid() {
         .unwrap();
     assert!(!revs[0].signed_revision_valid);
 }
+
+/// Signature wrapping: keep every signed byte, but widen the unsigned gap and
+/// hide a replacement cross-reference table and signature dictionary in it.
+#[test]
+fn content_smuggled_into_the_unsigned_gap_fails_verification() {
+    let signed = sign_simple("Sig1");
+    let doc = lopdf::Document::load_mem(&signed).expect("load");
+    let (sig_id, sig) = doc
+        .objects
+        .iter()
+        .find_map(|(id, o)| {
+            let d = o.as_dict().ok()?;
+            d.has(b"ByteRange").then_some((*id, d))
+        })
+        .expect("signature dictionary");
+    let range: Vec<usize> = sig
+        .get(b"ByteRange")
+        .and_then(|r| r.as_array())
+        .expect("ByteRange")
+        .iter()
+        .map(|o| o.as_i64().unwrap() as usize)
+        .collect();
+    let (before, after) = (&signed[..range[1]], &signed[range[2]..]);
+    let hex = std::str::from_utf8(&signed[range[1] + 1..range[2] - 1]).unwrap();
+
+    let text = String::from_utf8_lossy(&signed);
+    let xref_at: usize = text
+        .rsplit("startxref")
+        .next()
+        .and_then(|t| t.split_whitespace().next())
+        .and_then(|n| n.parse().ok())
+        .expect("startxref");
+    let offset_of = |id: u32| {
+        let needle = format!("\n{id} 0 obj");
+        signed
+            .windows(needle.len())
+            .position(|w| w == needle.as_bytes())
+            .map(|p| p + 1)
+    };
+    let root = doc.trailer.get(b"Root").unwrap().as_reference().unwrap().0;
+
+    // The forged dictionary's offset and the new gap end depend on the
+    // table's length, which does not depend on their values (fixed width).
+    let build = |sig_at: usize, resume: usize| -> (Vec<u8>, usize) {
+        let mut gap = b"<00> >>\nendobj\n".to_vec();
+        gap.resize(xref_at - before.len(), b' ');
+        gap.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", doc.max_id + 1).as_bytes(),
+        );
+        for id in 1..=doc.max_id {
+            let at = if id == sig_id.0 {
+                Some(sig_at)
+            } else {
+                offset_of(id).map(|p| {
+                    if p >= range[2] {
+                        p - range[2] + resume
+                    } else {
+                        p
+                    }
+                })
+            };
+            let line = match at {
+                Some(at) => format!("{at:010} 00000 n \n"),
+                None => "0000000000 65535 f \n".to_string(),
+            };
+            gap.extend_from_slice(line.as_bytes());
+        }
+        gap.extend_from_slice(
+            format!("trailer\n<</Size {}/Root {root} 0 R>>\n", doc.max_id + 1).as_bytes(),
+        );
+        let sig_at = before.len() + gap.len();
+        gap.extend_from_slice(
+            format!(
+                "{} 0 obj\n<</Type/Sig/Filter/Adobe.PPKLite/SubFilter/adbe.pkcs7.detached\
+                 /ByteRange[0 {} {resume:010} {}]/Contents <{hex}>>>\nendobj\n",
+                sig_id.0,
+                range[1],
+                after.len()
+            )
+            .as_bytes(),
+        );
+        (gap, sig_at)
+    };
+    let (draft, sig_at) = build(0, 0);
+    let (gap, _) = build(sig_at, before.len() + draft.len());
+    let forged = [before, &gap, after].concat();
+
+    let doc = Document::from_bytes(&forged).expect("Reopen forged PDF");
+    let sigs = doc.verify_signatures(&forged).expect("Verify");
+    assert_eq!(sigs.len(), 1, "the forged file must still show a signature");
+    assert!(!sigs[0].is_valid, "smuggled content must not verify");
+    let revisions = doc.verify_signature_revisions(&forged).expect("Verify");
+    assert!(!revisions[0].signed_revision_valid);
+}
