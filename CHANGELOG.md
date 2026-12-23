@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text extraction returned nothing or lost text for: font dictionaries written
+  inline in `/Resources`, `Tf` outside `BT`…`ET`, Form XObjects invoked by other
+  Form XObjects, Type0 fonts whose embedded CMap uses one-byte codes, and
+  Type1 fonts without `/Encoding` (their built-in encoding now applies).
+- `extract_text_ordered` now returns what a viewer shows: annotation
+  appearance text (form values, free text) is included, text far outside the
+  page is dropped, and text drawn twice in one place (fake bold) appears once.
+
 - `replace_text_fragments*` with `shrink_to_fit`, and `BoxFitOptions` shrinking,
   no longer loop forever when rounding leaves the text a hair wider than the box.
 - `FlowDocument::push_table_blocks` no longer panics, or rejects the rows, when

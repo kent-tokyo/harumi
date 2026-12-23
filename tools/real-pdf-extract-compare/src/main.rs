@@ -118,8 +118,8 @@ struct BackendResult {
 
 const BACKENDS: [(&str, &str); 3] = [
     ("harumi", "workspace"),
-    ("pdf_oxide", "0.3.78"),
-    ("unpdf", "0.55.1"),
+    ("pdf_oxide", "0.3.79"),
+    ("unpdf", "0.59.0"),
 ];
 
 fn extract(backend: &str, path: &Path) -> Result<String, AnyError> {

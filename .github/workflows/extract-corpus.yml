@@ -1,0 +1,35 @@
+name: Extraction corpus
+
+# Text extraction of the 705 pdf.js reference PDFs, scored against Poppler's
+# pdftotext and compared with docs/fixtures/extract-corpus.json. Release tag
+# runs call this on the commit being tagged.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit to measure"
+        type: string
+        required: false
+        default: ""
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    name: Extraction corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Poppler utilities
+        run: sudo apt-get update && sudo apt-get install --yes poppler-utils
+      - name: Check extraction
+        shell: bash
+        run: python3 -I scripts/check-extract-corpus.py | tee -a "$GITHUB_STEP_SUMMARY"

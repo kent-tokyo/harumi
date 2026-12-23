@@ -24,6 +24,9 @@ const BLOCK_GAP_EM: f32 = 3.0;
 impl Document {
     /// Extracts the text of a page as lines in reading order.
     ///
+    /// Returns what a viewer shows: text drawn by annotation appearances (form
+    /// field values, free text) is included, text outside the visible page is
+    /// dropped, and text drawn twice in one place (fake bold) appears once.
     /// Unlike [`extract_text`](Document::extract_text), which concatenates
     /// text runs as the content stream emits them, this method:
     ///
@@ -55,7 +58,15 @@ impl Document {
     /// # }
     /// ```
     pub fn extract_text_ordered(&self, page: u32) -> Result<String> {
-        Ok(order_fragments(&self.extract_text_runs(page)?))
+        let page_id = self
+            .inner
+            .get_pages()
+            .get(&page)
+            .copied()
+            .ok_or(crate::Error::PageNotFound(page))?;
+        Ok(order_fragments(
+            &crate::extract::extract_visible_text_from_page(&self.inner, page_id)?,
+        ))
     }
 }
 

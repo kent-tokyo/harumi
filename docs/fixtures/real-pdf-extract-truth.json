@@ -16,8 +16,8 @@
     {
       "file": "issue6286.pdf",
       "page": 1,
-      "source": "poppler pdftotext 24.02 (Latin text; reviewed)",
-      "text": "Example text: 好酸球%(Eos)"
+      "source": "content stream, reviewed (Poppler cannot read the inline UniJIS font of the first line)",
+      "text": "Example text: 好酸球%(Eos)\nExample text: 好酸球%(Eos)"
     },
     {
       "file": "issue7180.pdf",

@@ -5,9 +5,15 @@ use lopdf::{Dictionary, Object};
 use std::collections::BTreeMap;
 
 pub(super) fn build_encoding_map(fd: &Dictionary, doc: &lopdf::Document) -> BTreeMap<u16, char> {
+    // Without a `/Encoding` (or `/BaseEncoding`) an embedded Type1 font's own
+    // encoding applies, as in TeX output.
+    let implicit = || {
+        type1_builtin_encoding(fd, doc)
+            .unwrap_or_else(|| encoding_table_to_btree(&STANDARD_ENCODING))
+    };
     let enc_obj = match fd.get(b"Encoding").ok() {
         Some(o) => o,
-        None => return encoding_table_to_btree(&STANDARD_ENCODING),
+        None => return implicit(),
     };
 
     if let Object::Name(name) = enc_obj {
@@ -17,7 +23,7 @@ pub(super) fn build_encoding_map(fd: &Dictionary, doc: &lopdf::Document) -> BTre
     // Encoding dictionary (may be an indirect reference).
     let enc_dict = match resolve_dict(doc, enc_obj) {
         Some(d) => d,
-        None => return encoding_table_to_btree(&STANDARD_ENCODING),
+        None => return implicit(),
     };
 
     let base = enc_dict
@@ -31,9 +37,47 @@ pub(super) fn build_encoding_map(fd: &Dictionary, doc: &lopdf::Document) -> BTre
             }
         })
         .map(encoding_name_to_btree)
-        .unwrap_or_else(|| encoding_table_to_btree(&STANDARD_ENCODING));
+        .unwrap_or_else(implicit);
 
     apply_differences(enc_dict, base)
+}
+
+/// The `/Encoding` array in the clear-text part of an embedded Type1 font
+/// program (`dup <code> /<name> put`). `None` when the font has no embedded
+/// Type1 program or declares `StandardEncoding`.
+fn type1_builtin_encoding(fd: &Dictionary, doc: &lopdf::Document) -> Option<BTreeMap<u16, char>> {
+    let descriptor = resolve_dict(doc, fd.get(b"FontDescriptor").ok()?)?;
+    let file = descriptor.get(b"FontFile").ok()?.as_reference().ok()?;
+    let mut stream = doc.get_object(file).ok()?.as_stream().ok()?.clone();
+    // A stream without a filter cannot be decompressed; keep its content.
+    let _ = stream.decompress();
+    let program = &stream.content;
+    let clear_len = program
+        .windows(5)
+        .position(|w| w == b"eexec")
+        .unwrap_or(program.len());
+    let clear = String::from_utf8_lossy(&program[..clear_len]);
+    let encoding = &clear[clear.find("/Encoding")?..];
+    let mut map = BTreeMap::new();
+    let mut tokens = encoding.split_ascii_whitespace();
+    while let Some(token) = tokens.next() {
+        if token != "dup" {
+            continue;
+        }
+        let code = tokens.next().and_then(|t| t.parse::<u16>().ok());
+        let name = tokens.next().and_then(|t| t.strip_prefix('/'));
+        if let (Some(code @ 0..=255), Some(name)) = (code, name)
+            && let Some(ch) = glyph_name_to_char(name.as_bytes())
+        {
+            map.insert(code, ch);
+        }
+    }
+    if map.is_empty() {
+        return None;
+    }
+    // TeX fonts have no space glyph but strings still contain code 32.
+    map.entry(32).or_insert(' ');
+    Some(map)
 }
 
 pub(super) fn encoding_name_to_btree(name: &[u8]) -> BTreeMap<u16, char> {

@@ -7,7 +7,7 @@ use super::fonts::{
 use super::glyphs::quad_bbox;
 use super::streams::{page_content_streams, page_content_streams_verbose};
 use super::types::{ExtractionWarning, TextChar, TextFragment};
-use super::xobject::extract_text_from_xobjects;
+use super::xobject::{extract_annotation_text, extract_text_from_xobjects};
 use crate::error::Result;
 use lopdf::{Object, ObjectId};
 use std::collections::HashMap;
@@ -17,6 +17,48 @@ pub(crate) fn extract_text_runs_from_page(
     page_id: ObjectId,
 ) -> Result<Vec<TextFragment>> {
     let (fragments, _warnings) = extract_text_runs_from_page_verbose(doc, page_id)?;
+    Ok(fragments)
+}
+
+/// The page text as a viewer shows it: content and annotation appearances,
+/// without text outside the visible page or drawn twice in the same place
+/// (fake bold).
+pub(crate) fn extract_visible_text_from_page(
+    doc: &lopdf::Document,
+    page_id: ObjectId,
+) -> Result<Vec<TextFragment>> {
+    let mut fragments = extract_text_runs_from_page(doc, page_id)?;
+    let mut annotations = Vec::new();
+    extract_annotation_text(doc, page_id, &mut annotations);
+    normalize_page_coordinates(doc, page_id, &mut annotations);
+    fragments.append(&mut annotations);
+
+    // The MediaBox in page-local coordinates, as Poppler limits its text.
+    let geometry = page_geometry(doc, page_id);
+    let [mx0, my0, mx1, my1] = geometry.media_box;
+    let a = transform_page_point(geometry, mx0, my0);
+    let b = transform_page_point(geometry, mx1, my1);
+    let (left, right) = (a.0.min(b.0), a.0.max(b.0));
+    let (bottom, top) = (a.1.min(b.1), a.1.max(b.1));
+    let mut seen = std::collections::HashSet::new();
+    fragments.retain(|f| {
+        // Only drop text clearly away from the page (another page of an
+        // imposed sheet, a parked template). Along a line, fonts with missing
+        // widths overshoot the edge and other readers still show the text.
+        let margin = f.font_size.abs().max(1.0);
+        let overshoot = right - left;
+        let visible = f.x + f.width >= left - margin
+            && f.x <= right + overshoot
+            && f.y + f.height >= bottom - margin
+            && f.y <= top + margin;
+        let step = (f.font_size.abs() * 0.1).max(0.5);
+        let key = (
+            f.text.clone(),
+            (f.x / step).round() as i64,
+            (f.y / step).round() as i64,
+        );
+        visible && seen.insert(key)
+    });
     Ok(fragments)
 }
 
@@ -61,6 +103,7 @@ pub(crate) fn extract_text_chars_from_page(
 
 #[derive(Clone, Copy)]
 pub(crate) struct PageGeometry {
+    pub(crate) media_box: [f32; 4],
     pub(crate) crop_box: [f32; 4],
     pub(crate) user_unit: f32,
     pub(crate) rotate: i32,
@@ -144,6 +187,7 @@ pub(crate) fn page_geometry(doc: &lopdf::Document, page_id: ObjectId) -> PageGeo
         if is_empty(clipped) { media } else { clipped }
     });
     PageGeometry {
+        media_box: media,
         crop_box: crop.unwrap_or(media),
         user_unit: user_unit
             .filter(|value| value.is_finite() && *value > 0.0)

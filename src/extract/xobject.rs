@@ -41,7 +41,17 @@ pub(super) fn extract_text_from_xobjects(
 
         for (xobj_name, do_ctm) in &do_ctm_map {
             if let Some(&xobj_id) = xobj_name_map.get(xobj_name.as_slice()) {
-                extract_form_text(doc, page_id, xobj_id, *do_ctm, carry, out, warnings);
+                extract_form_text(
+                    doc,
+                    page_id,
+                    xobj_id,
+                    *do_ctm,
+                    carry,
+                    out,
+                    warnings,
+                    &mut vec![],
+                    true,
+                );
             }
         }
 
@@ -50,7 +60,17 @@ pub(super) fn extract_text_from_xobjects(
         // Fallback path: no Do operators observed.  Process all Form XObjects from
         // the inherited /Resources dict using the identity (or current) CTM.
         for xobj_id in collect_inherited_xobject_ids(doc, page_id) {
-            extract_form_text(doc, page_id, xobj_id, saved_ctm, carry, out, warnings);
+            extract_form_text(
+                doc,
+                page_id,
+                xobj_id,
+                saved_ctm,
+                carry,
+                out,
+                warnings,
+                &mut vec![],
+                true,
+            );
         }
     }
 
@@ -58,7 +78,66 @@ pub(super) fn extract_text_from_xobjects(
     carry.ctm_stack = saved_ctm_stack;
 }
 
-/// Extracts the text of one Form XObject invoked under `ctm`.
+/// Text drawn by the visible annotations of a page (form field values, free
+/// text and stamps), which viewers show on top of the page content.
+pub(super) fn extract_annotation_text(
+    doc: &lopdf::Document,
+    page_id: ObjectId,
+    out: &mut Vec<TextFragment>,
+) {
+    use crate::document::structure::{appearance_placement, normal_appearance, page_annots};
+
+    const HIDDEN: i64 = 2;
+    const NO_VIEW: i64 = 32;
+    let Some(annots) = page_annots(doc, page_id) else {
+        return;
+    };
+    for entry in &annots {
+        let Some(annot) = resolve_dict(doc, entry) else {
+            continue;
+        };
+        let flags = annot.get(b"F").ok().and_then(|o| o.as_i64().ok());
+        if flags.is_some_and(|f| f & (HIDDEN | NO_VIEW) != 0) {
+            continue;
+        }
+        let Some(ap_id) = normal_appearance(doc, annot) else {
+            continue;
+        };
+        let Some(ap) = doc.get_object(ap_id).ok().and_then(|o| o.as_stream().ok()) else {
+            continue;
+        };
+        let Some(rect) = annot
+            .get(b"Rect")
+            .ok()
+            .and_then(|o| super::page::page_box_values(doc, o))
+        else {
+            continue;
+        };
+        let Some(placement) = appearance_placement(doc, &ap.dict, &rect) else {
+            continue;
+        };
+        let mut carry = ParseCarryState::default();
+        extract_form_text(
+            doc,
+            page_id,
+            ap_id,
+            placement,
+            &mut carry,
+            out,
+            &mut Vec::new(),
+            &mut vec![],
+            false,
+        );
+    }
+}
+
+/// How deeply Form XObjects invoking other Form XObjects are followed.
+const MAX_FORM_DEPTH: usize = 8;
+
+/// Extracts the text of one Form XObject invoked under `ctm`, then of the
+/// forms it invokes. `ancestors` holds the forms being processed, to stop
+/// self-referencing documents.
+#[allow(clippy::too_many_arguments)]
 fn extract_form_text(
     doc: &lopdf::Document,
     page_id: ObjectId,
@@ -67,6 +146,9 @@ fn extract_form_text(
     carry: &mut ParseCarryState,
     out: &mut Vec<TextFragment>,
     warnings: &mut Vec<ExtractionWarning>,
+    ancestors: &mut Vec<ObjectId>,
+    // Annotation appearances only use their own resources.
+    page_fonts: bool,
 ) {
     let Some(content) = decode_form_xobject(doc, xobj_id) else {
         warnings.push(ExtractionWarning {
@@ -76,7 +158,11 @@ fn extract_form_text(
         });
         return;
     };
-    let fonts = xobject_fonts(doc, page_id, xobj_id, warnings);
+    let fonts = if page_fonts {
+        xobject_fonts(doc, page_id, xobj_id, warnings)
+    } else {
+        own_fonts(doc, xobj_id, warnings)
+    };
     let extgstates = xobject_extgstates(doc, page_id, xobj_id);
     carry.ctm = multiply_ctm(ctm, xobject_matrix(doc, xobj_id));
     carry.ctm_stack = vec![carry.ctm];
@@ -89,6 +175,57 @@ fn extract_form_text(
         None,
         Some(xobj_id),
     );
+
+    let nested = std::mem::take(&mut carry.do_ctm_map);
+    if nested.is_empty() || ancestors.len() >= MAX_FORM_DEPTH {
+        return;
+    }
+    let names = form_xobject_names(doc, page_id, xobj_id);
+    ancestors.push(xobj_id);
+    for (name, do_ctm) in nested {
+        if let Some(&child) = names.get(&name)
+            && !ancestors.contains(&child)
+            && is_form(doc, child)
+        {
+            extract_form_text(
+                doc, page_id, child, do_ctm, carry, out, warnings, ancestors, page_fonts,
+            );
+        }
+    }
+    ancestors.pop();
+}
+
+fn is_form(doc: &lopdf::Document, id: ObjectId) -> bool {
+    doc.get_object(id)
+        .ok()
+        .and_then(|o| o.as_stream().ok())
+        .and_then(|s| s.dict.get(b"Subtype").ok())
+        .and_then(|o| o.as_name().ok())
+        == Some(b"Form")
+}
+
+/// XObject names visible inside a form: its own, then the page's.
+fn form_xobject_names(
+    doc: &lopdf::Document,
+    page_id: ObjectId,
+    xobj_id: ObjectId,
+) -> HashMap<Vec<u8>, ObjectId> {
+    let mut names = collect_inherited_xobject_name_map(doc, page_id);
+    let own = doc
+        .get_object(xobj_id)
+        .ok()
+        .and_then(|o| o.as_stream().ok())
+        .and_then(|s| s.dict.get(b"Resources").ok())
+        .and_then(|res| resolve_dict(doc, res))
+        .and_then(|res| resolve_dict(doc, res.get(b"XObject").ok()?));
+    if let Some(own) = own {
+        for (name, value) in own.iter() {
+            if let Ok(id) = value.as_reference() {
+                names.insert(name.clone(), id);
+            }
+        }
+    }
+    names
 }
 
 pub(super) fn decode_form_xobject(doc: &lopdf::Document, xobj_id: ObjectId) -> Option<Vec<u8>> {
@@ -152,14 +289,7 @@ pub(super) fn xobject_fonts(
     warnings: &mut Vec<ExtractionWarning>,
 ) -> HashMap<Vec<u8>, crate::extract::FontInfo> {
     let page_fonts = collect_fonts(doc, page_id);
-    let xobj_specific = doc
-        .get_object(xobj_id)
-        .ok()
-        .and_then(|o| o.as_stream().ok())
-        .and_then(|s| s.dict.get(b"Resources").ok())
-        .and_then(|res_ref| resolve_dict(doc, res_ref))
-        .map(|res_dict| collect_fonts_from_resources_verbose(doc, res_dict, warnings))
-        .unwrap_or_default();
+    let xobj_specific = own_fonts(doc, xobj_id, warnings);
 
     if xobj_specific.is_empty() {
         page_fonts
@@ -168,6 +298,21 @@ pub(super) fn xobject_fonts(
         merged.extend(xobj_specific);
         merged
     }
+}
+
+/// Fonts of a Form XObject's own `/Resources`.
+fn own_fonts(
+    doc: &lopdf::Document,
+    xobj_id: ObjectId,
+    warnings: &mut Vec<ExtractionWarning>,
+) -> HashMap<Vec<u8>, crate::extract::FontInfo> {
+    doc.get_object(xobj_id)
+        .ok()
+        .and_then(|o| o.as_stream().ok())
+        .and_then(|s| s.dict.get(b"Resources").ok())
+        .and_then(|res_ref| resolve_dict(doc, res_ref))
+        .map(|res_dict| collect_fonts_from_resources_verbose(doc, res_dict, warnings))
+        .unwrap_or_default()
 }
 
 pub(super) fn xobject_matrix(doc: &lopdf::Document, xobj_id: ObjectId) -> [f32; 6] {

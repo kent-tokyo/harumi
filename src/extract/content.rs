@@ -219,7 +219,8 @@ impl ParseCarryState {
                     self.text_rise = v;
                 }
             }
-            b"Tf" if self.in_bt => {
+            // Text state operators are valid outside BT…ET (PDF spec §9.3).
+            b"Tf" => {
                 let size = pop_number(operands);
                 if let (Some(size), Some(name)) = (size, pop_name(operands)) {
                     self.font_name = name;
@@ -325,6 +326,7 @@ impl ParseCarryState {
         self.tm_origin_set = false;
         self.tm_x_scale = 1.0;
         self.tm_y_scale = 1.0;
+        self.font_size = self.tf_font_size;
         self.tm_matrix = [1.0, 0.0, 0.0, 1.0];
         self.tm_lm_x = 0.0;
         self.tm_lm_y = 0.0;

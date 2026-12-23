@@ -47,6 +47,7 @@ differences are diagnostic; they are not pixel-parity evidence across renderers.
 | Pdfium probe | [`scripts/check-pdfium-render-fixture.sh`](../scripts/check-pdfium-render-fixture.sh), [`docs/fixtures/pdfium-render.json`](fixtures/pdfium-render.json) |
 | Render comparison | [`scripts/compare-render-artifacts.py`](../scripts/compare-render-artifacts.py), [`docs/fixtures/render-compatibility.json`](fixtures/render-compatibility.json) |
 | Real-PDF rendering vs Pdfium and Poppler | [`scripts/check-real-pdf-render-compare.sh`](../scripts/check-real-pdf-render-compare.sh), [`docs/fixtures/real-pdf-render-corpus.json`](fixtures/real-pdf-render-corpus.json), [`docs/fixtures/real-pdf-render-compare.json`](fixtures/real-pdf-render-compare.json) |
+| Extraction over 705 real PDFs | [`scripts/check-extract-corpus.py`](../scripts/check-extract-corpus.py), [`docs/fixtures/extract-corpus.json`](fixtures/extract-corpus.json) |
 | Real-PDF round trip | [`scripts/check-real-pdf-roundtrip.sh`](../scripts/check-real-pdf-roundtrip.sh), [`docs/fixtures/real-pdf-corpus.json`](fixtures/real-pdf-corpus.json), [`docs/fixtures/real-pdf-roundtrip.json`](fixtures/real-pdf-roundtrip.json) |
 | Same-corpus extraction | [`scripts/check-real-pdf-extract-compare.sh`](../scripts/check-real-pdf-extract-compare.sh), [`docs/fixtures/real-pdf-extract-compare.json`](fixtures/real-pdf-extract-compare.json) |
 | Structure editing vs lopdf and pdf_oxide | [`scripts/check-structure-edit-compare.sh`](../scripts/check-structure-edit-compare.sh), [`docs/fixtures/structure-edit-compare.json`](fixtures/structure-edit-compare.json) |
@@ -157,23 +158,23 @@ removal and flattening, and `sign_document_incremental`.
 ## Same-corpus extraction comparison
 
 `scripts/check-real-pdf-extract-compare.sh` extracts every page of the same 16
-PDFs with harumi, `pdf_oxide` 0.3.78 and `unpdf` 0.55.1 (5 in-process runs each,
+PDFs with harumi, `pdf_oxide` 0.3.79 and `unpdf` 0.59.0 (5 in-process runs each,
 median), and compares each output with Poppler `pdftotext` 24.02 as a multiset
 of non-whitespace characters. harumi's text comes from
 `Document::extract_text_ordered`.
 
 | Backend | Char recall | Char precision | Errors | Total median time |
 |---|---:|---:|---:|---:|
-| harumi | 0.612 | 0.953 | 0 | 108 ms |
-| pdf_oxide 0.3.78 | 0.612 | 0.954 | 0 | 256 ms |
-| unpdf 0.55.1 | 0.610 | 0.977 | 0 | 319 ms |
+| harumi | 0.612 | 0.953 | 0 | 91 ms |
+| pdf_oxide 0.3.79 | 0.602 | 0.953 | 0 | 235 ms |
+| unpdf 0.59.0 | 0.610 | 0.977 | 0 | 230 ms |
 
 Reading the numbers:
 
 - All three miss the same ~49k characters in `TAMReview.pdf`, which Poppler
   decodes from glyph names; recall is otherwise close to Poppler for all three.
-- harumi matches the most reference characters (77,577, against 77,556 for
-  pdf_oxide and 77,235 for unpdf) and is about 2.4x faster on this corpus. It
+- harumi matches the most reference characters and is about 2.5x faster on
+  this corpus. It
   extracts Latin ligatures as letters (`ﬁ` → `fi`), like Poppler and pdf_oxide.
 - Poppler without `poppler-data` returns nothing for the six non-embedded Japanese
   files, so they are compared by the `preview` field in the report. harumi and
@@ -193,14 +194,30 @@ spacing (F1 over whitespace-separated words) and line breaks (F1 over lines).
 | Backend | Order | Words F1 | Lines F1 |
 |---|---:|---:|---:|
 | harumi | 1.000 | 0.998 | 0.991 |
-| pdf_oxide 0.3.78 | 0.792 | 0.718 | 0.693 |
-| unpdf 0.55.1 | 0.749 | 0.674 | 0.468 |
+| pdf_oxide 0.3.79 | 0.956 | 0.874 | 0.858 |
+| unpdf 0.59.0 | 0.783 | 0.696 | 0.471 |
 
 The competitors lose most on pages they decode differently (Arabic logical
-order, non-embedded Japanese, the vertical sample) rather than on Latin
+order, non-embedded Japanese) rather than on Latin
 layout: on the two long Latin pages (`tracemonkey.pdf`, `TAMReview.pdf`) the
 three are within 0.02 on order and words, and harumi leads on lines. The Latin
 truth comes from Poppler, so it favours Poppler-like line handling.
+
+### 705 real PDFs
+
+The same three libraries over the 705 pdf.js reference PDFs, scored per file as
+the F1 of their words and Poppler's (NFKC), for the 182 files where Poppler
+reads at least 5 words (2026-12-23, same host):
+
+| Backend | Mean word F1 | Files that fail to open |
+|---|---:|---:|
+| harumi | 0.874 | 1 |
+| pdf_oxide 0.3.79 | 0.870 | 14 |
+| unpdf 0.59.0 | 0.811 | 8 |
+
+harumi and pdf_oxide are effectively level on the mean; neither wins every file.
+`scripts/check-extract-corpus.py` keeps harumi's scores from regressing and
+runs before every release. Poppler is one reader's opinion, not ground truth.
 
 Fixed while adding these metrics: simple-font `/Widths` given as an indirect
 object (and widths or `/W` entries written as reals) were ignored, so every

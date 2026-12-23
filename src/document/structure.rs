@@ -571,7 +571,7 @@ fn read_annotations(doc: &lopdf::Document, page_id: ObjectId) -> Vec<Annotation>
 }
 
 /// The page's `/Annots` array, resolved.
-fn page_annots(doc: &lopdf::Document, page_id: ObjectId) -> Option<Vec<Object>> {
+pub(crate) fn page_annots(doc: &lopdf::Document, page_id: ObjectId) -> Option<Vec<Object>> {
     let page = doc.get_object(page_id).ok()?.as_dict().ok()?;
     match deref(doc, page.get(b"Annots").ok()?)? {
         Object::Array(a) => Some(a.clone()),
@@ -791,7 +791,7 @@ fn widget_field_name(doc: &lopdf::Document, dict: &Dictionary) -> Option<String>
 }
 
 /// The normal appearance stream id, following `/AS` for state dictionaries.
-fn normal_appearance(doc: &lopdf::Document, annot: &Dictionary) -> Option<ObjectId> {
+pub(crate) fn normal_appearance(doc: &lopdf::Document, annot: &Dictionary) -> Option<ObjectId> {
     let ap = annot.get(b"AP").ok().and_then(|o| deref_dict(doc, o))?;
     let n = ap.get(b"N").ok()?;
     let id = n.as_reference().ok()?;
@@ -1041,7 +1041,11 @@ fn make_fonts_indirect(
 
 /// The `cm` matrix that maps the appearance's transformed BBox onto `rect`
 /// (PDF 32000-1 §12.5.5). The form's own `/Matrix` is applied by `Do`.
-fn appearance_placement(doc: &lopdf::Document, ap: &Dictionary, rect: &[f32]) -> Option<[f32; 6]> {
+pub(crate) fn appearance_placement(
+    doc: &lopdf::Document,
+    ap: &Dictionary,
+    rect: &[f32],
+) -> Option<[f32; 6]> {
     let bbox = numbers(doc, ap.get(b"BBox").ok()).filter(|v| v.len() >= 4)?;
     let m = numbers(doc, ap.get(b"Matrix").ok())
         .filter(|v| v.len() >= 6)

@@ -5,46 +5,46 @@
   "runs_per_measurement": 5,
   "backends": {
     "harumi": {
-      "version": "1.26.0",
+      "version": "1.31.0",
       "documents": 16,
       "errors": 0,
       "reference_chars": 126680,
       "matched_chars": 77577,
-      "extracted_chars": 81424,
+      "extracted_chars": 81445,
       "char_recall": 0.6123855383643827,
-      "char_precision": 0.952753487915111,
+      "char_precision": 0.9525078273681625,
       "reference_cjk_chars": 3,
       "matched_cjk_chars": 3,
       "cjk_recall": 1.0,
-      "total_median_ms": 108.36972499999999
+      "total_median_ms": 91.357603
     },
     "pdf_oxide": {
-      "version": "0.3.78",
+      "version": "0.3.79",
       "documents": 16,
       "errors": 0,
       "reference_chars": 126680,
-      "matched_chars": 77556,
-      "extracted_chars": 81302,
-      "char_recall": 0.6122197663403852,
-      "char_precision": 0.9539248726968587,
+      "matched_chars": 76229,
+      "extracted_chars": 79952,
+      "char_recall": 0.6017445532049258,
+      "char_precision": 0.9534345607364418,
       "reference_cjk_chars": 3,
       "matched_cjk_chars": 3,
       "cjk_recall": 1.0,
-      "total_median_ms": 255.47267499999998
+      "total_median_ms": 235.349506
     },
     "unpdf": {
-      "version": "0.55.1",
+      "version": "0.59.0",
       "documents": 16,
       "errors": 0,
       "reference_chars": 126680,
-      "matched_chars": 77235,
+      "matched_chars": 77237,
       "extracted_chars": 79079,
-      "char_recall": 0.6096858225449953,
-      "char_precision": 0.9766815463017995,
+      "char_recall": 0.6097016103568046,
+      "char_precision": 0.9767068374663311,
       "reference_cjk_chars": 3,
       "matched_cjk_chars": 3,
       "cjk_recall": 1.0,
-      "total_median_ms": 318.490423
+      "total_median_ms": 230.41309899999996
     }
   },
   "documents": [
@@ -58,23 +58,23 @@
           "extracted_chars": 68,
           "matched_chars": 68,
           "matched_cjk_chars": 0,
-          "median_ms": 0.609297,
+          "median_ms": 0.48176399999999997,
           "preview": "اﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ اﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ اﻧﻮاع اﳋﻄﻮط اﻟﻌﺮﺑﻴﺔ "
         },
         "pdf_oxide": {
           "error": null,
-          "extracted_chars": 68,
-          "matched_chars": 28,
+          "extracted_chars": 72,
+          "matched_chars": 24,
           "matched_cjk_chars": 0,
-          "median_ms": 2.696828,
-          "preview": "انواع اﳋطوط العربية انواع اﳋطوط العربية انواع اﳋطوط العربية "
+          "median_ms": 1.500336,
+          "preview": "انواع الخطوط العربية انواع الخطوط العربية انواع الخطوط العرب"
         },
         "unpdf": {
           "error": null,
           "extracted_chars": 72,
           "matched_chars": 24,
           "matched_cjk_chars": 0,
-          "median_ms": 1.781974,
+          "median_ms": 0.795265,
           "preview": "انواع الخطوط العربية انواع الخطوط العربية انواع الخطوط العرب"
         }
       }
@@ -89,7 +89,7 @@
           "extracted_chars": 141,
           "matched_chars": 133,
           "matched_cjk_chars": 0,
-          "median_ms": 0.341117,
+          "median_ms": 0.36960299999999996,
           "preview": "1 Helvetica Helvetica Helvetica Helvetica Helvetica 2 Arial "
         },
         "pdf_oxide": {
@@ -97,7 +97,7 @@
           "extracted_chars": 141,
           "matched_chars": 133,
           "matched_cjk_chars": 0,
-          "median_ms": 0.67108,
+          "median_ms": 0.463195,
           "preview": "1 Helvetica Helvetica Helvetica Helvetica Helvetica 2 Arial "
         },
         "unpdf": {
@@ -105,7 +105,7 @@
           "extracted_chars": 141,
           "matched_chars": 133,
           "matched_cjk_chars": 0,
-          "median_ms": 0.33574899999999996,
+          "median_ms": 0.30640399999999995,
           "preview": "1 Helvetica Helvetica Helvetica Helvetica Helvetica 2 Arial "
         }
       }
@@ -120,7 +120,7 @@
           "extracted_chars": 11688,
           "matched_chars": 8106,
           "matched_cjk_chars": 0,
-          "median_ms": 24.898925,
+          "median_ms": 20.568519000000002,
           "preview": "Working Papers on Information Systems ISSN 1535-6078 Overvie"
         },
         "pdf_oxide": {
@@ -128,7 +128,7 @@
           "extracted_chars": 11688,
           "matched_chars": 8106,
           "matched_cjk_chars": 0,
-          "median_ms": 65.779349,
+          "median_ms": 76.340308,
           "preview": "Working Papers on Information Systems ISSN 1535-6078 Overvie"
         },
         "unpdf": {
@@ -136,7 +136,7 @@
           "extracted_chars": 9493,
           "matched_chars": 8106,
           "matched_cjk_chars": 0,
-          "median_ms": 113.907923,
+          "median_ms": 76.20325799999999,
           "preview": "Working Papers on Information Systems ISSN 1535-6078 Overvie"
         }
       }
@@ -151,7 +151,7 @@
           "extracted_chars": 20,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 2.7464299999999997,
+          "median_ms": 3.842743,
           "preview": "(57)【要約】 (81)指定国・地域 AP"
         },
         "pdf_oxide": {
@@ -159,7 +159,7 @@
           "extracted_chars": 20,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.20355800000000002,
+          "median_ms": 0.161441,
           "preview": "(57)【要約】 (81)指定国・地域 AP"
         },
         "unpdf": {
@@ -167,7 +167,7 @@
           "extracted_chars": 20,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.093804,
+          "median_ms": 0.091214,
           "preview": "(57)【要約】 (81)指定国・地域 AP"
         }
       }
@@ -182,7 +182,7 @@
           "extracted_chars": 0,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.326793,
+          "median_ms": 0.32991200000000004,
           "preview": ""
         },
         "pdf_oxide": {
@@ -190,7 +190,7 @@
           "extracted_chars": 0,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.24045499999999997,
+          "median_ms": 0.259668,
           "preview": ""
         },
         "unpdf": {
@@ -198,7 +198,7 @@
           "extracted_chars": 0,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.155137,
+          "median_ms": 0.13620200000000002,
           "preview": ""
         }
       }
@@ -213,23 +213,23 @@
           "extracted_chars": 6,
           "matched_chars": 6,
           "matched_cjk_chars": 0,
-          "median_ms": 0.135036,
+          "median_ms": 0.071062,
           "preview": "Ø°Ø°Ø°"
         },
         "pdf_oxide": {
           "error": null,
-          "extracted_chars": 3,
-          "matched_chars": 0,
+          "extracted_chars": 6,
+          "matched_chars": 6,
           "matched_cjk_chars": 0,
-          "median_ms": 8.668225,
-          "preview": "ذذذ"
+          "median_ms": 0.38427999999999995,
+          "preview": "Ø°Ø°Ø°"
         },
         "unpdf": {
           "error": null,
           "extracted_chars": 6,
           "matched_chars": 6,
           "matched_cjk_chars": 0,
-          "median_ms": 0.101909,
+          "median_ms": 0.06952900000000001,
           "preview": "Ø°Ø°Ø°"
         }
       }
@@ -241,18 +241,18 @@
       "results": {
         "harumi": {
           "error": null,
-          "extracted_chars": 21,
+          "extracted_chars": 42,
           "matched_chars": 21,
           "matched_cjk_chars": 3,
-          "median_ms": 10.291972999999999,
-          "preview": "Example text: 好酸球%(Eos)"
+          "median_ms": 8.064281,
+          "preview": "Example text: 好酸球%(Eos) Example text: 好酸球%(Eos)"
         },
         "pdf_oxide": {
           "error": null,
           "extracted_chars": 42,
           "matched_chars": 21,
           "matched_cjk_chars": 3,
-          "median_ms": 5.969983,
+          "median_ms": 2.633936,
           "preview": "Example text: 好酸球%(Eos) Example text: 好酸球%(Eos)"
         },
         "unpdf": {
@@ -260,7 +260,7 @@
           "extracted_chars": 42,
           "matched_chars": 21,
           "matched_cjk_chars": 3,
-          "median_ms": 14.797357,
+          "median_ms": 9.888677,
           "preview": "Example text: 好酸球%(Eos) Example text: 好酸球%(Eos)"
         }
       }
@@ -275,7 +275,7 @@
           "extracted_chars": 18,
           "matched_chars": 18,
           "matched_cjk_chars": 0,
-          "median_ms": 0.187029,
+          "median_ms": 0.157443,
           "preview": "A FLORA OF CALIFORNIA"
         },
         "pdf_oxide": {
@@ -283,7 +283,7 @@
           "extracted_chars": 18,
           "matched_chars": 18,
           "matched_cjk_chars": 0,
-          "median_ms": 0.825426,
+          "median_ms": 0.29886700000000005,
           "preview": "A FLORA OF CALIFORNIA"
         },
         "unpdf": {
@@ -291,7 +291,7 @@
           "extracted_chars": 18,
           "matched_chars": 18,
           "matched_cjk_chars": 0,
-          "median_ms": 0.38062399999999996,
+          "median_ms": 0.24575200000000003,
           "preview": "A FLORA OF CALIFORNIA"
         }
       }
@@ -306,7 +306,7 @@
           "extracted_chars": 13,
           "matched_chars": 13,
           "matched_cjk_chars": 0,
-          "median_ms": 0.249182,
+          "median_ms": 0.158755,
           "preview": "Cina, il Grande"
         },
         "pdf_oxide": {
@@ -314,7 +314,7 @@
           "extracted_chars": 13,
           "matched_chars": 13,
           "matched_cjk_chars": 0,
-          "median_ms": 0.414716,
+          "median_ms": 0.152175,
           "preview": "Cina, il Grande"
         },
         "unpdf": {
@@ -322,7 +322,7 @@
           "extracted_chars": 13,
           "matched_chars": 13,
           "matched_cjk_chars": 0,
-          "median_ms": 0.41681,
+          "median_ms": 0.26396,
           "preview": "Cina, il Grande"
         }
       }
@@ -337,7 +337,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 1.3190350000000002,
+          "median_ms": 1.150609,
           "preview": "あいうえお"
         },
         "pdf_oxide": {
@@ -345,7 +345,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.185897,
+          "median_ms": 0.075557,
           "preview": "あいうえお"
         },
         "unpdf": {
@@ -353,7 +353,7 @@
           "extracted_chars": 0,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.062574,
+          "median_ms": 0.038169,
           "preview": ""
         }
       }
@@ -368,7 +368,7 @@
           "extracted_chars": 12,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 2.757856,
+          "median_ms": 4.0171850000000004,
           "preview": "あAbstract012"
         },
         "pdf_oxide": {
@@ -376,15 +376,15 @@
           "extracted_chars": 12,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.18600299999999997,
-          "preview": "あAbstract÷øù"
+          "median_ms": 0.148755,
+          "preview": "あAbstract012"
         },
         "unpdf": {
           "error": null,
           "extracted_chars": 9,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.120921,
+          "median_ms": 0.061033000000000004,
           "preview": "あAbstract"
         }
       }
@@ -399,7 +399,7 @@
           "extracted_chars": 12,
           "matched_chars": 7,
           "matched_cjk_chars": 0,
-          "median_ms": 2.079257,
+          "median_ms": 4.08737,
           "preview": "ABC あいうえお 123 1"
         },
         "pdf_oxide": {
@@ -407,7 +407,7 @@
           "extracted_chars": 12,
           "matched_chars": 7,
           "matched_cjk_chars": 0,
-          "median_ms": 0.299564,
+          "median_ms": 0.25828500000000004,
           "preview": "ABC あいうえお123 1"
         },
         "unpdf": {
@@ -415,7 +415,7 @@
           "extracted_chars": 11,
           "matched_chars": 6,
           "matched_cjk_chars": 0,
-          "median_ms": 0.203034,
+          "median_ms": 0.171165,
           "preview": "ABC あいうえお 123"
         }
       }
@@ -430,7 +430,7 @@
           "extracted_chars": 12,
           "matched_chars": 7,
           "matched_cjk_chars": 0,
-          "median_ms": 1.403343,
+          "median_ms": 1.664863,
           "preview": "ABC あいうえお 123 1"
         },
         "pdf_oxide": {
@@ -438,7 +438,7 @@
           "extracted_chars": 12,
           "matched_chars": 7,
           "matched_cjk_chars": 0,
-          "median_ms": 0.44086899999999996,
+          "median_ms": 0.30212,
           "preview": "ABC あいうえお123 1"
         },
         "unpdf": {
@@ -446,7 +446,7 @@
           "extracted_chars": 6,
           "matched_chars": 6,
           "matched_cjk_chars": 0,
-          "median_ms": 0.25352,
+          "median_ms": 0.244846,
           "preview": "ABC 123"
         }
       }
@@ -461,7 +461,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.9939669999999999,
+          "median_ms": 1.32541,
           "preview": "あいうえお"
         },
         "pdf_oxide": {
@@ -469,7 +469,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.098928,
+          "median_ms": 0.105324,
           "preview": "あいうえお"
         },
         "unpdf": {
@@ -477,7 +477,7 @@
           "extracted_chars": 5,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.06663000000000001,
+          "median_ms": 0.063764,
           "preview": "あいうえお"
         }
       }
@@ -492,23 +492,23 @@
           "extracted_chars": 69395,
           "matched_chars": 69198,
           "matched_cjk_chars": 0,
-          "median_ms": 56.598427,
+          "median_ms": 40.107659,
           "preview": "Trace-based Just-in-Time Type Specialization for Dynamic Lan"
         },
         "pdf_oxide": {
           "error": null,
-          "extracted_chars": 69255,
-          "matched_chars": 69223,
+          "extracted_chars": 67898,
+          "matched_chars": 67894,
           "matched_cjk_chars": 0,
-          "median_ms": 168.232287,
+          "median_ms": 151.90983,
           "preview": "Trace-based Just-in-Time Type Specialization for Dynamic Lan"
         },
         "unpdf": {
           "error": null,
           "extracted_chars": 69235,
-          "matched_chars": 68902,
+          "matched_chars": 68904,
           "matched_cjk_chars": 0,
-          "median_ms": 185.416914,
+          "median_ms": 141.609039,
           "preview": "Trace-based Just-in-Time Type Specialization for Dynamic Lan"
         }
       }
@@ -523,7 +523,7 @@
           "extracted_chars": 8,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 3.432058,
+          "median_ms": 4.960425,
           "preview": "あいうえお 日本語"
         },
         "pdf_oxide": {
@@ -531,15 +531,15 @@
           "extracted_chars": 8,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.559507,
-          "preview": "日本語 あいうえお"
+          "median_ms": 0.355429,
+          "preview": "あいうえお 日本語"
         },
         "unpdf": {
           "error": null,
           "extracted_chars": 8,
           "matched_chars": 0,
           "matched_cjk_chars": 0,
-          "median_ms": 0.395543,
+          "median_ms": 0.22482200000000002,
           "preview": "日本語あいうえお"
         }
       }
@@ -559,16 +559,16 @@
       "pdf_oxide": {
         "pages": 15,
         "errors": 0,
-        "order": 0.792157175185832,
-        "words_f1": 0.7181252240800495,
-        "lines_f1": 0.6926344896933132
+        "order": 0.9555555555555555,
+        "words_f1": 0.874094040131776,
+        "lines_f1": 0.8583818035655175
       },
       "unpdf": {
         "pages": 15,
         "errors": 0,
-        "order": 0.7493148018375769,
-        "words_f1": 0.6735719759168035,
-        "lines_f1": 0.4683826683826684
+        "order": 0.7826481351709103,
+        "words_f1": 0.6957941981390258,
+        "lines_f1": 0.47084387758545065
       }
     },
     "pages": [
@@ -585,15 +585,15 @@
           },
           "pdf_oxide": {
             "error": null,
-            "order": 0.9883040935672515,
-            "words_f1": 0.9623545516769335,
-            "lines_f1": 0.838235294117647
+            "order": 1.0,
+            "words_f1": 0.9685534591194969,
+            "lines_f1": 0.9323308270676692
           },
           "unpdf": {
             "error": null,
             "order": 0.9897220275636534,
             "words_f1": 0.9131034482758621,
-            "lines_f1": 0.14285714285714288
+            "lines_f1": 0.1797752808988764
           }
         }
       },
@@ -610,9 +610,9 @@
           },
           "pdf_oxide": {
             "error": null,
-            "order": 0.9822888283378747,
+            "order": 1.0,
             "words_f1": 1.0,
-            "lines_f1": 0.8846153846153846
+            "lines_f1": 0.9433962264150944
           },
           "unpdf": {
             "error": null,
@@ -625,7 +625,7 @@
       {
         "file": "issue6286.pdf",
         "page": 1,
-        "truth_chars": 21,
+        "truth_chars": 42,
         "results": {
           "harumi": {
             "error": null,
@@ -635,14 +635,14 @@
           },
           "pdf_oxide": {
             "error": null,
-            "order": 0.5,
-            "words_f1": 0.6666666666666666,
-            "lines_f1": 0.6666666666666666
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
           },
           "unpdf": {
             "error": null,
-            "order": 0.5,
-            "words_f1": 0.6666666666666666,
+            "order": 1.0,
+            "words_f1": 1.0,
             "lines_f1": 0.0
           }
         }
@@ -710,9 +710,9 @@
           },
           "pdf_oxide": {
             "error": null,
-            "order": 0.0,
-            "words_f1": 0.0,
-            "lines_f1": 0.0
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
           },
           "unpdf": {
             "error": null,
@@ -735,7 +735,7 @@
           },
           "pdf_oxide": {
             "error": null,
-            "order": 0.4117647058823529,
+            "order": 0.33333333333333337,
             "words_f1": 0.0,
             "lines_f1": 0.0
           },
@@ -760,7 +760,7 @@
           },
           "pdf_oxide": {
             "error": null,
-            "order": 0.25,
+            "order": 1.0,
             "words_f1": 1.0,
             "lines_f1": 1.0
           },
@@ -835,9 +835,9 @@
           },
           "pdf_oxide": {
             "error": null,
-            "order": 0.75,
-            "words_f1": 0.0,
-            "lines_f1": 0.0
+            "order": 1.0,
+            "words_f1": 1.0,
+            "lines_f1": 1.0
           },
           "unpdf": {
             "error": null,
@@ -950,10 +950,10 @@
     ]
   },
   "provenance": {
-    "harumi_version": "1.26.0",
-    "git_commit": "4d2a65c95c26cac78bf78691738d2c4320fc7436",
-    "git_describe": "4d2a65c",
-    "git_dirty": false,
+    "harumi_version": "1.31.0",
+    "git_commit": "36221feb5f9e8d0b0ac484bb5ee0b2664ca69825",
+    "git_describe": "36221fe-dirty",
+    "git_dirty": true,
     "build_profile": "release",
     "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)",
     "host": "Linux x86_64",
