@@ -117,7 +117,7 @@ fn name_tree(doc: &lopdf::Document, node: &Object) -> Vec<(Object, Object)> {
             continue;
         };
         if let Some(Object::Array(names)) = dict.get(b"Names").ok().and_then(|o| resolve(doc, o)) {
-            for pair in names.chunks_exact(2) {
+            for pair in names.as_chunks::<2>().0 {
                 out.push((pair[0].clone(), pair[1].clone()));
             }
         }
@@ -354,7 +354,7 @@ impl Document {
             else {
                 continue;
             };
-            for pair in nums.chunks_exact(2) {
+            for pair in nums.as_chunks::<2>().0 {
                 let (Ok(index), Some(Ok(entry))) = (
                     pair[0].as_i64(),
                     resolve(&self.inner, &pair[1]).map(Object::as_dict),
