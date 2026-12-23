@@ -155,6 +155,22 @@ streams, object streams) and incremental save (`save_incremental`) are new in
 harumi 1.30, as are object-level access (`as_lopdf_mut`), annotation listing,
 removal and flattening, and `sign_document_incremental`.
 
+## Redaction
+
+One region covering the whole first page was redacted with harumi's
+`redact_content` and pdf_oxide 0.3.79's `apply_redactions_destructive` on the
+705 pdf.js PDFs (689 that both open unencrypted and harumi reads; 2026-12-23).
+Success means the saved file yields no extractable text.
+
+| Backend | Redacted | Refused | Text left behind |
+|---|---:|---:|---:|
+| harumi | 658 | 31 | 0 |
+| pdf_oxide 0.3.79 | 315 | 374 | 0 |
+
+The libraries make different choices: pdf_oxide blanks covered image pixels and
+clips paths where it can; harumi removes a touched image whole and keeps paths
+that only partly overlap. A text-only check says nothing about those.
+
 ## Same-corpus extraction comparison
 
 `scripts/check-real-pdf-extract-compare.sh` extracts every page of the same 16

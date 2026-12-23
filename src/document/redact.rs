@@ -1,0 +1,785 @@
+//! True redaction: removing text, images and annotations from the page, not
+//! only covering them.
+
+use std::collections::{HashMap, HashSet};
+
+use lopdf::content::{Content, Operation};
+use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
+
+use super::page::PageHandle;
+use super::structure::{read_annotations, remove_annotation_indices};
+use crate::error::{Error, Result};
+use crate::extract::{
+    FontInfo, collect_fonts_from_resources, page_content_streams, page_geometry, resolve_dict,
+    shown_glyphs, transform_page_point,
+};
+
+/// How deeply Form XObjects are followed.
+const MAX_FORM_DEPTH: usize = 12;
+
+/// What [`PageHandle::redact_content`] removed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RedactionReport {
+    /// Glyphs removed from text-showing operators.
+    pub glyphs_removed: usize,
+    /// Image draws removed. An image that only partly overlaps a rectangle is
+    /// removed as a whole.
+    pub images_removed: usize,
+    /// Filled or stroked paths removed because they lie inside a rectangle.
+    pub paths_removed: usize,
+    /// Annotations (including form widgets) removed.
+    pub annotations_removed: usize,
+}
+
+type Matrix = [f32; 6];
+const IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+/// `m` applied first, then `base`.
+fn concat(base: Matrix, m: Matrix) -> Matrix {
+    let [a, b, c, d, e, f] = base;
+    [
+        a * m[0] + c * m[1],
+        b * m[0] + d * m[1],
+        a * m[2] + c * m[3],
+        b * m[2] + d * m[3],
+        a * m[4] + c * m[5] + e,
+        b * m[4] + d * m[5] + f,
+    ]
+}
+
+fn apply(m: Matrix, x: f32, y: f32) -> (f32, f32) {
+    (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
+}
+
+/// `[x0, y0, x1, y1]`
+type Bounds = [f32; 4];
+
+fn bounds_of(m: Matrix, corners: &[(f32, f32)]) -> Bounds {
+    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for &(x, y) in corners {
+        let (px, py) = apply(m, x, y);
+        b = [b[0].min(px), b[1].min(py), b[2].max(px), b[3].max(py)];
+    }
+    b
+}
+
+fn overlaps(areas: &[Bounds], b: Bounds) -> bool {
+    areas
+        .iter()
+        .any(|r| b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1])
+}
+
+fn contains(areas: &[Bounds], b: Bounds) -> bool {
+    areas
+        .iter()
+        .any(|r| b[0] >= r[0] && b[2] <= r[2] && b[1] >= r[1] && b[3] <= r[3])
+}
+
+fn number(o: &Object) -> Option<f32> {
+    match o {
+        Object::Integer(v) => Some(*v as f32),
+        Object::Real(v) => Some(*v as f32),
+        _ => None,
+    }
+}
+
+fn numbers<const N: usize>(operands: &[Object]) -> Option<[f32; N]> {
+    let start = operands.len().checked_sub(N)?;
+    let mut out = [0.0; N];
+    for (slot, o) in out.iter_mut().zip(&operands[start..]) {
+        *slot = number(o)?;
+    }
+    Some(out)
+}
+
+fn refuse(why: impl std::fmt::Display) -> Error {
+    Error::InvalidInput(format!("redact_content() cannot redact this page: {why}"))
+}
+
+#[derive(Clone)]
+struct State {
+    ctm: Matrix,
+    font: Vec<u8>,
+    size: f32,
+    char_spacing: f32,
+    word_spacing: f32,
+    scale: f32,
+    leading: f32,
+    rise: f32,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            ctm: IDENTITY,
+            font: Vec::new(),
+            size: 0.0,
+            char_spacing: 0.0,
+            word_spacing: 0.0,
+            scale: 1.0,
+            leading: 0.0,
+            rise: 0.0,
+        }
+    }
+}
+
+struct Redactor<'a> {
+    doc: &'a mut lopdf::Document,
+    areas: Vec<Bounds>,
+    report: RedactionReport,
+}
+
+/// The rewritten operations of one content stream.
+struct Rewritten {
+    content: Vec<u8>,
+    resources: Dictionary,
+    changed: bool,
+}
+
+/// Fonts of one resource dictionary that glyph positions can be computed for.
+struct Fonts {
+    info: HashMap<Vec<u8>, FontInfo>,
+    unmeasurable: HashSet<Vec<u8>>,
+}
+
+fn sub_dict(doc: &lopdf::Document, res: &Dictionary, key: &[u8]) -> Option<Dictionary> {
+    res.get(key)
+        .ok()
+        .and_then(|o| resolve_dict(doc, o))
+        .cloned()
+}
+
+fn load_fonts(doc: &lopdf::Document, res: &Dictionary) -> Fonts {
+    let info = collect_fonts_from_resources(doc, res);
+    let mut unmeasurable = HashSet::new();
+    if let Some(fonts) = sub_dict(doc, res, b"Font") {
+        for (name, value) in fonts.iter() {
+            let Some(dict) = resolve_dict(doc, value) else {
+                continue;
+            };
+            let subtype = dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok());
+            let base = dict
+                .get(b"BaseFont")
+                .ok()
+                .and_then(|o| o.as_name().ok())
+                .and_then(|n| std::str::from_utf8(n).ok())
+                .unwrap_or("");
+            // Without widths (and no standard metrics) positions are guesses;
+            // Type3 widths are in their own glyph space.
+            let simple = matches!(subtype, Some(b"Type1" | b"MMType1" | b"TrueType"));
+            let no_widths = simple
+                && !dict.has(b"Widths")
+                && crate::std_metrics::StdFont::from_base_font(base).is_none();
+            if no_widths || subtype == Some(b"Type3") {
+                unmeasurable.insert(name.clone());
+            }
+        }
+    }
+    Fonts { info, unmeasurable }
+}
+
+impl Redactor<'_> {
+    /// Rewrites one content stream, starting from `state`.
+    fn rewrite(
+        &mut self,
+        content: &[u8],
+        mut resources: Dictionary,
+        mut state: State,
+        depth: usize,
+    ) -> Result<Rewritten> {
+        let operations = Content::decode_strict(content)
+            .map_err(|e| refuse(format!("unreadable content stream ({e})")))?
+            .operations;
+        let fonts = load_fonts(self.doc, &resources);
+        let mut xobjects = sub_dict(self.doc, &resources, b"XObject").unwrap_or_default();
+        let extgstates = sub_dict(self.doc, &resources, b"ExtGState").unwrap_or_default();
+        let mut stack: Vec<State> = Vec::new();
+        let (mut tm, mut tlm) = (IDENTITY, IDENTITY);
+        let mut out: Vec<Operation> = Vec::with_capacity(operations.len());
+        let mut changed = false;
+        // Indices in `out` of the open BDC/BMC operators, and those that
+        // enclose removed content.
+        let mut marked: Vec<usize> = Vec::new();
+        let mut tainted: HashSet<usize> = HashSet::new();
+        // The path under construction.
+        let mut path_start: Option<usize> = None;
+        let mut path: Vec<(f32, f32)> = Vec::new();
+        let mut clips = false;
+        let mut dropped_names: HashSet<Vec<u8>> = HashSet::new();
+
+        for op in operations {
+            let name = op.operator.clone();
+            let args = &op.operands;
+            let mut removed_here = false;
+            match name.as_str() {
+                "q" => stack.push(state.clone()),
+                "Q" => {
+                    if let Some(s) = stack.pop() {
+                        state = s;
+                    }
+                }
+                "cm" => {
+                    if let Some(m) = numbers::<6>(args) {
+                        state.ctm = concat(state.ctm, m);
+                    }
+                }
+                "BT" => (tm, tlm) = (IDENTITY, IDENTITY),
+                "Tc" => state.char_spacing = numbers::<1>(args).map_or(0.0, |v| v[0]),
+                "Tw" => state.word_spacing = numbers::<1>(args).map_or(0.0, |v| v[0]),
+                "Tz" => state.scale = numbers::<1>(args).map_or(1.0, |v| v[0] / 100.0),
+                "TL" => state.leading = numbers::<1>(args).map_or(0.0, |v| v[0]),
+                "Ts" => state.rise = numbers::<1>(args).map_or(0.0, |v| v[0]),
+                "Tf" => {
+                    if let [.., Object::Name(font), size] = args.as_slice() {
+                        state.font = font.clone();
+                        state.size = number(size).unwrap_or(0.0);
+                    }
+                }
+                "gs" => {
+                    if let Some(Object::Name(gs)) = args.first()
+                        && let Ok(gs) = extgstates.get(gs)
+                        && resolve_dict(self.doc, gs).is_some_and(|d| d.has(b"Font"))
+                    {
+                        return Err(refuse("a graphics state dictionary sets the font"));
+                    }
+                }
+                "Td" | "TD" => {
+                    if let Some([x, y]) = numbers::<2>(args) {
+                        if name == "TD" {
+                            state.leading = -y;
+                        }
+                        tlm = concat(tlm, [1.0, 0.0, 0.0, 1.0, x, y]);
+                        tm = tlm;
+                    }
+                }
+                "Tm" => {
+                    if let Some(m) = numbers::<6>(args) {
+                        (tm, tlm) = (m, m);
+                    }
+                }
+                "T*" => {
+                    tlm = concat(tlm, [1.0, 0.0, 0.0, 1.0, 0.0, -state.leading]);
+                    tm = tlm;
+                }
+                "Tj" | "TJ" | "'" | "\"" => {
+                    // `'` and `"` move to the next line first.
+                    let mut prefix = Vec::new();
+                    if name == "\""
+                        && let [aw, ac, _] = args.as_slice()
+                    {
+                        state.word_spacing = number(aw).unwrap_or(0.0);
+                        state.char_spacing = number(ac).unwrap_or(0.0);
+                        prefix.push(Operation::new("Tw", vec![aw.clone()]));
+                        prefix.push(Operation::new("Tc", vec![ac.clone()]));
+                    }
+                    if name == "'" || name == "\"" {
+                        tlm = concat(tlm, [1.0, 0.0, 0.0, 1.0, 0.0, -state.leading]);
+                        tm = tlm;
+                        prefix.push(Operation::new("T*", vec![]));
+                    }
+                    let items = match args.last() {
+                        Some(Object::Array(a)) if name == "TJ" => a.clone(),
+                        Some(s @ Object::String(..)) => vec![s.clone()],
+                        _ => Vec::new(),
+                    };
+                    let (items, removed) = self.show(&items, &state, &mut tm, &fonts)?;
+                    if removed > 0 {
+                        self.report.glyphs_removed += removed;
+                        out.append(&mut prefix);
+                        out.push(Operation::new("TJ", vec![Object::Array(items)]));
+                        tainted.extend(marked.iter().copied());
+                        changed = true;
+                        continue;
+                    }
+                }
+                "Do" => {
+                    if let Some(Object::Name(xname)) = args.first() {
+                        match self.draw(xname, &xobjects, &resources, &state, depth)? {
+                            Draw::Keep => {}
+                            Draw::Drop => {
+                                removed_here = true;
+                                dropped_names.insert(xname.clone());
+                            }
+                            Draw::Replace(id) => {
+                                let mut n = 0;
+                                let mut new_name = format!("HrR{n}").into_bytes();
+                                while xobjects.has(&new_name) {
+                                    n += 1;
+                                    new_name = format!("HrR{n}").into_bytes();
+                                }
+                                xobjects.set(new_name.clone(), Object::Reference(id));
+                                dropped_names.insert(xname.clone());
+                                out.push(Operation::new("Do", vec![Object::Name(new_name)]));
+                                tainted.extend(marked.iter().copied());
+                                changed = true;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                "BI" => {
+                    // An inline image covers the unit square.
+                    let unit = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
+                    if overlaps(&self.areas, bounds_of(state.ctm, &unit)) {
+                        self.report.images_removed += 1;
+                        removed_here = true;
+                    }
+                }
+                "BMC" | "BDC" => marked.push(out.len()),
+                "EMC" => {
+                    marked.pop();
+                }
+                "m" | "l" | "c" | "v" | "y" | "re" | "h" => {
+                    path_start.get_or_insert(out.len());
+                    if name == "re" {
+                        if let Some([x, y, w, h]) = numbers::<4>(args) {
+                            for (px, py) in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
+                                path.push(apply(state.ctm, px, py));
+                            }
+                        }
+                    } else {
+                        for pair in args.chunks(2) {
+                            if let [x, y] = pair
+                                && let (Some(x), Some(y)) = (number(x), number(y))
+                            {
+                                path.push(apply(state.ctm, x, y));
+                            }
+                        }
+                    }
+                }
+                "W" | "W*" => clips = true,
+                "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" => {
+                    let start = path_start.take();
+                    let inside =
+                        !path.is_empty() && contains(&self.areas, bounds_of(IDENTITY, &path));
+                    path.clear();
+                    if std::mem::take(&mut clips) {
+                        // Clipping paths affect what follows; keep them.
+                    } else if inside
+                        && name != "n"
+                        && let Some(start) = start
+                    {
+                        out.truncate(start);
+                        self.report.paths_removed += 1;
+                        changed = true;
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            if removed_here {
+                tainted.extend(marked.iter().copied());
+                changed = true;
+                continue;
+            }
+            out.push(op);
+        }
+
+        // Marked content around removed text may repeat it as replacement or
+        // alternate text: keep the tag, drop its properties.
+        for index in tainted {
+            if let Some(op) = out.get_mut(index)
+                && op.operator == "BDC"
+            {
+                op.operator = "BMC".into();
+                op.operands.truncate(1);
+            }
+        }
+
+        // A form the page never draws can still hold the removed text.
+        if depth == 0 {
+            let drawn: HashSet<&[u8]> = out
+                .iter()
+                .filter(|op| op.operator == "Do")
+                .filter_map(|op| op.operands.first()?.as_name().ok())
+                .collect();
+            let unused: Vec<Vec<u8>> = xobjects
+                .iter()
+                .filter(|(name, value)| {
+                    !drawn.contains(name.as_slice())
+                        && value
+                            .as_reference()
+                            .ok()
+                            .and_then(|id| self.doc.get_object(id).and_then(Object::as_stream).ok())
+                            .and_then(|s| s.dict.get(b"Subtype").and_then(Object::as_name).ok())
+                            == Some(b"Form")
+                })
+                .map(|(name, _)| name.clone())
+                .collect();
+            for name in unused {
+                xobjects.remove(&name);
+                changed = true;
+            }
+        }
+
+        if changed {
+            let still_drawn: HashSet<Vec<u8>> = out
+                .iter()
+                .filter(|op| op.operator == "Do")
+                .filter_map(|op| op.operands.first()?.as_name().ok().map(<[u8]>::to_vec))
+                .collect();
+            for name in dropped_names.difference(&still_drawn) {
+                xobjects.remove(name);
+            }
+            if !xobjects.is_empty() || resources.has(b"XObject") {
+                resources.set("XObject", Object::Dictionary(xobjects));
+            }
+        }
+        let content = Content { operations: out }
+            .encode()
+            .map_err(|e| refuse(format!("could not re-encode content ({e})")))?;
+        Ok(Rewritten {
+            content,
+            resources,
+            changed,
+        })
+    }
+
+    /// Advances `tm` over the strings of a text-showing operator and returns
+    /// its `TJ` array without the glyphs inside the areas.
+    fn show(
+        &self,
+        items: &[Object],
+        state: &State,
+        tm: &mut Matrix,
+        fonts: &Fonts,
+    ) -> Result<(Vec<Object>, usize)> {
+        let mut out = Vec::new();
+        let mut removed = 0;
+        let mut shift = 0.0f32;
+        for item in items {
+            let Object::String(bytes, format) = item else {
+                if let Some(kern) = number(item) {
+                    let font = fonts.info.get(&state.font);
+                    let t = -kern / 1000.0 * state.size;
+                    *tm = concat(
+                        *tm,
+                        if font.is_some_and(|f| f.vertical) {
+                            [1.0, 0.0, 0.0, 1.0, 0.0, t]
+                        } else {
+                            [1.0, 0.0, 0.0, 1.0, t * state.scale, 0.0]
+                        },
+                    );
+                    out.push(item.clone());
+                }
+                continue;
+            };
+            if bytes.is_empty() {
+                continue;
+            }
+            let name = String::from_utf8_lossy(&state.font).into_owned();
+            if fonts.unmeasurable.contains(&state.font) {
+                return Err(refuse(format!(
+                    "glyph positions of font /{name} are unknown"
+                )));
+            }
+            let Some(font) = fonts.info.get(&state.font) else {
+                return Err(refuse(format!("text uses the unsupported font /{name}")));
+            };
+            let glyphs = shown_glyphs(bytes, font);
+            if glyphs.iter().map(|g| g.len).sum::<usize>() != bytes.len() {
+                return Err(refuse(format!(
+                    "a string of font /{name} cannot be split into glyphs"
+                )));
+            }
+            let mut offset = 0;
+            let mut kept: Vec<u8> = Vec::new();
+            for g in &glyphs {
+                let code = &bytes[offset..offset + g.len];
+                offset += g.len;
+                let spacing =
+                    state.char_spacing + if g.is_space { state.word_spacing } else { 0.0 };
+                let size = state.size;
+                let (dx, dy, corners) = if font.vertical {
+                    let height = g.w1y * size;
+                    let corners = [
+                        (-size * 0.5, 0.0),
+                        (size * 0.5, 0.0),
+                        (-size * 0.5, height),
+                        (size * 0.5, height),
+                    ];
+                    (0.0, height + spacing, corners)
+                } else {
+                    let width = g.w0 * size * state.scale;
+                    let bottom = state.rise + font.descent.min(-0.2) * size;
+                    let top = state.rise + font.ascent.max(0.8) * size;
+                    let corners = [(0.0, bottom), (width, bottom), (0.0, top), (width, top)];
+                    ((g.w0 * size + spacing) * state.scale, 0.0, corners)
+                };
+                let bounds = bounds_of(concat(state.ctm, *tm), &corners);
+                *tm = concat(*tm, [1.0, 0.0, 0.0, 1.0, dx, dy]);
+                // A zero-width glyph still occupies its position.
+                let bounds = [
+                    bounds[0],
+                    bounds[1],
+                    bounds[2].max(bounds[0] + 0.01),
+                    bounds[3].max(bounds[1] + 0.01),
+                ];
+                if overlaps(&self.areas, bounds) {
+                    removed += 1;
+                    if !kept.is_empty() {
+                        out.push(Object::String(std::mem::take(&mut kept), *format));
+                    }
+                    // Keep the following glyphs where they were.
+                    if size != 0.0 {
+                        let advance = if font.vertical {
+                            dy
+                        } else {
+                            g.w0 * size + spacing
+                        };
+                        shift -= advance * 1000.0 / size;
+                    }
+                } else {
+                    if shift != 0.0 {
+                        out.push(crate::pdf_real(shift));
+                        shift = 0.0;
+                    }
+                    kept.extend_from_slice(code);
+                }
+            }
+            if !kept.is_empty() {
+                out.push(Object::String(kept, *format));
+            }
+        }
+        if shift != 0.0 {
+            out.push(crate::pdf_real(shift));
+        }
+        if out.is_empty() {
+            out.push(Object::String(Vec::new(), StringFormat::Literal));
+        }
+        Ok((out, removed))
+    }
+
+    /// Decides what happens to a `Do` of `name`.
+    fn draw(
+        &mut self,
+        name: &[u8],
+        xobjects: &Dictionary,
+        resources: &Dictionary,
+        state: &State,
+        depth: usize,
+    ) -> Result<Draw> {
+        let Ok(id) = xobjects.get(name).and_then(Object::as_reference) else {
+            return Ok(Draw::Keep);
+        };
+        let Ok(stream) = self.doc.get_object(id).and_then(Object::as_stream) else {
+            return Ok(Draw::Keep);
+        };
+        let mut stream = stream.clone();
+        match stream.dict.get(b"Subtype").and_then(Object::as_name) {
+            Ok(b"Image") => {
+                let unit = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
+                if overlaps(&self.areas, bounds_of(state.ctm, &unit)) {
+                    self.report.images_removed += 1;
+                    return Ok(Draw::Drop);
+                }
+                Ok(Draw::Keep)
+            }
+            Ok(b"Form") => {
+                if depth >= MAX_FORM_DEPTH {
+                    return Err(refuse("form XObjects are nested too deeply"));
+                }
+                if stream.dict.has(b"Filter") {
+                    stream
+                        .decompress()
+                        .map_err(|e| refuse(format!("unreadable form XObject ({e})")))?;
+                }
+                let matrix = stream
+                    .dict
+                    .get(b"Matrix")
+                    .and_then(Object::as_array)
+                    .ok()
+                    .and_then(|a| numbers::<6>(a))
+                    .unwrap_or(IDENTITY);
+                let own = stream
+                    .dict
+                    .get(b"Resources")
+                    .ok()
+                    .and_then(|o| resolve_dict(self.doc, o))
+                    .cloned();
+                let mut inner = state.clone();
+                inner.ctm = concat(state.ctm, matrix);
+                let result = self.rewrite(
+                    &stream.content,
+                    own.unwrap_or_else(|| resources.clone()),
+                    inner,
+                    depth + 1,
+                )?;
+                if !result.changed {
+                    return Ok(Draw::Keep);
+                }
+                let mut dict = stream.dict.clone();
+                dict.remove(b"Filter");
+                dict.remove(b"DecodeParms");
+                dict.set("Resources", Object::Dictionary(result.resources));
+                let mut new = Stream::new(dict, result.content);
+                let _ = new.compress();
+                Ok(Draw::Replace(self.doc.add_object(Object::Stream(new))))
+            }
+            _ => Ok(Draw::Keep),
+        }
+    }
+}
+
+enum Draw {
+    Keep,
+    Drop,
+    Replace(ObjectId),
+}
+
+/// The page's `/Resources`, inherited from an ancestor if need be.
+fn page_resources(doc: &lopdf::Document, page_id: ObjectId) -> Dictionary {
+    let mut current = page_id;
+    for _ in 0..32 {
+        let Ok(dict) = doc.get_object(current).and_then(Object::as_dict) else {
+            break;
+        };
+        if let Ok(res) = dict.get(b"Resources") {
+            return resolve_dict(doc, res).cloned().unwrap_or_default();
+        }
+        let Ok(parent) = dict.get(b"Parent").and_then(Object::as_reference) else {
+            break;
+        };
+        current = parent;
+    }
+    Dictionary::new()
+}
+
+impl PageHandle<'_> {
+    /// Permanently removes what lies inside `rects` from the page and paints
+    /// those areas black.
+    ///
+    /// Each rectangle is `[x, y, width, height]` in the page's user space, as
+    /// for [`add_rect`](Self::add_rect). Removed: every glyph whose box touches
+    /// a rectangle (the following text does not move), every image that touches
+    /// one (the whole image), filled or stroked paths lying inside one,
+    /// annotations and form fields overlapping one, and the same inside Form
+    /// XObjects. Marked-content replacement text around removed content, the
+    /// document's structure tree and the page thumbnail are dropped too. The
+    /// next [`save`](crate::Document::save) discards the old objects;
+    /// [`save_incremental`](crate::Document::save_incremental) is refused,
+    /// because it would keep the original bytes.
+    ///
+    /// Not covered: bookmarks, document metadata and attachments (see
+    /// [`Document::sanitize`](crate::Document::sanitize)), text in tiling
+    /// patterns, and vector outlines that only partly overlap a rectangle.
+    ///
+    /// # Errors
+    /// Returns [`Error::InvalidInput`] without changing the page when the
+    /// content cannot be read reliably (for example a font whose glyph
+    /// positions are unknown), rather than leaving text behind.
+    ///
+    /// # Example
+    /// ```no_run
+    /// # fn main() -> harumi::Result<()> {
+    /// let mut doc = harumi::Document::from_file("in.pdf")?;
+    /// doc.page(1)?.redact_content(&[[72.0, 700.0, 200.0, 14.0]])?;
+    /// doc.save("redacted.pdf")?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn redact_content(&mut self, rects: &[[f32; 4]]) -> Result<RedactionReport> {
+        for r in rects {
+            if !r.iter().all(|v| v.is_finite()) || r[2] <= 0.0 || r[3] <= 0.0 {
+                return Err(Error::InvalidInput(
+                    "redact_content() needs finite rectangles with a positive size".into(),
+                ));
+            }
+        }
+        let page_id = self.page_id;
+        let areas: Vec<Bounds> = rects
+            .iter()
+            .map(|r| [r[0], r[1], r[0] + r[2], r[1] + r[3]])
+            .collect();
+        let content = page_content_streams(&self.doc.inner, page_id).join(&b'\n');
+        let resources = page_resources(&self.doc.inner, page_id);
+        // Objects added by a refused attempt are dropped again.
+        let max_id = self.doc.inner.max_id;
+
+        let mut redactor = Redactor {
+            doc: &mut self.doc.inner,
+            areas: areas.clone(),
+            report: RedactionReport::default(),
+        };
+        let result = redactor.rewrite(&content, resources, State::default(), 0);
+        let mut report = redactor.report;
+        let rewritten = match result {
+            Ok(r) => r,
+            Err(e) => {
+                self.doc.inner.objects.retain(|id, _| id.0 <= max_id);
+                return Err(e);
+            }
+        };
+
+        // Restore the initial graphics state, then paint the areas.
+        let mut content = b"q\n".to_vec();
+        content.extend_from_slice(&rewritten.content);
+        let ops = Content::decode_strict(&rewritten.content)
+            .map_err(|e| refuse(format!("unreadable content stream ({e})")))?
+            .operations;
+        let open = ops
+            .iter()
+            .fold(0usize, |depth, op| match op.operator.as_str() {
+                "q" => depth + 1,
+                "Q" => depth.saturating_sub(1),
+                _ => depth,
+            });
+        content.extend_from_slice("\nQ".repeat(open + 1).as_bytes());
+        content.extend_from_slice(b"\nq 0 g\n");
+        for r in rects {
+            content.extend_from_slice(
+                format!("{} {} {} {} re f\n", r[0], r[1], r[2], r[3]).as_bytes(),
+            );
+        }
+        content.extend_from_slice(b"Q\n");
+
+        let mut stream = Stream::new(Dictionary::new(), content);
+        let _ = stream.compress();
+        let content_id = self.doc.inner.add_object(Object::Stream(stream));
+
+        // Annotation rectangles are reported in page-local coordinates.
+        let geometry = page_geometry(&self.doc.inner, page_id);
+        let local: Vec<Bounds> = areas
+            .iter()
+            .map(|a| {
+                let p = transform_page_point(geometry, a[0], a[1]);
+                let q = transform_page_point(geometry, a[2], a[3]);
+                [p.0.min(q.0), p.1.min(q.1), p.0.max(q.0), p.1.max(q.1)]
+            })
+            .collect();
+        let annotations: HashSet<usize> = read_annotations(&self.doc.inner, page_id)
+            .iter()
+            .filter(|a| {
+                let [x, y, w, h] = a.rect;
+                overlaps(&local, [x, y, x + w, y + h])
+            })
+            .map(|a| a.index)
+            .collect();
+        if !annotations.is_empty() {
+            report.annotations_removed =
+                remove_annotation_indices(&mut self.doc.inner, page_id, &annotations);
+        }
+
+        let page = self.doc.inner.get_object_mut(page_id)?.as_dict_mut()?;
+        page.set("Contents", Object::Reference(content_id));
+        page.set("Resources", Object::Dictionary(rewritten.resources));
+        page.remove(b"Thumb");
+        page.remove(b"PieceInfo");
+        if report != RedactionReport::default()
+            && let Ok(root) = self
+                .doc
+                .inner
+                .trailer
+                .get(b"Root")
+                .and_then(Object::as_reference)
+            && let Ok(catalog) = self.doc.inner.get_object_mut(root)?.as_dict_mut()
+        {
+            // The structure tree can repeat the removed text.
+            catalog.remove(b"StructTreeRoot");
+            catalog.remove(b"MarkInfo");
+        }
+        self.doc.redacted = true;
+        Ok(report)
+    }
+}

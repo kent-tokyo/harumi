@@ -17,7 +17,9 @@ mod metadata;
 mod outline;
 mod page;
 mod pages;
+mod redact;
 mod replace_passes;
+mod sanitize;
 mod save;
 pub(crate) mod structure;
 mod types;
@@ -29,6 +31,8 @@ pub use helpers::{
 pub use links::{Link, LinkTarget};
 pub use outline::OutlineItem;
 pub use page::{PageHandle, VerticalAlign};
+pub use redact::RedactionReport;
+pub use sanitize::{PageLabel, PageLabelStyle, SanitizeReport};
 pub use structure::{Annotation, FlattenReport, SaveOptions};
 pub use types::{
     AttachmentInfo, BatchEntry, BoxFitOptions, Color, Document, FieldType, FitOptions, FitResult,
