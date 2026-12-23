@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HTML nesting deeper than 256 elements is flattened, SVG nesting deeper than
   256 is rejected, and tables are limited to 1000 columns.
 
+### Changed
+- Faster text extraction: about 40% less total time on 705 real PDFs, with
+  identical output. `/ToUnicode` CMaps are decompressed and tokenised once per
+  font, and content stream tokenising and glyph decoding allocate less.
+- Faster rendering of large images, especially 1/2/4-bit images, image masks
+  and heavily reduced scans, with unchanged pixels.
+
 ## [1.32.0] — 2026-12-23
 
 ### Added

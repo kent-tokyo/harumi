@@ -61,6 +61,34 @@ impl Samples {
     fn max(&self) -> f32 {
         ((1u64 << self.bpc) - 1) as f32
     }
+
+    /// The samples of component 0 along row `y` of a single-component image
+    /// of at most 8 bits, one byte each; the same values as [`Self::get`].
+    fn unpack_row(&self, y: usize, out: &mut [u8]) {
+        let bpc = self.bpc as usize;
+        let row = self.data.get(y * self.stride()..).unwrap_or(&[]);
+        match bpc {
+            8 => {
+                let n = out.len().min(row.len());
+                out[..n].copy_from_slice(&row[..n]);
+                out[n..].fill(0);
+            }
+            1 | 2 | 4 => {
+                let mask = (1u8 << bpc) - 1;
+                for (i, chunk) in out.chunks_mut(8 / bpc).enumerate() {
+                    let byte = row.get(i).copied().unwrap_or(0);
+                    for (k, v) in chunk.iter_mut().enumerate() {
+                        *v = (byte >> (8 - bpc * (k + 1))) & mask;
+                    }
+                }
+            }
+            _ => {
+                for (x, v) in out.iter_mut().enumerate() {
+                    *v = self.get(x, y, 0) as u8;
+                }
+            }
+        }
+    }
 }
 
 /// Image dictionary keys, with inline-image abbreviations expanded.
@@ -725,13 +753,16 @@ impl<'a> Renderer<'a> {
         let stride = s.stride();
         let fast = s.bpc == 8 && color_key.is_none() && s.data.len() >= stride * h;
         let plain_rgb = identity_decode && ncomp == 3 && matches!(cs, ColorSpace::Rgb);
-        if fast && let Some(lut) = &lut {
-            // 8-bit single component: one table lookup per pixel.
+        if color_key.is_none()
+            && let Some(lut) = &lut
+        {
+            // Single component up to 8 bits: one table lookup per pixel.
+            let table: Vec<[u8; 4]> = lut.iter().map(|c| [c[0], c[1], c[2], 255]).collect();
+            let mut row = vec![0u8; w];
             for (y, out) in rgba.chunks_exact_mut(w * 4).enumerate() {
-                let row = &s.data[y * stride..][..w];
-                for (px, &v) in out.as_chunks_mut::<4>().0.iter_mut().zip(row) {
-                    let c = lut[v as usize];
-                    *px = [c[0], c[1], c[2], 255];
+                s.unpack_row(y, &mut row);
+                for (px, &v) in out.as_chunks_mut::<4>().0.iter_mut().zip(&row) {
+                    *px = table[v as usize];
                 }
             }
         } else if fast && plain_rgb {
@@ -743,6 +774,10 @@ impl<'a> Renderer<'a> {
             }
         } else {
             let mut comps = vec![0f32; ncomp];
+            // Runs of one colour are common and the conversion is not cheap.
+            let mut raw = vec![0u32; ncomp];
+            let mut last_raw = vec![0u32; ncomp];
+            let mut last_rgb = None;
             for y in 0..h {
                 for x in 0..w {
                     let o = (y * w + x) * 4;
@@ -755,12 +790,23 @@ impl<'a> Renderer<'a> {
                             s.get(x, y, 2) as u8,
                         ]
                     } else {
-                        for (c, slot) in comps.iter_mut().enumerate() {
-                            let d = decode[c];
-                            *slot = d[0] + s.get(x, y, c) as f32 * (d[1] - d[0]) / max;
+                        for (c, value) in raw.iter_mut().enumerate() {
+                            *value = s.get(x, y, c);
                         }
-                        let c = cs.to_rgb(&comps).unwrap_or([0.0, 0.0, 0.0]);
-                        [to_u8(c[0]), to_u8(c[1]), to_u8(c[2])]
+                        match last_rgb {
+                            Some(rgb) if raw == last_raw => rgb,
+                            _ => {
+                                for (c, slot) in comps.iter_mut().enumerate() {
+                                    let d = decode[c];
+                                    *slot = d[0] + raw[c] as f32 * (d[1] - d[0]) / max;
+                                }
+                                let c = cs.to_rgb(&comps).unwrap_or([0.0, 0.0, 0.0]);
+                                let rgb = [to_u8(c[0]), to_u8(c[1]), to_u8(c[2])];
+                                last_raw.copy_from_slice(&raw);
+                                last_rgb = Some(rgb);
+                                rgb
+                            }
+                        }
                     };
                     rgba[o..o + 3].copy_from_slice(&rgb);
                     rgba[o + 3] = 255;
@@ -831,24 +877,22 @@ impl<'a> Renderer<'a> {
         };
         if let Some(alpha) = alpha {
             let (mw, mh) = (alpha.0 as usize, alpha.1 as usize);
-            for y in 0..h {
+            // The mask column of each image column (nearest sample).
+            let columns: Vec<usize> = (0..w).map(|x| (x * mw / w).min(mw - 1)).collect();
+            for (y, out) in rgba.chunks_exact_mut(w.max(1) * 4).enumerate() {
                 let my = (y * mh / h).min(mh - 1);
-                for x in 0..w {
-                    let mx = (x * mw / w).min(mw - 1);
-                    let a = alpha.2[my * mw + mx];
-                    let o = (y * w + x) * 4;
-                    rgba[o + 3] = ((rgba[o + 3] as u16 * a as u16 + 127) / 255) as u8;
+                let row = &alpha.2[my * mw..][..mw];
+                for (px, &mx) in out.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
+                    px[3] = ((px[3] as u16 * row[mx] as u16 + 127) / 255) as u8;
                 }
             }
         }
-        // Premultiply.
+        // Premultiply (alpha 255 leaves a colour unchanged; without the
+        // test for it the loop vectorises).
         for px in rgba.as_chunks_mut::<4>().0 {
-            let a = px[3] as u16;
-            if a != 255 {
-                for c in &mut px[..3] {
-                    *c = ((*c as u16 * a + 127) / 255) as u8;
-                }
-            }
+            let [r, g, b, a] = *px;
+            let scale = |c: u8| ((c as u16 * a as u16 + 127) / 255) as u8;
+            *px = [scale(r), scale(g), scale(b), a];
         }
         Some(Pixmap::from_vec(
             rgba,
@@ -872,20 +916,32 @@ impl<'a> Renderer<'a> {
             .filter(|v| v.len() >= 2)
             .map(|v| [v[0], v[1]]);
         let (w, h) = (s.width as usize, s.height as usize);
-        let mut out = Vec::with_capacity(w * h);
-        for y in 0..h {
-            for x in 0..w {
-                let raw = s.get(x, y, 0) as f32 / max;
-                let a = if soft {
-                    let d = decode.unwrap_or([0.0, 1.0]);
-                    d[0] + raw * (d[1] - d[0])
-                } else {
-                    // Stencil: sample 1 masks out, unless /Decode [1 0].
-                    let inverted = decode.is_some_and(|d| d[0] > d[1]);
-                    let masked = (raw >= 0.5) != inverted;
-                    if masked { 0.0 } else { 1.0 }
-                };
-                out.push((a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
+        let alpha = |sample: u32| {
+            let raw = sample as f32 / max;
+            let a = if soft {
+                let d = decode.unwrap_or([0.0, 1.0]);
+                d[0] + raw * (d[1] - d[0])
+            } else {
+                // Stencil: sample 1 masks out, unless /Decode [1 0].
+                let inverted = decode.is_some_and(|d| d[0] > d[1]);
+                let masked = (raw >= 0.5) != inverted;
+                if masked { 0.0 } else { 1.0 }
+            };
+            (a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+        };
+        let mut out = vec![0u8; w * h];
+        if s.ncomp == 1 && s.bpc <= 8 && w > 0 {
+            let table: Vec<u8> = (0..1u32 << s.bpc).map(alpha).collect();
+            let mut row = vec![0u8; w];
+            for (y, out) in out.chunks_exact_mut(w).enumerate() {
+                s.unpack_row(y, &mut row);
+                for (a, &v) in out.iter_mut().zip(&row) {
+                    *a = table[v as usize];
+                }
+            }
+        } else {
+            for (i, a) in out.iter_mut().enumerate() {
+                *a = alpha(s.get(i % w, i / w, 0));
             }
         }
         Some((s.width, s.height, out))
@@ -1049,44 +1105,88 @@ fn stencil_pixmap(s: &Samples, dict: &Dictionary, res: &Res) -> Option<Pixmap> {
     let (w, h) = (s.width as usize, s.height as usize);
     let max = s.max();
     let mut data = vec![0u8; w * h * 4];
-    for y in 0..h {
-        for x in 0..w {
-            // Sample 0 paints, unless /Decode [1 0].
-            let one = s.get(x, y, 0) as f32 >= max / 2.0;
-            if one == inverted {
-                let o = (y * w + x) * 4;
-                data[o..o + 4].copy_from_slice(&[255, 255, 255, 255]);
+    // Sample 0 paints, unless /Decode [1 0].
+    let paints = |sample: u32| (sample as f32 >= max / 2.0) == inverted;
+    if s.ncomp == 1 && s.bpc <= 8 && w > 0 {
+        let table: Vec<[u8; 4]> = (0..1u32 << s.bpc)
+            .map(|v| if paints(v) { [255; 4] } else { [0; 4] })
+            .collect();
+        let mut row = vec![0u8; w];
+        for (y, out) in data.chunks_exact_mut(w * 4).enumerate() {
+            s.unpack_row(y, &mut row);
+            for (px, &v) in out.as_chunks_mut::<4>().0.iter_mut().zip(&row) {
+                *px = table[v as usize];
+            }
+        }
+    } else {
+        for (i, px) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if paints(s.get(i % w, i / w, 0)) {
+                *px = [255; 4];
             }
         }
     }
     Pixmap::from_vec(data, IntSize::from_wh(s.width, s.height)?)
 }
 
+/// Add each pixel of `block` to `sum`.
+#[inline(always)]
+fn add_pixels(sum: &mut [u32; 4], block: &[u8]) {
+    let mut s = *sum;
+    for px in block.as_chunks::<4>().0 {
+        for c in 0..4 {
+            s[c] += u32::from(px[c]);
+        }
+    }
+    *sum = s;
+}
+
+/// [`add_pixels`] for each `N`-byte block of `row`.
+fn add_blocks<const N: usize>(acc: &mut [[u32; 4]], row: &[u8]) {
+    let (blocks, rest) = row.as_chunks::<N>();
+    for (sum, block) in acc.iter_mut().zip(blocks) {
+        add_pixels(sum, block);
+    }
+    if let Some(sum) = acc.get_mut(blocks.len()) {
+        add_pixels(sum, rest);
+    }
+}
+
 /// Average `kx` × `ky` blocks (premultiplied RGBA).
 fn box_reduce(src: &Pixmap, kx: u32, ky: u32) -> Pixmap {
-    let (w, h) = (src.width(), src.height());
+    let (w, h) = (src.width() as usize, src.height() as usize);
+    let (kx, ky) = (kx as usize, ky as usize);
     let nw = w.div_ceil(kx).max(1);
     let nh = h.div_ceil(ky).max(1);
-    let mut out = Pixmap::new(nw, nh).expect("non-empty");
-    let sd = src.data();
-    let od = out.data_mut();
-    for oy in 0..nh {
-        for ox in 0..nw {
-            let mut acc = [0u32; 4];
-            let mut n = 0u32;
-            for y in oy * ky..((oy + 1) * ky).min(h) {
-                let row = (y * w) as usize * 4;
-                for x in ox * kx..((ox + 1) * kx).min(w) {
-                    let i = row + x as usize * 4;
-                    for c in 0..4 {
-                        acc[c] += sd[i + c] as u32;
+    let mut out = Pixmap::new(nw as u32, nh as u32).expect("non-empty");
+    // Source rows are summed one at a time, in memory order.
+    let mut acc = vec![[0u32; 4]; nw];
+    let mut rows = src.data().chunks_exact(w * 4);
+    for (oy, out_row) in out.data_mut().chunks_exact_mut(nw * 4).enumerate() {
+        acc.fill([0; 4]);
+        for row in rows.by_ref().take(ky) {
+            // A block width known at compile time sums much faster.
+            match kx {
+                2 => add_blocks::<8>(&mut acc, row),
+                3 => add_blocks::<12>(&mut acc, row),
+                4 => add_blocks::<16>(&mut acc, row),
+                _ => {
+                    for (sum, block) in acc.iter_mut().zip(row.chunks(kx * 4)) {
+                        add_pixels(sum, block);
                     }
-                    n += 1;
                 }
             }
-            let o = (oy * nw + ox) as usize * 4;
+        }
+        let height = ky.min(h - oy * ky);
+        for (ox, (px, sum)) in out_row
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(&acc)
+            .enumerate()
+        {
+            let n = (kx.min(w - ox * kx) * height).max(1) as u32;
             for c in 0..4 {
-                od[o + c] = ((acc[c] + n / 2) / n.max(1)) as u8;
+                px[c] = ((sum[c] + n / 2) / n) as u8;
             }
         }
     }

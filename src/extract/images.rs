@@ -70,7 +70,7 @@ pub(crate) fn extract_image_bboxes_from_page(
         let mut i = 0;
         while i < tokens.len() {
             if let Token::Keyword(kw) = &tokens[i].0 {
-                match kw.as_slice() {
+                match *kw {
                     b"q" => {
                         ctm_stack.push(ctm);
                     }
