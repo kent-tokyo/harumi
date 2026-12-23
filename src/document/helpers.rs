@@ -1147,6 +1147,27 @@ pub(crate) fn wrap_paragraph_with_fallback(
 /// mutating any document state.  Used by [`crate::Document::fit_text_to_box`].
 ///
 /// `line_height = fs * 1.2` — matches the constant in `replace_text_fragments_opts`.
+/// Scales `font_size` down until `width(font_size) <= max_width`, stopping at
+/// `min_font_size`.
+pub(super) fn shrink_to_width(
+    mut font_size: f32,
+    max_width: f32,
+    min_font_size: f32,
+    width: impl Fn(f32) -> f32,
+) -> f32 {
+    loop {
+        let w = width(font_size);
+        if w <= max_width || font_size <= min_font_size {
+            return font_size;
+        }
+        // `next_down` keeps the loop finite when rounding leaves the width a
+        // hair above `max_width`.
+        font_size = (font_size * max_width / w)
+            .min(font_size.next_down())
+            .max(min_font_size);
+    }
+}
+
 pub(super) fn plan_text_fit(
     text: &str,
     face: &Face<'_>,
@@ -1165,14 +1186,7 @@ pub(super) fn plan_text_fit(
     let (lines, fs, status) = match opts.overflow {
         OverflowPolicy::Shrink => {
             // No wrap — shrink until single line fits in width.
-            let mut fs = fs0;
-            loop {
-                let w = text_width_with_face(text, face, fs);
-                if w <= rw || fs <= min_fs {
-                    break;
-                }
-                fs = (fs * rw / w).max(min_fs);
-            }
+            let fs = shrink_to_width(fs0, rw, min_fs, |fs| text_width_with_face(text, face, fs));
             let status = if fs < fs0 {
                 if fs <= min_fs {
                     PlacementStatus::ShrunkToMin
@@ -1198,7 +1212,7 @@ pub(super) fn plan_text_fit(
                     break;
                 }
                 let factor = rh / total_h;
-                fs = (fs * factor).max(min_fs);
+                fs = (fs * factor).min(fs.next_down()).max(min_fs);
                 lines = if opts.wrap {
                     wrap_paragraph(text, face, fs, rw)
                 } else {
@@ -1868,6 +1882,19 @@ pub(super) fn find_unique(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 mod tests {
     use super::super::types::Document;
     use super::*;
+
+    #[test]
+    fn shrink_to_width_terminates_when_rounding_stalls() {
+        // A width one ulp above the limit used to leave the size unchanged.
+        let fs = shrink_to_width(12.0, 120.0, 6.0, |fs| {
+            if fs >= 12.0 {
+                120.0_f32.next_up()
+            } else {
+                100.0
+            }
+        });
+        assert!(fs < 12.0 && fs > 11.99, "{fs}");
+    }
 
     #[test]
     fn document_is_send() {

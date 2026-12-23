@@ -1,4 +1,5 @@
 mod dest;
+mod fragment_replace;
 pub(crate) mod helpers;
 mod links;
 mod outline;

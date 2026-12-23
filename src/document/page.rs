@@ -4,6 +4,7 @@ use crate::{
 };
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 
+use super::fragment_replace::{Placement, SuppressTargets, suppress_ops_in_object};
 use super::helpers::{
     append_annotation_to_page, build_link_annot_base, build_markup_annot, check_finite,
     check_positive_size, parse_box_array, pdf_text_string, prepend_to_contents, read_page_box,
@@ -50,104 +51,6 @@ fn validate_dash_pattern(array: &[f32], phase: f32, label: &str) -> Result<()> {
         )));
     }
     Ok(())
-}
-
-/// Count how many `Tj`/`TJ` operators in an object's stream have their
-/// end-offset in `target_op_ends`, without modifying the stream.
-fn count_ops_in_object(
-    doc: &lopdf::Document,
-    obj_id: lopdf::ObjectId,
-    target_op_ends: &std::collections::HashSet<usize>,
-) -> usize {
-    let Ok(obj) = doc.get_object(obj_id) else {
-        return 0;
-    };
-    let Ok(stream) = obj.as_stream() else {
-        return 0;
-    };
-    let stream_bytes = if stream.dict.get(b"Filter").is_ok() {
-        let mut owned = stream.clone();
-        if owned.decompress().is_err() {
-            return 0;
-        }
-        owned.content
-    } else {
-        stream.content.clone()
-    };
-    crate::replace::parse_ops(&stream_bytes)
-        .iter()
-        .filter(|op| {
-            (op.keyword == b"Tj" || op.keyword == b"TJ") && target_op_ends.contains(&op.end)
-        })
-        .count()
-}
-
-/// Decompress an object's stream, suppress all `Tj`/`TJ` operators whose
-/// `parse_ops` end-offset is in `target_op_ends` by replacing them with
-/// `() Tj`, and write the rebuilt bytes back.  Returns the count of
-/// operators suppressed.  A no-op (returns 0) if the object cannot be
-/// found, is not a stream, or cannot be decompressed.
-fn suppress_ops_in_object(
-    doc: &mut lopdf::Document,
-    obj_id: lopdf::ObjectId,
-    target_op_ends: &std::collections::HashSet<usize>,
-) -> usize {
-    use lopdf::Object;
-
-    let stream_bytes = {
-        let Ok(obj) = doc.get_object(obj_id) else {
-            return 0;
-        };
-        let Ok(stream) = obj.as_stream() else {
-            return 0;
-        };
-        if stream.dict.get(b"Filter").is_ok() {
-            let mut owned = stream.clone();
-            if owned.decompress().is_err() {
-                return 0;
-            }
-            owned.content
-        } else {
-            stream.content.clone()
-        }
-    };
-
-    let ops = crate::replace::parse_ops(&stream_bytes);
-    let mut new_bytes: Vec<u8> = Vec::with_capacity(stream_bytes.len() + 64);
-    let mut prev_end = 0usize;
-    let mut suppressed = 0usize;
-
-    for op in &ops {
-        if op.start > prev_end {
-            new_bytes.extend_from_slice(&stream_bytes[prev_end..op.start]);
-        }
-        let is_target =
-            (op.keyword == b"Tj" || op.keyword == b"TJ") && target_op_ends.contains(&op.end);
-        if is_target {
-            new_bytes.extend_from_slice(b"() Tj");
-            suppressed += 1;
-        } else {
-            new_bytes.extend_from_slice(&stream_bytes[op.start..op.end]);
-        }
-        prev_end = op.end;
-    }
-    if prev_end < stream_bytes.len() {
-        new_bytes.extend_from_slice(&stream_bytes[prev_end..]);
-    }
-
-    if suppressed > 0
-        && let Ok(obj) = doc.get_object_mut(obj_id)
-        && let Ok(stream) = obj.as_stream_mut()
-    {
-        stream.dict.remove(b"Filter");
-        stream.dict.remove(b"DecodeParms");
-        stream
-            .dict
-            .set("Length", Object::Integer(new_bytes.len() as i64));
-        stream.content = new_bytes;
-        stream.allows_compression = false;
-    }
-    suppressed
 }
 
 impl<'doc> PageHandle<'doc> {
@@ -919,118 +822,19 @@ impl<'doc> PageHandle<'doc> {
         font: FontHandle,
         opts: FragmentReplaceOpts,
     ) -> Result<usize> {
-        use std::collections::{HashMap, HashSet};
-
         if self.doc.raw_fonts.get(font.0 as usize).is_none() {
             return Err(Error::InvalidFont(font.0));
         }
 
-        let mut total_suppressed = 0usize;
+        let mut targets = SuppressTargets::default();
+        targets.add(fragments);
+        let total_suppressed = targets.apply(&mut self.doc.inner, self.page_id, opts.dry_run);
 
-        // --- Page content stream suppression ---
-        let mut by_stream: HashMap<usize, HashSet<usize>> = HashMap::new();
-        for frag in fragments {
-            if let (Some(sidx), Some(_), Some(op_end)) =
-                (frag.source_stream, frag.source_op_start, frag.source_op_end)
-            {
-                by_stream.entry(sidx).or_default().insert(op_end);
-            }
-        }
-        let stream_ids = crate::extract::page_content_stream_ids(&self.doc.inner, self.page_id);
-        for (stream_idx, target_op_ends) in &by_stream {
-            let Some(&stream_id) = stream_ids.get(*stream_idx) else {
-                continue;
-            };
-            total_suppressed += if opts.dry_run {
-                count_ops_in_object(&self.doc.inner, stream_id, target_op_ends)
-            } else {
-                suppress_ops_in_object(&mut self.doc.inner, stream_id, target_op_ends)
-            };
-        }
-
-        // --- Form XObject stream suppression ---
-        let mut by_xobj: HashMap<(u32, u16), HashSet<usize>> = HashMap::new();
-        for frag in fragments {
-            if let (Some(xobj_id), Some(_), Some(op_end)) = (
-                frag.source_xobject,
-                frag.source_op_start,
-                frag.source_op_end,
-            ) {
-                by_xobj.entry(xobj_id).or_default().insert(op_end);
-            }
-        }
-        for (xobj_id, target_op_ends) in &by_xobj {
-            total_suppressed += if opts.dry_run {
-                count_ops_in_object(&self.doc.inner, *xobj_id, target_op_ends)
-            } else {
-                suppress_ops_in_object(&mut self.doc.inner, *xobj_id, target_op_ends)
-            };
-        }
-
-        // --- New text placement (skipped in dry-run mode) ---
+        // New text placement (skipped in dry-run mode).
         if !opts.dry_run && !new_text.is_empty() && total_suppressed > 0 {
-            let anchor = fragments
-                .iter()
-                .find(|f| f.source_stream.is_some() || f.source_xobject.is_some())
-                .or_else(|| fragments.first());
-            if let Some(frag) = anchor {
-                let fs_initial = opts.font_size.unwrap_or(frag.font_size).max(1.0);
-                let ax = frag.x;
-                let ay = frag.y + opts.y_offset;
-                let color = opts.color.unwrap_or(Color::Rgb([0.0, 0.0, 0.0]));
-
-                // Compute font size (shrink-to-fit) and line-wrap in one block so
-                // the TTF face is parsed only once instead of twice.
-                let (fs, lines): (f32, Vec<String>) = if let Some(max_w) = opts.max_width {
-                    let font_bytes = &self.doc.raw_fonts[font.0 as usize].ttf_bytes;
-                    let opt_face = Face::parse(font_bytes, 0).ok();
-                    let fs = if opts.shrink_to_fit {
-                        let min_fs = opts.min_font_size.max(1.0);
-                        let mut candidate = fs_initial;
-                        loop {
-                            let w = opt_face
-                                .as_ref()
-                                .map(|f| {
-                                    super::helpers::text_width_with_face(new_text, f, candidate)
-                                })
-                                .unwrap_or(max_w);
-                            if w <= max_w || candidate <= min_fs {
-                                break;
-                            }
-                            candidate = (candidate * max_w / w).max(min_fs);
-                        }
-                        candidate
-                    } else {
-                        fs_initial
-                    };
-                    let lines = if let Some(face) = opt_face.as_ref() {
-                        wrap_paragraph(new_text, face, fs, max_w)
-                    } else {
-                        vec![new_text.to_owned()]
-                    };
-                    (fs, lines)
-                } else {
-                    (fs_initial, vec![new_text.to_owned()])
-                };
-
-                let line_height = fs * 1.2;
-                for (i, line) in lines.iter().enumerate() {
-                    let ly = ay - i as f32 * line_height;
-                    self.push_op(PendingOp::Text(PendingText {
-                        font,
-                        text: line.clone(),
-                        x: ax,
-                        y: ly,
-                        font_size: fs,
-                        render_mode: 0,
-                        color,
-                        opacity: 1.0,
-                        rotation_degrees: 0.0,
-                        bold: false,
-                        italic: false,
-                        char_spacing: 0.0,
-                    }));
-                }
+            let font_bytes = &self.doc.raw_fonts[font.0 as usize].ttf_bytes;
+            if let Some(placement) = Placement::plan(font_bytes, fragments, new_text, &opts) {
+                self.push_placement(font, placement);
             }
         }
 
@@ -1072,156 +876,15 @@ impl<'doc> PageHandle<'doc> {
         font: FontHandle,
         opts: FragmentReplaceOpts,
     ) -> Result<usize> {
-        use std::collections::{HashMap, HashSet};
-
-        if self.doc.raw_fonts.get(font.0 as usize).is_none() {
-            return Err(Error::InvalidFont(font.0));
-        }
-
-        // Pre-collect ALL targets across ALL entries before any stream is written.
-        let mut by_stream: HashMap<usize, HashSet<usize>> = HashMap::new();
-        let mut by_xobj: HashMap<(u32, u16), HashSet<usize>> = HashMap::new();
-
-        for (fragments, _) in entries {
-            for frag in *fragments {
-                if let (Some(sidx), Some(_), Some(op_end)) =
-                    (frag.source_stream, frag.source_op_start, frag.source_op_end)
-                {
-                    by_stream.entry(sidx).or_default().insert(op_end);
-                }
-                if let (Some(xobj_id), Some(_), Some(op_end)) = (
-                    frag.source_xobject,
-                    frag.source_op_start,
-                    frag.source_op_end,
-                ) {
-                    by_xobj.entry(xobj_id).or_default().insert(op_end);
-                }
-            }
-        }
-
-        // Single pass per stream — no offset shift between entries.
-        let mut total_suppressed = 0usize;
-        let stream_ids = crate::extract::page_content_stream_ids(&self.doc.inner, self.page_id);
-
-        for (stream_idx, target_op_ends) in &by_stream {
-            let Some(&stream_id) = stream_ids.get(*stream_idx) else {
-                continue;
-            };
-            total_suppressed += if opts.dry_run {
-                count_ops_in_object(&self.doc.inner, stream_id, target_op_ends)
-            } else {
-                suppress_ops_in_object(&mut self.doc.inner, stream_id, target_op_ends)
-            };
-        }
-        for (xobj_id, target_op_ends) in &by_xobj {
-            total_suppressed += if opts.dry_run {
-                count_ops_in_object(&self.doc.inner, *xobj_id, target_op_ends)
-            } else {
-                suppress_ops_in_object(&mut self.doc.inner, *xobj_id, target_op_ends)
-            };
-        }
-
-        if opts.dry_run {
-            return Ok(total_suppressed);
-        }
-
-        // Pre-compute text placements (immutable borrows only — kept in a Vec
-        // so push_op's mutable borrow of self doesn't conflict).
-        struct EntryPlacement {
-            x: f32,
-            lines: Vec<(f32, String)>, // (y, text) per line
-            fs: f32,
-            color: Color,
-        }
-
-        let placements: Vec<EntryPlacement> = {
-            let font_bytes = &self.doc.raw_fonts[font.0 as usize].ttf_bytes;
-            let face = Face::parse(font_bytes, 0).ok();
-
-            let mut result = Vec::new();
-            for (fragments, new_text) in entries {
-                if new_text.is_empty() {
-                    continue;
-                }
-                let anchor = fragments
-                    .iter()
-                    .find(|f| f.source_stream.is_some() || f.source_xobject.is_some())
-                    .or_else(|| fragments.first());
-                let Some(frag) = anchor else { continue };
-
-                let fs_initial = opts.font_size.unwrap_or(frag.font_size).max(1.0);
-                let ay = frag.y + opts.y_offset;
-                let color = opts.color.unwrap_or(Color::Rgb([0.0, 0.0, 0.0]));
-
-                let fs = if opts.shrink_to_fit {
-                    if let Some(max_w) = opts.max_width {
-                        let min_fs = opts.min_font_size.max(1.0);
-                        let mut candidate = fs_initial;
-                        loop {
-                            let w = face
-                                .as_ref()
-                                .map(|f| {
-                                    super::helpers::text_width_with_face(new_text, f, candidate)
-                                })
-                                .unwrap_or(max_w);
-                            if w <= max_w || candidate <= min_fs {
-                                break;
-                            }
-                            candidate = (candidate * max_w / w).max(min_fs);
-                        }
-                        candidate
-                    } else {
-                        fs_initial
-                    }
-                } else {
-                    fs_initial
-                };
-
-                let text_lines: Vec<String> =
-                    if let (Some(max_w), Some(face)) = (opts.max_width, face.as_ref()) {
-                        wrap_paragraph(new_text, face, fs, max_w)
-                    } else {
-                        vec![(*new_text).to_owned()]
-                    };
-
-                let line_height = fs * 1.2;
-                let lines = text_lines
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, l)| (ay - i as f32 * line_height, l))
-                    .collect();
-
-                result.push(EntryPlacement {
-                    x: frag.x,
-                    lines,
-                    fs,
-                    color,
-                });
-            }
-            result
-        }; // immutable borrows (font_bytes, face) released here
-
-        // Mutable phase: queue PendingOp::Text for each placement.
-        for p in placements {
-            for (ly, line) in p.lines {
-                self.push_op(PendingOp::Text(PendingText {
-                    font,
-                    text: line,
-                    x: p.x,
-                    y: ly,
-                    font_size: p.fs,
-                    render_mode: 0,
-                    color: p.color,
-                    opacity: 1.0,
-                    rotation_degrees: 0.0,
-                    bold: false,
-                    italic: false,
-                    char_spacing: 0.0,
-                }));
-            }
-        }
-
-        Ok(total_suppressed)
+        let entries: Vec<super::types::BatchEntry<'_>> = entries
+            .iter()
+            .map(|&(fragments, new_text)| super::types::BatchEntry {
+                fragments,
+                new_text,
+                opts: opts.clone(),
+            })
+            .collect();
+        self.replace_text_fragments_batch_opts(&entries, font)
     }
 
     /// Batch replacement where each entry carries its own [`FragmentReplaceOpts`].
@@ -1230,151 +893,32 @@ impl<'doc> PageHandle<'doc> {
         entries: &[super::types::BatchEntry<'_>],
         font: crate::font::FontHandle,
     ) -> crate::error::Result<usize> {
-        use super::types::Color;
-        use std::collections::{HashMap, HashSet};
-
         if self.doc.raw_fonts.get(font.0 as usize).is_none() {
-            return Err(crate::error::Error::InvalidFont(font.0));
+            return Err(Error::InvalidFont(font.0));
         }
 
-        let mut by_stream: HashMap<usize, HashSet<usize>> = HashMap::new();
-        let mut by_xobj: HashMap<(u32, u16), HashSet<usize>> = HashMap::new();
-        let any_dry_run = entries.iter().any(|e| e.opts.dry_run);
-
+        // Pre-collect ALL targets across ALL entries before any stream is written,
+        // so that each stream is rewritten once and no offset shifts between entries.
+        let mut targets = SuppressTargets::default();
         for entry in entries {
-            for frag in entry.fragments {
-                if let (Some(sidx), Some(_), Some(op_end)) =
-                    (frag.source_stream, frag.source_op_start, frag.source_op_end)
-                {
-                    by_stream.entry(sidx).or_default().insert(op_end);
-                }
-                if let (Some(xobj_id), Some(_), Some(op_end)) = (
-                    frag.source_xobject,
-                    frag.source_op_start,
-                    frag.source_op_end,
-                ) {
-                    by_xobj.entry(xobj_id).or_default().insert(op_end);
-                }
-            }
+            targets.add(entry.fragments);
         }
-
-        let mut total_suppressed = 0usize;
-        let stream_ids = crate::extract::page_content_stream_ids(&self.doc.inner, self.page_id);
-
-        for (stream_idx, target_op_ends) in &by_stream {
-            let Some(&stream_id) = stream_ids.get(*stream_idx) else {
-                continue;
-            };
-            total_suppressed += if any_dry_run {
-                count_ops_in_object(&self.doc.inner, stream_id, target_op_ends)
-            } else {
-                suppress_ops_in_object(&mut self.doc.inner, stream_id, target_op_ends)
-            };
-        }
-        for (xobj_id, target_op_ends) in &by_xobj {
-            total_suppressed += if any_dry_run {
-                count_ops_in_object(&self.doc.inner, *xobj_id, target_op_ends)
-            } else {
-                suppress_ops_in_object(&mut self.doc.inner, *xobj_id, target_op_ends)
-            };
-        }
-
-        if any_dry_run {
+        let dry_run = entries.iter().any(|e| e.opts.dry_run);
+        let total_suppressed = targets.apply(&mut self.doc.inner, self.page_id, dry_run);
+        if dry_run {
             return Ok(total_suppressed);
         }
 
-        struct EntryPlacement {
-            x: f32,
-            lines: Vec<(f32, String)>,
-            fs: f32,
-            color: Color,
+        let font_bytes = &self.doc.raw_fonts[font.0 as usize].ttf_bytes;
+        let placements: Vec<Placement> = entries
+            .iter()
+            .filter(|entry| !entry.new_text.is_empty())
+            .filter_map(|e| Placement::plan(font_bytes, e.fragments, e.new_text, &e.opts))
+            .collect();
+        for placement in placements {
+            self.push_placement(font, placement);
         }
 
-        let placements: Vec<EntryPlacement> = {
-            let font_bytes = &self.doc.raw_fonts[font.0 as usize].ttf_bytes;
-            let face = Face::parse(font_bytes, 0).ok();
-            let mut result = Vec::new();
-            for entry in entries {
-                if entry.new_text.is_empty() {
-                    continue;
-                }
-                let opts = &entry.opts;
-                let anchor = entry
-                    .fragments
-                    .iter()
-                    .find(|f| f.source_stream.is_some() || f.source_xobject.is_some())
-                    .or_else(|| entry.fragments.first());
-                let Some(frag) = anchor else { continue };
-                let fs_initial = opts.font_size.unwrap_or(frag.font_size).max(1.0);
-                let ay = frag.y + opts.y_offset;
-                let color = opts.color.unwrap_or(Color::Rgb([0.0, 0.0, 0.0]));
-                let fs = if opts.shrink_to_fit {
-                    if let Some(max_w) = opts.max_width {
-                        let min_fs = opts.min_font_size.max(1.0);
-                        let mut candidate = fs_initial;
-                        loop {
-                            let w = face
-                                .as_ref()
-                                .map(|f| {
-                                    super::helpers::text_width_with_face(
-                                        entry.new_text,
-                                        f,
-                                        candidate,
-                                    )
-                                })
-                                .unwrap_or(max_w);
-                            if w <= max_w || candidate <= min_fs {
-                                break;
-                            }
-                            candidate = (candidate * max_w / w).max(min_fs);
-                        }
-                        candidate
-                    } else {
-                        fs_initial
-                    }
-                } else {
-                    fs_initial
-                };
-                let text_lines: Vec<String> =
-                    if let (Some(max_w), Some(face)) = (opts.max_width, face.as_ref()) {
-                        super::helpers::wrap_paragraph(entry.new_text, face, fs, max_w)
-                    } else {
-                        vec![entry.new_text.to_owned()]
-                    };
-                let line_height = fs * 1.2;
-                let lines = text_lines
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, l)| (ay - i as f32 * line_height, l))
-                    .collect();
-                result.push(EntryPlacement {
-                    x: frag.x,
-                    lines,
-                    fs,
-                    color,
-                });
-            }
-            result
-        };
-
-        for p in placements {
-            for (ly, line) in p.lines {
-                self.push_op(PendingOp::Text(PendingText {
-                    font,
-                    text: line,
-                    x: p.x,
-                    y: ly,
-                    font_size: p.fs,
-                    render_mode: 0,
-                    color: p.color,
-                    opacity: 1.0,
-                    rotation_degrees: 0.0,
-                    bold: false,
-                    italic: false,
-                    char_spacing: 0.0,
-                }));
-            }
-        }
         Ok(total_suppressed)
     }
 
@@ -2110,6 +1654,26 @@ impl<'doc> PageHandle<'doc> {
     }
 
     // -----------------------------------------------------------------------
+
+    /// Queues the lines of one fragment replacement as black-or-coloured text.
+    fn push_placement(&mut self, font: FontHandle, placement: Placement) {
+        for (y, text) in placement.lines {
+            self.push_op(PendingOp::Text(PendingText {
+                font,
+                text,
+                x: placement.x,
+                y,
+                font_size: placement.font_size,
+                render_mode: 0,
+                color: placement.color,
+                opacity: 1.0,
+                rotation_degrees: 0.0,
+                bold: false,
+                italic: false,
+                char_spacing: 0.0,
+            }));
+        }
+    }
 
     fn push_op(&mut self, op: PendingOp) {
         let page_id = self.page_id;
