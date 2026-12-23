@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed panics on malformed CMaps, image sizes, width arrays, `/Rotate`, page
   insertion, deeply nested HTML and SVG, and huge table spans. `render_page`
   returns an error instead of panicking inside the rasterizer.
+- harumi-mcp rejects paths that a symbolic link takes outside its working
+  directory, and reports a failing tool call instead of exiting.
+- harumi-ai no longer follows HTTP redirects, which would forward the API key,
+  and keeps rasterization temporary files in a private directory.
 - HTML nesting deeper than 256 elements is flattened, SVG nesting deeper than
   256 is rejected, and tables are limited to 1000 columns.
 

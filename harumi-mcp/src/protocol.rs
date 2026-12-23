@@ -99,7 +99,15 @@ pub(super) fn handle_line(line: &str) -> Option<serde_json::Value> {
                 return Some(rpc_error(id, INVALID_PARAMS, "Missing tool name"));
             };
             let args = params.and_then(|p| p.get("arguments")).cloned();
-            match call_tool(tool_name, args) {
+            // A panic on one malformed input must not take the server down.
+            let called =
+                std::panic::catch_unwind(|| call_tool(tool_name, args)).unwrap_or_else(|_| {
+                    Some(error_response(
+                        "INTERNAL_ERROR",
+                        "the tool failed on this input",
+                    ))
+                });
+            match called {
                 Some(payload) => rpc_result(id, tool_call_result(payload)),
                 None => rpc_error(id, INVALID_PARAMS, &format!("Unknown tool: {tool_name}")),
             }

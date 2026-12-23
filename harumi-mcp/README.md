@@ -31,7 +31,8 @@ The server communicates over stdio. Configure the command in your MCP client:
 
 ## Tools
 
-All paths are local filesystem paths. Page numbers are 1-based.
+All paths are relative to the server's working directory. Absolute paths, `..`
+and symbolic links that lead outside it are rejected. Page numbers are 1-based.
 
 | Tool | Purpose | Main inputs |
 |---|---|---|

@@ -80,6 +80,25 @@ pub trait VisionProvider: Send + Sync {
     ) -> Result<Vec<LayoutCorrection>>;
 }
 
+struct TempDir(PathBuf);
+
+impl TempDir {
+    /// Creates `path`, failing if it already exists.
+    fn create(path: PathBuf) -> std::io::Result<Self> {
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Rasterize one PDF page to PNG using Poppler's `pdftoppm`.
 pub(crate) async fn rasterize_page_png(
     pdf_bytes: &[u8],
@@ -95,9 +114,10 @@ pub(crate) async fn rasterize_page_png(
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     );
-    let base = std::env::temp_dir().join(format!("harumi_ai_{nonce}"));
-    let input = base.with_extension("pdf");
-    let prefix = PathBuf::from(format!("{}_page", base.display()));
+    // A directory only this user can read, removed on every return path.
+    let dir = TempDir::create(std::env::temp_dir().join(format!("harumi_ai_{nonce}")))?;
+    let input = dir.0.join("input.pdf");
+    let prefix = dir.0.join("page");
 
     std::fs::write(&input, pdf_bytes)?;
 
@@ -128,8 +148,6 @@ pub(crate) async fn rasterize_page_png(
         }
     };
 
-    let _ = std::fs::remove_file(&input);
-
     if !status.success() {
         return Err(Error::Translator(format!(
             "{} failed rasterizing page {}",
@@ -143,7 +161,6 @@ pub(crate) async fn rasterize_page_png(
     ];
     for candidate in candidates {
         if let Ok(bytes) = std::fs::read(&candidate) {
-            let _ = std::fs::remove_file(&candidate);
             return Ok(bytes);
         }
     }

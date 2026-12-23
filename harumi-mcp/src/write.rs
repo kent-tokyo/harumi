@@ -21,13 +21,13 @@ pub(super) fn rotate_page(params: Option<serde_json::Value>) -> serde_json::Valu
             if p == 0 {
                 return error_response("INVALID_PARAMS", "Page number must be >= 1 (1-indexed)");
             }
-            p as u32
+            u32::try_from(p).unwrap_or(u32::MAX)
         }
         None => return error_response("INVALID_PARAMS", "Missing required parameter: page"),
     };
 
     let degrees = match params.get("degrees").and_then(|p| p.as_i64()) {
-        Some(d) => d as i32,
+        Some(d) => i32::try_from(d).unwrap_or(0),
         None => return error_response("INVALID_PARAMS", "Missing required parameter: degrees"),
     };
 
@@ -99,7 +99,7 @@ pub(super) fn add_invisible_text(params: Option<serde_json::Value>) -> serde_jso
             if p == 0 {
                 return error_response("INVALID_PARAMS", "Page number must be >= 1 (1-indexed)");
             }
-            p as u32
+            u32::try_from(p).unwrap_or(u32::MAX)
         }
         None => return error_response("INVALID_PARAMS", "Missing required parameter: page"),
     };

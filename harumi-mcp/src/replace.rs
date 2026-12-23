@@ -171,12 +171,14 @@ pub(super) fn replace_text(params: Option<serde_json::Value>) -> serde_json::Val
                                 ),
                             );
                         }
-                        if let Err(e) =
-                            validate_page_in_bounds(page_num as u32, doc_page_count, "pages")
-                        {
+                        if let Err(e) = validate_page_in_bounds(
+                            u32::try_from(page_num).unwrap_or(u32::MAX),
+                            doc_page_count,
+                            "pages",
+                        ) {
                             return e;
                         }
-                        pages_list.push(page_num as u32);
+                        pages_list.push(u32::try_from(page_num).unwrap_or(u32::MAX));
                     }
                     None => {
                         return error_response(
