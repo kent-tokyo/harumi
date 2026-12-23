@@ -1433,3 +1433,23 @@ fn many_page_breaks_keep_page_order_and_count() {
         );
     }
 }
+
+#[test]
+fn table_blocks_support_horizontal_colspan() {
+    let font = include_bytes!("fixtures/NotoSansJP-Regular.ttf");
+    let mut doc = FlowDocument::new(font.as_ref(), FlowOptions::default()).unwrap();
+    let rows = vec![
+        vec![FlowTableBlockCell::new("Wide").with_colspan(2)],
+        vec![
+            FlowTableBlockCell::new("Left"),
+            FlowTableBlockCell::new("Right"),
+        ],
+    ];
+    doc.push_table_blocks(&rows, TableOptions::default())
+        .unwrap();
+    doc.push_table_blocks(&rows[..1], TableOptions::default())
+        .unwrap();
+    let pdf = harumi::Document::from_bytes(&doc.render().unwrap()).unwrap();
+    let text = pdf.extract_text(1).unwrap();
+    assert!(text.contains("Wide") && text.contains("Right"), "{text}");
+}

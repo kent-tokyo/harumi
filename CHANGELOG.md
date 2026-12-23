@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `replace_text_fragments*` with `shrink_to_fit`, and `BoxFitOptions` shrinking,
   no longer loop forever when rounding leaves the text a hair wider than the box.
+- `FlowDocument::push_table_blocks` no longer panics, or rejects the rows, when
+  cells use `colspan`.
 
 ## [1.31.0] — 2026-12-11
 

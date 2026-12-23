@@ -52,19 +52,19 @@ impl FlowDocument {
         if rows.is_empty() {
             return Ok(());
         }
-        validate_block_rows(rows, &options)?;
+        let column_count = validate_block_rows(rows, &options)?;
         let shadow_rows: Vec<Vec<String>> = rows
             .iter()
             .map(|row| {
-                row.iter()
-                    .map(|cell| {
-                        cell.blocks
-                            .iter()
-                            .map(FlowDocument::table_block_text)
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    })
-                    .collect()
+                // A spanning cell counts towards the width of its first column.
+                let mut shadow = vec![String::new(); column_count];
+                let mut column = 0;
+                for cell in row {
+                    let texts = cell.blocks.iter().map(FlowDocument::table_block_text);
+                    shadow[column] = texts.collect::<Vec<_>>().join("\n");
+                    column += cell.colspan;
+                }
+                shadow
             })
             .collect();
         let geometry = self.geometry();
@@ -537,7 +537,7 @@ impl FlowDocument {
 }
 
 /// Checks the shape of the rows and returns their column count.
-fn validate_block_rows(rows: &[Vec<FlowTableBlockCell>], options: &TableOptions) -> Result<()> {
+fn validate_block_rows(rows: &[Vec<FlowTableBlockCell>], options: &TableOptions) -> Result<usize> {
     let invalid = |message: &str| crate::Error::InvalidInput(message.into());
     if options.header_rows > rows.len() {
         return Err(invalid("table header_rows cannot exceed the row count"));
@@ -569,7 +569,7 @@ fn validate_block_rows(rows: &[Vec<FlowTableBlockCell>], options: &TableOptions)
             "nested table rows must have the same non-zero column count",
         ));
     }
-    Ok(())
+    Ok(column_count)
 }
 
 /// Each cell of a row with its left and right edge.
