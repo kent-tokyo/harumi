@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.33.0] — 2026-12-23
+
 ### Changed
 
 - `extract_as_markdown` and `extract_all_as_markdown` now analyse the page
