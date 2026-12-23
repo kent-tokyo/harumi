@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.32.0] — 2026-12-23
+
 ### Added
 
 - `PageHandle::redact_content` removes glyphs, images, contained paths,
@@ -27,7 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `extract_text_ordered` now returns what a viewer shows: annotation
   appearance text (form values, free text) is included, text far outside the
   page is dropped, and text drawn twice in one place (fake bold) appears once.
-
 - `replace_text_fragments*` with `shrink_to_fit`, and `BoxFitOptions` shrinking,
   no longer loop forever when rounding leaves the text a hair wider than the box.
 - `FlowDocument::push_table_blocks` no longer panics, or rejects the rows, when
