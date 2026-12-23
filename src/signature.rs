@@ -366,10 +366,15 @@ fn is_hex_string_of(gap: &[u8], contents: &[u8]) -> bool {
     };
     let nibble = |b: u8| (b as char).to_digit(16);
     hex.len() == contents.len() * 2
-        && hex.chunks_exact(2).zip(contents).all(|(pair, &byte)| {
-            matches!((nibble(pair[0]), nibble(pair[1])),
+        && hex
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(contents)
+            .all(|(pair, &byte)| {
+                matches!((nibble(pair[0]), nibble(pair[1])),
                 (Some(h), Some(l)) if h * 16 + l == u32::from(byte))
-        })
+            })
 }
 
 /// Whether `prefix` ends with an `%%EOF` marker (optionally followed by an
