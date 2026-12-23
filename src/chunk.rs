@@ -121,11 +121,19 @@ impl Document {
 
     /// Extracts text from a page as a Markdown string.
     ///
-    /// Uses [`extract_text_chunks`](Document::extract_text_chunks) to identify
-    /// headings and paragraphs, then formats as Markdown:
-    /// - Headings: `"#".repeat(level) + " " + text`
-    /// - Paragraphs: plain text
-    /// - Blank lines between blocks
+    /// The page layout is analysed to produce:
+    /// - reading order across columns, with full-width titles kept in place;
+    /// - paragraphs, with line-end hyphenation joined;
+    /// - headings (`#` to `####`) from font size, weight and section numbers;
+    /// - tables, ruled or aligned by columns, as pipe tables (or HTML
+    ///   `<table>` when cells span rows or columns).
+    ///
+    /// Invisible text (OCR search layers) is excluded. These are layout
+    /// heuristics: complex or unruled tables may come out as paragraphs.
+    ///
+    /// # Errors
+    /// Returns [`Error::PageNotFound`](crate::Error::PageNotFound) if `page`
+    /// is out of range.
     ///
     /// # Example
     ///
@@ -139,30 +147,7 @@ impl Document {
     /// # }
     /// ```
     pub fn extract_as_markdown(&self, page: u32) -> Result<String> {
-        let chunks = self.extract_text_chunks(page)?;
-        let mut result = String::new();
-
-        for chunk in chunks {
-            match chunk.chunk_type {
-                ChunkType::Heading(level) => {
-                    result.push_str(&"#".repeat(level as usize));
-                    result.push(' ');
-                    result.push_str(&chunk.text);
-                    result.push_str("\n\n");
-                }
-                ChunkType::Paragraph => {
-                    result.push_str(&chunk.text);
-                    result.push_str("\n\n");
-                }
-            }
-        }
-
-        // Trim trailing whitespace.
-        while result.ends_with('\n') || result.ends_with(' ') {
-            result.pop();
-        }
-
-        Ok(result)
+        crate::markdown::page_markdown(self, page)
     }
 
     /// Extracts every page as deterministic Markdown with page markers.
@@ -170,7 +155,7 @@ impl Document {
     /// Each page starts with an HTML comment of the form `<!-- page: N -->`.
     /// Markers are emitted for empty pages as well, allowing a downstream ETL
     /// or RAG pipeline to retain the original page numbering. The per-page
-    /// content uses the same heading and paragraph heuristics as
+    /// content is the same as
     /// [`extract_as_markdown`](Document::extract_as_markdown).
     pub fn extract_all_as_markdown(&self) -> Result<String> {
         let mut result = String::new();

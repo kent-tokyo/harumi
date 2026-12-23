@@ -1,0 +1,66 @@
+{
+  "benchmark": "opendataloader-bench",
+  "commit": "7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109",
+  "engines": {
+    "harumi": {
+      "all": {
+        "overall": 0.861,
+        "reading_order": 0.911,
+        "tables": 0.626,
+        "headings": 0.796
+      },
+      "tuned": {
+        "overall": 0.872,
+        "reading_order": 0.913,
+        "tables": 0.717,
+        "headings": 0.812
+      },
+      "held_out": {
+        "overall": 0.85,
+        "reading_order": 0.91,
+        "tables": 0.564,
+        "headings": 0.772
+      }
+    },
+    "pdf_oxide": {
+      "all": {
+        "overall": 0.773,
+        "reading_order": 0.917,
+        "tables": 0.534,
+        "headings": 0.461
+      },
+      "tuned": {
+        "overall": 0.747,
+        "reading_order": 0.921,
+        "tables": 0.59,
+        "headings": 0.404
+      },
+      "held_out": {
+        "overall": 0.798,
+        "reading_order": 0.912,
+        "tables": 0.496,
+        "headings": 0.542
+      }
+    },
+    "unpdf": {
+      "all": {
+        "overall": 0.905,
+        "reading_order": 0.93,
+        "tables": 0.878,
+        "headings": 0.844
+      },
+      "tuned": {
+        "overall": 0.896,
+        "reading_order": 0.924,
+        "tables": 0.936,
+        "headings": 0.821
+      },
+      "held_out": {
+        "overall": 0.913,
+        "reading_order": 0.935,
+        "tables": 0.839,
+        "headings": 0.876
+      }
+    }
+  }
+}

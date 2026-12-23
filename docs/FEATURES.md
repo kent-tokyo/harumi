@@ -88,6 +88,7 @@
 | Need bold/italic/font-family from extracted text | `TextFragment::is_bold`, `is_italic`, `font_family`, `base_font` are parsed from `/BaseFont` |
 | Need to detect column layout from extracted text | `detect_text_columns(&frags, page_width)` returns `Vec<ColumnZone>` by gap detection |
 | Need to group extracted fragments into lines or paragraphs | `group_text_fragments(&frags, GroupingStrategy::Paragraph)` returns `TextGroup`s |
+| Need page Markdown for RAG or LLM input | `doc.extract_as_markdown(page)` gives reading order, paragraphs, headings and tables ([measured](PDF_ECOSYSTEM.md#markdown-extraction)); complex or unruled tables can come out as text |
 | Need bulk semantic extraction across a PDF | `extract_all_text_chunks()` preserves 1-based page numbers and empty pages; `extract_all_as_markdown()` emits deterministic `<!-- page: N -->` markers |
 | Need page-local diagnostics during bulk extraction | `extract_all_text_runs_verbose()` returns `PageTextExtraction` records with fragments and `ExtractionWarning`s grouped by 1-based page |
 | Need a stable JSON handoff for bulk extraction | Enable the optional `json` feature and call `extract_all_text_runs_json()`; output uses the `harumi-extraction-v1` envelope |
