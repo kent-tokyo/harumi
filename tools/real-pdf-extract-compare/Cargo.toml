@@ -5,6 +5,7 @@ name = "harumi-real-pdf-extract-compare"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "harumi-real-pdf-extract-compare"
 
 [dependencies]
 harumi = { path = "../.." }

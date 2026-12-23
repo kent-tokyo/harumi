@@ -1,0 +1,258 @@
+//! Lines, column segments and reading order.
+
+use super::table::Table;
+
+#[derive(Debug, Clone)]
+pub(super) struct Word {
+    pub text: String,
+    pub x0: f32,
+    pub x1: f32,
+    /// Baseline.
+    pub y: f32,
+    pub size: f32,
+    pub bold: bool,
+    pub rotation: f32,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Line {
+    pub words: Vec<Word>,
+    pub x0: f32,
+    pub x1: f32,
+    pub y: f32,
+    pub size: f32,
+}
+
+impl Line {
+    pub fn new(mut words: Vec<Word>) -> Self {
+        words.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        let x0 = words.iter().map(|w| w.x0).fold(f32::MAX, f32::min);
+        let x1 = words.iter().map(|w| w.x1).fold(f32::MIN, f32::max);
+        // The longest word speaks for the line, not a superscript.
+        let main = words
+            .iter()
+            .max_by(|a, b| (a.x1 - a.x0).total_cmp(&(b.x1 - b.x0)));
+        let (y, size) = main.map_or((0.0, 1.0), |w| (w.y, w.size));
+        Self {
+            words,
+            x0,
+            x1,
+            y,
+            size,
+        }
+    }
+
+    pub fn bold(&self) -> bool {
+        self.words.iter().all(|w| w.bold)
+    }
+}
+
+/// Groups words that share a baseline, top line first.
+pub(super) fn lines(mut words: Vec<Word>) -> Vec<Line> {
+    words.sort_by(|a, b| b.y.total_cmp(&a.y));
+    let mut groups: Vec<(f32, f32, Vec<Word>)> = Vec::new();
+    for word in words {
+        match groups.last_mut() {
+            Some((y, size, group)) if *y - word.y <= 0.45 * size.max(word.size) => {
+                if word.size > *size {
+                    (*y, *size) = (word.y, word.size);
+                }
+                group.push(word);
+            }
+            _ => groups.push((word.y, word.size, vec![word])),
+        }
+    }
+    groups.into_iter().map(|g| Line::new(g.2)).collect()
+}
+
+/// Where a second column of text starts: many lines resume at one x after a
+/// gap, even one narrower than a column break would otherwise need.
+pub(super) fn column_starts(lines: &[Line]) -> Vec<f32> {
+    let mut starts: Vec<f32> = lines
+        .iter()
+        .flat_map(|l| l.words.windows(2))
+        .filter(|w| w[1].x0 - w[0].x1 > 0.8 * w[1].size)
+        .map(|w| w[1].x0)
+        .collect();
+    // Lines that begin there count too: column baselines need not align.
+    let margins: Vec<f32> = lines.iter().map(|l| l.x0).collect();
+    let mut margins = margins;
+    margins.sort_by(f32::total_cmp);
+    starts.sort_by(f32::total_cmp);
+    let mut out = Vec::new();
+    for group in starts.chunk_by(|a, b| b - a <= 0.5) {
+        let x = group[0];
+        let aligned =
+            margins.partition_point(|&m| m <= x + 1.5) - margins.partition_point(|&m| m < x - 1.5);
+        if group.len() >= 3 && group.len() + aligned >= 10 {
+            out.push(x);
+        }
+    }
+    out
+}
+
+/// Splits a line where the gap is too wide to be a word space.
+pub(super) fn segments(line: Line, starts: &[f32]) -> Vec<Line> {
+    let mut out = Vec::new();
+    let mut current: Vec<Word> = Vec::new();
+    let mut end = 0.0_f32;
+    for word in line.words {
+        let gap = word.x0 - end;
+        let breaks = gap > 1.3 * word.size
+            || gap > 0.8 * word.size && starts.iter().any(|s| (word.x0 - s).abs() <= 1.0);
+        if !current.is_empty() && breaks {
+            out.push(Line::new(std::mem::take(&mut current)));
+        }
+        end = word.x1;
+        current.push(word);
+    }
+    if !current.is_empty() {
+        out.push(Line::new(current));
+    }
+    out
+}
+
+pub(super) enum Item {
+    Text(Line),
+    Table(Table),
+}
+
+impl Item {
+    fn x0(&self) -> f32 {
+        match self {
+            Item::Text(l) => l.x0,
+            Item::Table(t) => t.x0,
+        }
+    }
+
+    fn x1(&self) -> f32 {
+        match self {
+            Item::Text(l) => l.x1,
+            Item::Table(t) => t.x1,
+        }
+    }
+
+    fn top(&self) -> f32 {
+        match self {
+            Item::Text(l) => l.y,
+            Item::Table(t) => t.top,
+        }
+    }
+
+    fn bottom(&self) -> f32 {
+        match self {
+            Item::Text(l) => l.y,
+            Item::Table(t) => t.bottom,
+        }
+    }
+}
+
+/// Items of one column, in reading order.
+pub(super) struct Column {
+    pub items: Vec<Item>,
+}
+
+/// Recursive column split: find a gutter that few items cross, read what is
+/// above each crossing item left column first, then the crossing item.
+pub(super) fn reading_order(items: Vec<Item>, body: f32) -> Vec<Column> {
+    let mut out = Vec::new();
+    split(items, body, 0, &mut out);
+    out
+}
+
+fn split(mut items: Vec<Item>, body: f32, depth: u8, out: &mut Vec<Column>) {
+    items.sort_by(|a, b| {
+        b.top()
+            .total_cmp(&a.top())
+            .then_with(|| a.x0().total_cmp(&b.x0()))
+    });
+    let Some(x) = (depth < 4).then(|| gutter(&items, body)).flatten() else {
+        if !items.is_empty() {
+            out.push(Column { items });
+        }
+        return;
+    };
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    for item in items {
+        if item.x1() <= x {
+            left.push(item);
+        } else if item.x0() >= x {
+            right.push(item);
+        } else {
+            // Crossing item: flush the columns above it, then emit it.
+            let top = item.top();
+            let above = |v: &mut Vec<Item>| {
+                let (a, b): (Vec<_>, Vec<_>) =
+                    std::mem::take(v).into_iter().partition(|i| i.top() > top);
+                *v = b;
+                a
+            };
+            let (l, r) = (above(&mut left), above(&mut right));
+            split(l, body, depth + 1, out);
+            split(r, body, depth + 1, out);
+            out.push(Column { items: vec![item] });
+        }
+    }
+    split(left, body, depth + 1, out);
+    split(right, body, depth + 1, out);
+}
+
+/// The x of a column gutter, if the items form two columns of running text.
+fn gutter(items: &[Item], body: f32) -> Option<f32> {
+    // Quadratic below; no real page has this many line segments.
+    if !(6..=3000).contains(&items.len()) {
+        return None;
+    }
+    let lo = items.iter().map(Item::x0).fold(f32::MAX, f32::min);
+    let hi = items.iter().map(Item::x1).fold(f32::MIN, f32::max);
+    let mut best: Option<(usize, f32, f32)> = None;
+    for edge in items.iter().map(Item::x1) {
+        let x = edge + 0.1;
+        if x < lo + 0.25 * (hi - lo) || x > lo + 0.75 * (hi - lo) {
+            continue;
+        }
+        let mut crossing = 0;
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        for item in items {
+            if item.x1() <= x {
+                left.push(item);
+            } else if item.x0() >= x {
+                right.push(item);
+            } else {
+                crossing += 1;
+            }
+        }
+        if left.len() < 3 || right.len() < 3 || crossing * 5 > items.len() * 2 {
+            continue;
+        }
+        let width = right.iter().map(|i| i.x0()).fold(f32::MAX, f32::min) - edge;
+        if width < 0.8 * body {
+            continue;
+        }
+        let span = |v: &[&Item]| {
+            let top = v.iter().map(|i| i.top()).fold(f32::MIN, f32::max);
+            let bottom = v.iter().map(|i| i.bottom()).fold(f32::MAX, f32::min);
+            (bottom, top)
+        };
+        let (a, b) = (span(&left), span(&right));
+        if a.1.min(b.1) - a.0.max(b.0) < 3.0 * body {
+            continue;
+        }
+        // Labels and numbers beside text are not a second column.
+        let prose = |v: &[&Item]| {
+            v.iter()
+                .filter(|i| {
+                    matches!(i, Item::Table(_)) || matches!(i, Item::Text(l) if l.words.len() >= 4)
+                })
+                .count()
+                >= 3
+        };
+        if !prose(&left) || !prose(&right) {
+            continue;
+        }
+        if best.is_none_or(|(c, w, _)| crossing < c || (crossing == c && width > w)) {
+            best = Some((crossing, width, x));
+        }
+    }
+    best.map(|b| b.2)
+}

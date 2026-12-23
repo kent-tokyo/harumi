@@ -47,6 +47,7 @@ differences are diagnostic; they are not pixel-parity evidence across renderers.
 | Pdfium probe | [`scripts/check-pdfium-render-fixture.sh`](../scripts/check-pdfium-render-fixture.sh), [`docs/fixtures/pdfium-render.json`](fixtures/pdfium-render.json) |
 | Render comparison | [`scripts/compare-render-artifacts.py`](../scripts/compare-render-artifacts.py), [`docs/fixtures/render-compatibility.json`](fixtures/render-compatibility.json) |
 | Real-PDF rendering vs Pdfium and Poppler | [`scripts/check-real-pdf-render-compare.sh`](../scripts/check-real-pdf-render-compare.sh), [`docs/fixtures/real-pdf-render-corpus.json`](fixtures/real-pdf-render-corpus.json), [`docs/fixtures/real-pdf-render-compare.json`](fixtures/real-pdf-render-compare.json) |
+| Markdown extraction over 200 PDFs | [`scripts/check-markdown-bench.sh`](../scripts/check-markdown-bench.sh), [`docs/fixtures/markdown-bench.json`](fixtures/markdown-bench.json) |
 | Extraction over 705 real PDFs | [`scripts/check-extract-corpus.py`](../scripts/check-extract-corpus.py), [`docs/fixtures/extract-corpus.json`](fixtures/extract-corpus.json) |
 | Real-PDF round trip | [`scripts/check-real-pdf-roundtrip.sh`](../scripts/check-real-pdf-roundtrip.sh), [`docs/fixtures/real-pdf-corpus.json`](fixtures/real-pdf-corpus.json), [`docs/fixtures/real-pdf-roundtrip.json`](fixtures/real-pdf-roundtrip.json) |
 | Same-corpus extraction | [`scripts/check-real-pdf-extract-compare.sh`](../scripts/check-real-pdf-extract-compare.sh), [`docs/fixtures/real-pdf-extract-compare.json`](fixtures/real-pdf-extract-compare.json) |
@@ -112,6 +113,25 @@ any count regresses against the committed report; each report records its
 provenance (harumi version, git commit, build profile, host, toolchain).
 
 This is a small diagnostic corpus, not a general accuracy claim.
+
+## Markdown extraction
+
+`scripts/check-markdown-bench.sh` converts the 200 PDFs of
+[opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench)
+(pinned commit; mostly one-page English documents) and scores each engine with
+the benchmark's own evaluator ([report](fixtures/markdown-bench.json)). Higher
+is better; 1.0 is exact.
+
+| Engine | Overall | Reading order | Tables | Headings | 200 files |
+|---|---:|---:|---:|---:|---:|
+| unpdf 0.59.0 | 0.905 | 0.930 | 0.878 | 0.844 | 1.9 s |
+| **harumi** | **0.861** | **0.911** | **0.626** | **0.796** | **0.8 s** |
+| pdf_oxide 0.3.79 | 0.773 | 0.917 | 0.534 | 0.461 | 1.4 s |
+
+unpdf is ahead, mostly on tables. harumi's heuristics were tuned on every other
+document; on the other 100 it scores 0.850 overall (tables 0.564), so expect
+less on unseen layouts than the figures above suggest. Times are one run on a
+4-core Linux VM.
 
 ## Structure editing comparison
 

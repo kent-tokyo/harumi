@@ -94,6 +94,7 @@ mod extract;
 mod font;
 mod lazy;
 mod limits;
+mod markdown;
 mod reading_text;
 mod replace;
 mod resubset;

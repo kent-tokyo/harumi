@@ -11,6 +11,7 @@ mod images;
 mod matrix;
 mod page;
 mod regions;
+mod rules_page;
 mod streams;
 mod table;
 mod tokenizer;
@@ -53,6 +54,7 @@ pub(crate) use page::{
     extract_text_runs_from_page_verbose, extract_visible_text_from_page, page_geometry,
     transform_page_point,
 };
+pub(crate) use rules_page::page_rules;
 pub(crate) use streams::{page_content_stream_ids, page_content_streams};
 pub(crate) use tokenizer::{
     decode_hex_bytes, is_pdf_delimiter, is_pdf_whitespace, parse_literal_string,

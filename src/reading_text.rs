@@ -211,12 +211,12 @@ fn is_rtl(c: char) -> bool {
     matches!(c as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF)
 }
 
-fn is_cjk(c: char) -> bool {
+pub(crate) fn is_cjk(c: char) -> bool {
     matches!(c as u32,
         0x3000..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF)
 }
 
-fn is_rtl_line(s: &str) -> bool {
+pub(crate) fn is_rtl_line(s: &str) -> bool {
     let rtl = s.chars().filter(|&c| is_rtl(c)).count();
     let ltr = s
         .chars()
@@ -227,7 +227,7 @@ fn is_rtl_line(s: &str) -> bool {
 
 /// Reverse a visually ordered right-to-left line, then restore the order of
 /// embedded runs that are not right-to-left (numbers, Latin words).
-fn visual_to_logical(s: &str) -> String {
+pub(crate) fn visual_to_logical(s: &str) -> String {
     let reversed: Vec<char> = s.chars().rev().collect();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;

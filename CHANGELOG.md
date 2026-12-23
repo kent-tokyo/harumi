@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `extract_as_markdown` and `extract_all_as_markdown` now analyse the page
+  layout: columns are read in order, wrapped lines join into paragraphs,
+  headings are found from size, weight and section numbers, and ruled or
+  column-aligned tables come out as pipe tables (HTML `<table>` when cells
+  span). On the 200 PDFs of opendataloader-bench the overall score rises from
+  0.669 to 0.861. The output text differs from earlier releases;
+  `extract_text_chunks` is unchanged.
+
 ## [1.32.1] — 2026-12-23
 
 ### Security

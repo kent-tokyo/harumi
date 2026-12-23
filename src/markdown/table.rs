@@ -1,0 +1,505 @@
+//! Tables drawn with ruled lines, or aligned in columns.
+
+use super::layout::{Line, Word, lines, segments};
+use super::text::{join, line_text};
+use crate::VectorRule;
+
+pub(super) struct Table {
+    pub x0: f32,
+    pub x1: f32,
+    pub top: f32,
+    pub bottom: f32,
+    pub markdown: String,
+}
+
+#[derive(Clone, Copy)]
+struct Segment {
+    /// Position across the line (y of a horizontal rule, x of a vertical).
+    at: f32,
+    from: f32,
+    to: f32,
+}
+
+const SNAP: f32 = 3.0;
+
+fn split_rules(rules: &[VectorRule]) -> (Vec<Segment>, Vec<Segment>) {
+    let (mut horizontal, mut vertical) = (Vec::new(), Vec::new());
+    for r in rules {
+        let (dx, dy) = ((r.x2 - r.x1).abs(), (r.y2 - r.y1).abs());
+        if dy <= SNAP && dx > 8.0 {
+            horizontal.push(Segment {
+                at: (r.y1 + r.y2) / 2.0,
+                from: r.x1.min(r.x2),
+                to: r.x1.max(r.x2),
+            });
+        } else if dx <= SNAP && dy > 2.0 {
+            vertical.push(Segment {
+                at: (r.x1 + r.x2) / 2.0,
+                from: r.y1.min(r.y2),
+                to: r.y1.max(r.y2),
+            });
+        }
+    }
+    (merge(horizontal), merge(vertical))
+}
+
+/// Joins pieces of one line: borders are often drawn cell by cell.
+fn merge(mut segments: Vec<Segment>) -> Vec<Segment> {
+    segments.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let mut out = Vec::with_capacity(segments.len());
+    let mut start = 0;
+    for i in 1..=segments.len() {
+        if i < segments.len() && segments[i].at - segments[i - 1].at <= SNAP / 2.0 {
+            continue;
+        }
+        let band = &mut segments[start..i];
+        start = i;
+        band.sort_by(|a, b| a.from.total_cmp(&b.from));
+        let mut run = band[0];
+        for &next in &band[1..] {
+            if next.from <= run.to + 2.0 * SNAP {
+                run.to = run.to.max(next.to);
+            } else {
+                out.push(run);
+                run = next;
+            }
+        }
+        out.push(run);
+    }
+    out
+}
+
+/// Sorted values with near neighbours merged.
+fn snap(mut values: Vec<f32>) -> Vec<f32> {
+    values.sort_by(f32::total_cmp);
+    values.dedup_by(|a, b| *a - *b <= 2.0 * SNAP);
+    values
+}
+
+fn find(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+    }
+    i
+}
+
+/// Tables whose cells are boxed by rules; returns them and the other words.
+pub(super) fn ruled(mut words: Vec<Word>, rules: &[VectorRule]) -> (Vec<Table>, Vec<Word>) {
+    let (horizontal, vertical) = split_rules(rules);
+    let mut tables = Vec::new();
+    if horizontal.is_empty() || vertical.is_empty() || horizontal.len() + vertical.len() > 4000 {
+        return (tables, words);
+    }
+    let mut parent: Vec<usize> = (0..horizontal.len() + vertical.len()).collect();
+    for (i, h) in horizontal.iter().enumerate() {
+        for (j, v) in vertical.iter().enumerate() {
+            if v.at >= h.from - SNAP
+                && v.at <= h.to + SNAP
+                && h.at >= v.from - SNAP
+                && h.at <= v.to + SNAP
+            {
+                let a = find(&mut parent, i);
+                let b = find(&mut parent, horizontal.len() + j);
+                parent[a] = b;
+            }
+        }
+    }
+    let mut groups = std::collections::BTreeMap::new();
+    for i in 0..parent.len() {
+        let root = find(&mut parent, i);
+        let group: &mut (Vec<Segment>, Vec<Segment>) = groups.entry(root).or_default();
+        match i.checked_sub(horizontal.len()) {
+            None => group.0.push(horizontal[i]),
+            Some(j) => group.1.push(vertical[j]),
+        }
+    }
+    for (h, v) in groups.into_values() {
+        let ys = snap(h.iter().map(|s| s.at).collect());
+        let mut xs: Vec<f32> = v.iter().map(|s| s.at).collect();
+        // Tables without side borders end where their rules do.
+        xs.extend(h.iter().flat_map(|s| [s.from, s.to]));
+        let xs = snap(xs);
+        if ys.len() < 2 || xs.len() < 2 || ys.len() * xs.len() > 4000 {
+            continue;
+        }
+        let (x0, x1) = (xs[0], xs[xs.len() - 1]);
+        let (bottom, top) = (ys[0], ys[ys.len() - 1]);
+        let (inside, rest): (Vec<_>, Vec<_>) = words.into_iter().partition(|w| {
+            let x = (w.x0 + w.x1) / 2.0;
+            let y = w.y + 0.3 * w.size;
+            x > x0 && x < x1 && y > bottom && y < top
+        });
+        words = rest;
+        let (ys, h) = split_bands(&inside, &xs, ys, h);
+        match grid(&inside, &xs, &ys, &h, &v) {
+            Some(markdown) => tables.push(Table {
+                x0,
+                x1,
+                top,
+                bottom,
+                markdown,
+            }),
+            None => words.extend(inside),
+        }
+    }
+    (tables, words)
+}
+
+/// Adds row boundaries where rows are set apart by shading, not by rules:
+/// a band whose lines each fill most columns holds one row per line.
+fn split_bands(
+    words: &[Word],
+    xs: &[f32],
+    mut ys: Vec<f32>,
+    mut h: Vec<Segment>,
+) -> (Vec<f32>, Vec<Segment>) {
+    let columns = xs.len() - 1;
+    let (x0, x1) = (xs[0], xs[columns]);
+    let mut extra = Vec::new();
+    for band in ys.windows(2) {
+        let inside: Vec<Word> = words
+            .iter()
+            .filter(|w| {
+                let y = w.y + 0.3 * w.size;
+                y > band[0] && y <= band[1]
+            })
+            .cloned()
+            .collect();
+        let rows = lines(inside);
+        let need = (columns * 3).div_ceil(5).max(3);
+        let full = rows.iter().filter(|line| {
+            let mut used: Vec<usize> = line
+                .words
+                .iter()
+                .map(|w| {
+                    let middle = (w.x0 + w.x1) / 2.0;
+                    xs[1..columns].iter().filter(|&&x| middle > x).count()
+                })
+                .collect();
+            used.dedup();
+            used.len() >= need
+        });
+        if rows.len() >= 3 && full.count() * 5 >= rows.len() * 4 {
+            extra.extend(
+                rows.windows(2)
+                    .map(|w| (w[0].y + w[1].y) / 2.0 + 0.3 * w[1].size),
+            );
+        }
+    }
+    // Keep the grid small enough to fill cell by cell.
+    if (ys.len() + extra.len()) * xs.len() > 4000 {
+        return (ys, h);
+    }
+    h.extend(extra.iter().map(|&at| Segment {
+        at,
+        from: x0,
+        to: x1,
+    }));
+    ys.extend(extra);
+    ys.sort_by(f32::total_cmp);
+    (ys, h)
+}
+
+/// A cell of the output table: its text and how far it spans.
+struct Cell {
+    text: String,
+    columns: usize,
+    rows: usize,
+}
+
+fn covers(rules: &[Segment], at: f32, point: f32) -> bool {
+    rules
+        .iter()
+        .any(|s| (s.at - at).abs() <= 2.0 * SNAP && s.from - SNAP <= point && s.to + SNAP >= point)
+}
+
+/// The grid between rule positions, joining cells with no rule between them.
+fn grid(words: &[Word], xs: &[f32], ys: &[f32], h: &[Segment], v: &[Segment]) -> Option<String> {
+    let columns = xs.len() - 1;
+    let rows = ys.len() - 1;
+    if rows < 2 || columns == 1 && rows < 4 {
+        return None;
+    }
+    // Rows run top to bottom.
+    let ys: Vec<f32> = ys.iter().rev().copied().collect();
+    let mut taken = vec![false; columns * rows];
+    let mut table: Vec<Vec<Cell>> = Vec::new();
+    let (mut filled, mut total) = (0, 0);
+    for r in 0..rows {
+        let mut row = Vec::new();
+        for c in 0..columns {
+            if taken[r * columns + c] {
+                continue;
+            }
+            let mid_y = (ys[r] + ys[r + 1]) / 2.0;
+            let mut wide = 1;
+            while c + wide < columns
+                && !taken[r * columns + c + wide]
+                && !covers(v, xs[c + wide], mid_y)
+            {
+                wide += 1;
+            }
+            let mid_x = (xs[c] + xs[c + 1]) / 2.0;
+            let mut tall = 1;
+            while r + tall < rows && !covers(h, ys[r + tall], mid_x) {
+                tall += 1;
+            }
+            for dr in 0..tall {
+                for dc in 0..wide {
+                    taken[(r + dr) * columns + c + dc] = true;
+                }
+            }
+            let cell: Vec<Word> = words
+                .iter()
+                .filter(|w| {
+                    let x = (w.x0 + w.x1) / 2.0;
+                    let y = w.y + 0.3 * w.size;
+                    x >= xs[c] && x < xs[c + wide] && y <= ys[r] && y > ys[r + tall]
+                })
+                .cloned()
+                .collect();
+            let text = join(
+                lines(cell)
+                    .iter()
+                    .map(line_text)
+                    .collect::<Vec<_>>()
+                    .iter()
+                    .map(String::as_str),
+            );
+            total += 1;
+            filled += usize::from(!text.is_empty());
+            row.push(Cell {
+                text,
+                columns: wide,
+                rows: tall,
+            });
+        }
+        table.push(row);
+    }
+    // A frame around a figure or a boxed paragraph is not a table.
+    (filled >= 3 && filled * 3 >= total).then(|| render(&table))
+}
+
+fn render(table: &[Vec<Cell>]) -> String {
+    let spans = table.iter().flatten().any(|c| c.columns > 1 || c.rows > 1);
+    let mut out = String::new();
+    if spans {
+        let escape = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        };
+        out.push_str("<table>\n");
+        for row in table {
+            out.push_str("<tr>");
+            for cell in row {
+                out.push_str("<td");
+                if cell.columns > 1 {
+                    out.push_str(&format!(" colspan=\"{}\"", cell.columns));
+                }
+                if cell.rows > 1 {
+                    out.push_str(&format!(" rowspan=\"{}\"", cell.rows));
+                }
+                out.push_str(&format!(">{}</td>", escape(&cell.text)));
+            }
+            out.push_str("</tr>\n");
+        }
+        out.push_str("</table>");
+    } else {
+        for (i, row) in table.iter().enumerate() {
+            out.push('|');
+            for cell in row {
+                out.push_str(&format!(" {} |", cell.text.replace('|', "\\|")));
+            }
+            out.push('\n');
+            if i == 0 {
+                out.push('|');
+                out.push_str(&" --- |".repeat(row.len()));
+                out.push('\n');
+            }
+        }
+        out.pop();
+    }
+    out
+}
+
+/// A lone arabic or lower-case roman number, as contents pages end lines.
+fn page_number(line: &Line) -> bool {
+    let [word] = line.words.as_slice() else {
+        return false;
+    };
+    word.text.len() <= 5
+        && (word.text.chars().all(|c| c.is_ascii_digit())
+            || word.text.chars().all(|c| "ivxl".contains(c)))
+}
+
+/// Column boundaries: x ranges that no segment of the rows covers.
+fn column_edges(rows: &[Vec<Line>], gap: f32) -> Vec<f32> {
+    let mut spans: Vec<(f32, f32)> = rows.iter().flatten().map(|l| (l.x0, l.x1)).collect();
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut edges = Vec::new();
+    let mut end = f32::MIN;
+    for (from, to) in spans {
+        if edges.is_empty() {
+            edges.push(from);
+        } else if from - end > gap {
+            edges.push((from + end) / 2.0);
+        }
+        end = end.max(to);
+    }
+    edges.push(end);
+    edges
+}
+
+/// Tables with no vertical rules: runs of lines split into aligned columns.
+pub(super) fn aligned(
+    all: Vec<Line>,
+    starts: &[f32],
+    rules: &[VectorRule],
+    tables: &mut Vec<Table>,
+) -> Vec<Line> {
+    let (horizontal, _) = split_rules(rules);
+    let split: Vec<Vec<Line>> = all.iter().cloned().map(|l| segments(l, starts)).collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < all.len() {
+        if split[i].len() < 2 {
+            out.push(all[i].clone());
+            i += 1;
+            continue;
+        }
+        // Extend over close lines; a single-segment line may be a wrapped cell.
+        let mut end = i + 1;
+        let mut last_multi = i + 1;
+        while end < all.len() && all[end - 1].y - all[end].y <= 2.8 * all[end].size {
+            if split[end].len() >= 2 {
+                last_multi = end + 1;
+            } else if end - last_multi >= 2 {
+                break;
+            }
+            end += 1;
+        }
+        let end = last_multi;
+        match table_of(&split[i..end], &horizontal) {
+            Some(table) => tables.push(table),
+            None => out.extend(all[i..end].iter().cloned()),
+        }
+        i = end;
+    }
+    out
+}
+
+fn table_of(rows: &[Vec<Line>], horizontal: &[Segment]) -> Option<Table> {
+    let multi = rows.iter().filter(|r| r.len() >= 2).count();
+    let size = rows[0][0].size;
+    let top = rows[0][0].y + size;
+    let bottom = rows[rows.len() - 1][0].y - 0.3 * size;
+    let ruled = horizontal
+        .iter()
+        .filter(|s| s.at >= bottom - 2.0 * size && s.at <= top + 2.0 * size)
+        .count()
+        >= 2;
+    if multi < if ruled { 2 } else { 3 } {
+        return None;
+    }
+    let full: Vec<Vec<Line>> = rows.iter().filter(|r| r.len() >= 2).cloned().collect();
+    let edges = column_edges(&full, 0.8 * size);
+    let columns = edges.len() - 1;
+    if !(2..=12).contains(&columns) {
+        return None;
+    }
+    // Two columns of running text look like a table; their cells are long.
+    let cells = rows.iter().map(Vec::len).sum::<usize>();
+    let words: usize = rows.iter().flatten().map(|l| l.words.len()).sum();
+    let limit = if ruled { 10 } else { 5 };
+    if words > limit * cells || !ruled && columns == 2 && words > 3 * cells {
+        return None;
+    }
+    let mut long = vec![(0, 0); columns];
+    for segment in rows.iter().flatten() {
+        let middle = (segment.x0 + segment.x1) / 2.0;
+        let column = edges[1..columns].iter().filter(|&&e| middle > e).count();
+        long[column].0 += usize::from(segment.words.len() >= 4);
+        long[column].1 += 1;
+    }
+    let prose = long.iter().filter(|(n, all)| *n * 2 > *all).count();
+    if !ruled && prose >= 2 {
+        return None;
+    }
+    // Entries that are numbered down the left are a list or contents page.
+    if !ruled && columns == 2 {
+        let listed = rows
+            .iter()
+            .filter(|r| {
+                r[0].words[0]
+                    .text
+                    .trim_end_matches('.')
+                    .parse::<u32>()
+                    .is_ok()
+            })
+            .count();
+        let paged = rows
+            .iter()
+            .filter(|r| r.len() == 2 && r[0].words.len() > 1 && page_number(&r[1]))
+            .count();
+        if listed * 2 > rows.len() && rows.iter().all(|r| r[0].words.len() > 1)
+            || paged * 5 >= rows.len() * 4
+        {
+            return None;
+        }
+    }
+    let mut grid: Vec<Vec<String>> = Vec::new();
+    let mut previous_y = f32::MAX;
+    for row in rows {
+        let close = previous_y - row[0].y <= 1.5 * size;
+        previous_y = row[0].y;
+        let mut out = vec![String::new(); columns];
+        for segment in row {
+            let middle = (segment.x0 + segment.x1) / 2.0;
+            let column = edges[1..columns].iter().filter(|&&e| middle > e).count();
+            let text = line_text(segment);
+            if !out[column].is_empty() {
+                out[column].push(' ');
+            }
+            out[column].push_str(&text);
+        }
+        match grid.last_mut() {
+            // A wrapped cell: the label column is empty.
+            Some(previous) if out[0].is_empty() && close => {
+                for (cell, more) in previous.iter_mut().zip(out) {
+                    if !more.is_empty() {
+                        if !cell.is_empty() {
+                            cell.push(' ');
+                        }
+                        cell.push_str(&more);
+                    }
+                }
+            }
+            _ => grid.push(out),
+        }
+    }
+    let filled = grid.iter().flatten().filter(|c| !c.is_empty()).count();
+    if grid.len() < 2 || filled * 2 < grid.len() * columns {
+        return None;
+    }
+    let cells: Vec<Vec<Cell>> = grid
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|text| Cell {
+                    text,
+                    columns: 1,
+                    rows: 1,
+                })
+                .collect()
+        })
+        .collect();
+    Some(Table {
+        x0: edges[0],
+        x1: edges[columns],
+        top: rows[0][0].y,
+        bottom,
+        markdown: render(&cells),
+    })
+}
