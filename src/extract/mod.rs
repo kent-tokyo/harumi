@@ -50,7 +50,8 @@ pub(crate) use glyphs::push_expanding_ligatures;
 pub(crate) use images::extract_image_bboxes_from_page;
 pub(crate) use page::{
     PageGeometry, extract_text_chars_from_page, extract_text_runs_from_page,
-    extract_text_runs_from_page_verbose, page_geometry, transform_page_point,
+    extract_text_runs_from_page_verbose, extract_visible_text_from_page, page_geometry,
+    transform_page_point,
 };
 pub(crate) use streams::{page_content_stream_ids, page_content_streams};
 pub(crate) use tokenizer::{

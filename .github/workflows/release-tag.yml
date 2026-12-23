@@ -11,7 +11,8 @@ name: Release tag
 #
 # The commit is first measured by structure-edit-compare.yml (harumi vs
 # lopdf / pdf_oxide, Poppler- and pypdf-checked); a harumi failure stops the
-# release, and the report is attached to the Release.
+# release, and the report is attached to the Release. extract-corpus.yml also
+# runs first and stops the release when text extraction regresses.
 
 on:
   workflow_dispatch:
@@ -35,9 +36,14 @@ jobs:
     with:
       ref: ${{ inputs.sha || github.ref }}
 
+  extraction:
+    uses: ./.github/workflows/extract-corpus.yml
+    with:
+      ref: ${{ inputs.sha || github.ref }}
+
   tag:
     name: Tag and publish
-    needs: structure-edit
+    needs: [structure-edit, extraction]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

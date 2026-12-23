@@ -19,7 +19,7 @@ mod page;
 mod pages;
 mod replace_passes;
 mod save;
-mod structure;
+pub(crate) mod structure;
 mod types;
 
 pub use helpers::{

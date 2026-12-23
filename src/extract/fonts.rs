@@ -310,13 +310,7 @@ pub(super) fn collect_font_dict_entries_verbose(
     warnings: &mut Vec<ExtractionWarning>,
 ) {
     for (name, font_ref) in font_dict.iter() {
-        let font_dict = match font_ref {
-            Object::Reference(font_id) => doc
-                .get_object(*font_id)
-                .ok()
-                .and_then(|object| object.as_dict().ok()),
-            _ => None,
-        };
+        let font_dict = resolve_dict(doc, font_ref);
         let subtype = font_dict
             .and_then(|dict| dict.get(b"Subtype").ok())
             .and_then(|object| match object {
@@ -538,7 +532,7 @@ pub(super) fn collect_type0_font(
         to_unicode_text,
         dw,
         w_runs,
-        bytes_per_char: 2,
+        bytes_per_char: if is_single_byte_cmap(doc, fd) { 1 } else { 2 },
         identity_fallback,
         base_font,
         is_bold,
@@ -630,6 +624,32 @@ pub(super) fn resolve_object<'a>(
         Object::Reference(id) => doc.get_object(*id).ok(),
         _ => Some(object),
     }
+}
+
+/// Returns true when the Type0 font's `/Encoding` is an embedded CMap whose
+/// codespace ranges are all one byte long (some producers write
+/// `/OneByteIdentityH`), so strings must be read a byte at a time.
+fn is_single_byte_cmap(doc: &lopdf::Document, fd: &Dictionary) -> bool {
+    let Some(stream) = fd
+        .get(b"Encoding")
+        .ok()
+        .and_then(|o| resolve_object(doc, o))
+        .and_then(|o| o.as_stream().ok())
+    else {
+        return false;
+    };
+    let mut stream = stream.clone();
+    // A stream without a filter cannot be decompressed; keep its content.
+    let _ = stream.decompress();
+    let text = String::from_utf8_lossy(&stream.content);
+    let mut ranges = text.split("begincodespacerange").skip(1).peekable();
+    ranges.peek().is_some()
+        && ranges.all(|section| {
+            let section = section.split("endcodespacerange").next().unwrap_or("");
+            let mut codes = section.split('<').skip(1).peekable();
+            codes.peek().is_some()
+                && codes.all(|code| code.split('>').next().is_some_and(|c| c.trim().len() == 2))
+        })
 }
 
 /// Returns true when the Type0 font's /Encoding is Identity-H or Identity-V (character code =
@@ -981,13 +1001,10 @@ fn insert_font_infos(
     fonts: &mut HashMap<Vec<u8>, FontInfo>,
 ) {
     for (name, font_ref) in font_dict.iter() {
-        let Object::Reference(font_id) = font_ref else {
+        // Font dictionaries are usually indirect, but may be written inline.
+        let Some(fd) = resolve_dict(doc, font_ref) else {
             continue;
         };
-        let Ok(font_obj) = doc.get_object(*font_id) else {
-            continue;
-        };
-        let Ok(fd) = font_obj.as_dict() else { continue };
 
         let subtype = fd.get(b"Subtype").ok().and_then(|o| {
             if let Object::Name(n) = o {
