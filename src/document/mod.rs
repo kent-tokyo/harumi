@@ -17,6 +17,7 @@ mod metadata;
 mod outline;
 mod page;
 mod pages;
+mod replace_passes;
 mod save;
 mod structure;
 mod types;
