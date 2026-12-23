@@ -201,7 +201,7 @@ pub struct FlowOptions {
     /// Default: `None`.
     pub heading_font_bytes: Option<Vec<u8>>,
     /// Optional font bytes for code blocks. If `None`, body font is used.
-    /// Enables monospace or special rendering for code via [`push_code_block`](FlowDocument::push_code_block).
+    /// Enables monospace or special rendering for code via [`push_code_block`](crate::FlowDocument::push_code_block).
     /// Default: `None`.
     pub code_font_bytes: Option<Vec<u8>>,
     /// Optional font bytes used for body characters missing from the primary font.
