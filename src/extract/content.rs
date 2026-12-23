@@ -24,6 +24,8 @@ pub(super) struct ParseCarryState {
     /// `extract_text_from_xobjects` uses this so every XObject gets the CTM that was
     /// active at the specific `Do` that invoked it, not the last one in the stream.
     pub(super) do_ctm_map: Vec<(Vec<u8>, [f32; 6])>,
+    /// Form XObject invocations followed so far on this page.
+    pub(super) forms_followed: usize,
     /// CTM stack shared across multiple content streams on the same page.
     /// Per the PDF spec, multiple streams in a Contents array share the same graphics
     /// state — so q/Q depth and cm transformations must persist across stream calls.
@@ -91,6 +93,7 @@ impl Default for ParseCarryState {
             cur_render_mode: 0,
             ctm: IDENTITY_CTM,
             do_ctm_map: Vec::new(),
+            forms_followed: 0,
             ctm_stack: vec![IDENTITY_CTM],
             opacity_stack: vec![1.0],
             in_bt: false,

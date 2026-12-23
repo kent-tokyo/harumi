@@ -150,6 +150,19 @@ fn extract_form_text(
     // Annotation appearances only use their own resources.
     page_fonts: bool,
 ) {
+    // Forms that invoke forms multiply: `Do` fan-out is exponential in depth.
+    if carry.forms_followed >= crate::limits::MAX_FORM_INVOCATIONS {
+        if carry.forms_followed == crate::limits::MAX_FORM_INVOCATIONS {
+            carry.forms_followed += 1;
+            warnings.push(ExtractionWarning {
+                kind: WarningKind::XObjectSkipped,
+                stream_id: Some((xobj_id.0, xobj_id.1)),
+                message: "too many Form XObject invocations; the rest are skipped".into(),
+            });
+        }
+        return;
+    }
+    carry.forms_followed += 1;
     let Some(content) = decode_form_xobject(doc, xobj_id) else {
         warnings.push(ExtractionWarning {
             kind: WarningKind::XObjectSkipped,
@@ -243,7 +256,7 @@ pub(super) fn decode_form_xobject(doc: &lopdf::Document, xobj_id: ObjectId) -> O
     }
     if xobj_stream.dict.get(b"Filter").is_ok() {
         let mut owned = xobj_stream.clone();
-        if owned.decompress().is_ok() {
+        if crate::limits::decompress(&mut owned).is_ok() {
             Some(owned.content)
         } else if !xobj_stream.content.is_empty() {
             // Fallback: lopdf may have already decoded the stream during AES-256

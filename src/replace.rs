@@ -227,7 +227,7 @@ fn count_matches_in_inherited_xobjects(
         }
         let content = if xobj_stream.dict.get(b"Filter").is_ok() {
             let mut owned = xobj_stream.clone();
-            if owned.decompress().is_err() {
+            if crate::limits::decompress(&mut owned).is_err() {
                 continue;
             }
             owned.content
@@ -478,7 +478,7 @@ pub(crate) fn rewrite_form_xobject_streams(
 
         let content = if xobj_stream.dict.get(b"Filter").is_ok() {
             let mut owned = xobj_stream.clone();
-            if owned.decompress().is_err() {
+            if crate::limits::decompress(&mut owned).is_err() {
                 continue;
             }
             owned.content
@@ -558,7 +558,7 @@ pub(crate) fn rewrite_form_xobject_streams_preserve_font(
         }
         let content = if xobj_stream.dict.get(b"Filter").is_ok() {
             let mut owned = xobj_stream.clone();
-            if owned.decompress().is_err() {
+            if crate::limits::decompress(&mut owned).is_err() {
                 continue;
             }
             owned.content

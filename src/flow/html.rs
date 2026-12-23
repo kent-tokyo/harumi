@@ -598,6 +598,8 @@ fn parse_span_attribute(elem: &HtmlNode, name: &str) -> Result<usize> {
         .map(|value| {
             value
                 .parse::<usize>()
+                // The HTML standard caps spans at 1000.
+                .map(|span| span.min(crate::flow::table::MAX_SPAN))
                 .map_err(|_| Error::InvalidInput(format!("HTML {name} must be a positive integer")))
         })
         .transpose()

@@ -142,7 +142,8 @@ impl Document {
             d.set("Parent", Object::Reference(pages_root));
         }
 
-        let tail = self_page_ids.split_off(after as usize);
+        // The page tree can hold fewer pages than `page_count` reported.
+        let tail = self_page_ids.split_off((after as usize).min(self_page_ids.len()));
         let combined: Vec<ObjectId> = self_page_ids
             .into_iter()
             .chain(other_page_ids)

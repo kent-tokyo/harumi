@@ -78,7 +78,10 @@ impl Document {
     /// Configures the document to be saved with password protection.
     ///
     /// Encryption is applied at [`save`](Document::save) time using 128-bit RC4
-    /// (PDF standard revision 3, compatible with all PDF readers).
+    /// (PDF standard revision 3, compatible with all PDF readers). RC4 is
+    /// weak by current standards: use
+    /// [`set_encryption_aes256`](Document::set_encryption_aes256) unless an
+    /// old reader must open the file.
     ///
     /// Pass an empty `user_password` to allow anyone to open the file while still
     /// restricting editing with the owner password.

@@ -741,6 +741,20 @@ impl Document {
     /// [`MAX_RENDER_SIDE`] / [`MAX_RENDER_PIXELS`], or a region outside the
     /// page.
     pub fn render_page(&self, page_number: u32, opts: &RenderOptions) -> Result<RenderedPage> {
+        // The rasterizer can panic on extreme geometry. Report that as an
+        // error instead of unwinding into the caller (no effect where panics
+        // abort, as on wasm32).
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.rasterize_page(page_number, opts)
+        }))
+        .unwrap_or_else(|_| {
+            Err(Error::InvalidInput(format!(
+                "page {page_number} has content that cannot be rendered"
+            )))
+        })
+    }
+
+    fn rasterize_page(&self, page_number: u32, opts: &RenderOptions) -> Result<RenderedPage> {
         let page_id = self.render_page_id(page_number)?;
         let layout = page_layout(&self.inner, page_id, opts)?;
         let region = opts

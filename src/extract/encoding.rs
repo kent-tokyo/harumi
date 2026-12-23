@@ -50,7 +50,7 @@ fn type1_builtin_encoding(fd: &Dictionary, doc: &lopdf::Document) -> Option<BTre
     let file = descriptor.get(b"FontFile").ok()?.as_reference().ok()?;
     let mut stream = doc.get_object(file).ok()?.as_stream().ok()?.clone();
     // A stream without a filter cannot be decompressed; keep its content.
-    let _ = stream.decompress();
+    let _ = crate::limits::decompress(&mut stream);
     let program = &stream.content;
     let clear_len = program
         .windows(5)

@@ -176,13 +176,14 @@ pub(super) fn parse_font_attributes(raw: &str) -> (String, bool, bool, String) {
 /// (PDF spec §7.7.3 inheritance).
 fn inherited_resources(doc: &lopdf::Document, page_id: ObjectId) -> Option<&Dictionary> {
     let mut current_id = page_id;
-    loop {
+    for _ in 0..64 {
         let dict = doc.get_object(current_id).ok()?.as_dict().ok()?;
         if let Ok(resources) = dict.get(b"Resources") {
             return resolve_dict(doc, resources);
         }
         current_id = dict.get(b"Parent").ok()?.as_reference().ok()?;
     }
+    None
 }
 
 /// Names and ids of the XObjects in the inherited page resources.
@@ -640,7 +641,7 @@ fn is_single_byte_cmap(doc: &lopdf::Document, fd: &Dictionary) -> bool {
     };
     let mut stream = stream.clone();
     // A stream without a filter cannot be decompressed; keep its content.
-    let _ = stream.decompress();
+    let _ = crate::limits::decompress(&mut stream);
     let text = String::from_utf8_lossy(&stream.content);
     let mut ranges = text.split("begincodespacerange").skip(1).peekable();
     ranges.peek().is_some()
@@ -729,7 +730,7 @@ pub(super) fn try_parse_to_unicode_text<K: Ord + TryFrom<u32>>(
     };
     let cmap_bytes = if stream.dict.get(b"Filter").is_ok() {
         let mut owned = stream.clone();
-        owned.decompress().ok()?;
+        crate::limits::decompress(&mut owned).ok()?;
         owned.content
     } else {
         stream.content.clone()
@@ -754,7 +755,7 @@ pub(super) fn try_parse_to_unicode(
     };
     let cmap_bytes = if stream.dict.get(b"Filter").is_ok() {
         let mut owned = stream.clone();
-        owned.decompress().ok()?;
+        crate::limits::decompress(&mut owned).ok()?;
         owned.content
     } else {
         stream.content.clone()
@@ -911,7 +912,9 @@ pub(super) fn parse_w_array(doc: &lopdf::Document, arr: &[Object]) -> Vec<WidthR
     let num = |o: &Object| resolve_object(doc, o).and_then(object_number);
     let mut runs = Vec::new();
     let mut i = 0;
-    while i + 1 < arr.len() {
+    // Bounds the total expanded from all ranges.
+    let mut budget = crate::limits::MAX_EXPANDED_ENTRIES;
+    while i + 1 < arr.len() && budget > 0 {
         let Some(start) = num(&arr[i]) else {
             i += 1;
             continue;
@@ -921,8 +924,10 @@ pub(super) fn parse_w_array(doc: &lopdf::Document, arr: &[Object]) -> Vec<WidthR
             Some(Object::Array(widths_arr)) => {
                 let widths = widths_arr
                     .iter()
+                    .take(budget)
                     .map(|o| width_number(doc, o).unwrap_or(0))
-                    .collect();
+                    .collect::<Vec<_>>();
+                budget -= widths.len();
                 runs.push(WidthRun { start_gid, widths });
                 i += 2;
             }
@@ -930,7 +935,8 @@ pub(super) fn parse_w_array(doc: &lopdf::Document, arr: &[Object]) -> Vec<WidthR
                 let (Some(end), Some(w)) = (num(&arr[i + 1]), arr.get(i + 2).and_then(num)) else {
                     break;
                 };
-                let count = (end as usize).saturating_sub(start_gid as usize) + 1;
+                let count = range_len(start_gid, end as usize).min(budget);
+                budget -= count;
                 runs.push(WidthRun {
                     start_gid,
                     widths: vec![w.max(0.0).round() as u32; count],
@@ -943,12 +949,18 @@ pub(super) fn parse_w_array(doc: &lopdf::Document, arr: &[Object]) -> Vec<WidthR
     runs
 }
 
+/// Number of CIDs in `start..=end`; CIDs are 16-bit.
+fn range_len(start: u16, end: usize) -> usize {
+    end.min(u16::MAX as usize).saturating_sub(start as usize) + 1
+}
+
 /// Parse the vertical CID metrics in `/W2`. Each array entry is a triple
 /// `(w1y, v1x, v1y)`; only the vertical displacement is needed for extraction.
 pub(super) fn parse_w2_array(arr: &[Object]) -> Vec<VerticalWidthRun> {
     let mut runs = Vec::new();
     let mut i = 0;
-    while i < arr.len() {
+    let mut budget = crate::limits::MAX_EXPANDED_ENTRIES;
+    while i < arr.len() && budget > 0 {
         let Ok(start) = arr[i].as_i64() else {
             i += 1;
             continue;
@@ -964,7 +976,9 @@ pub(super) fn parse_w2_array(arr: &[Object]) -> Vec<VerticalWidthRun> {
                     .chunks(3)
                     .filter_map(|triple| triple.first().and_then(|value| value.as_i64().ok()))
                     .map(|value| value as i32)
+                    .take(budget)
                     .collect::<Vec<_>>();
+                budget -= widths.len();
                 runs.push(VerticalWidthRun { start_gid, widths });
                 i += 1;
             }
@@ -982,7 +996,8 @@ pub(super) fn parse_w2_array(arr: &[Object]) -> Vec<VerticalWidthRun> {
                     continue;
                 };
                 i += 3;
-                let count = (end as usize).saturating_sub(start_gid as usize) + 1;
+                let count = range_len(start_gid, end.max(0) as usize).min(budget);
+                budget -= count;
                 runs.push(VerticalWidthRun {
                     start_gid,
                     widths: vec![w1y as i32; count],

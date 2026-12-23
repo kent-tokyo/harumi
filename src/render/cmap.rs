@@ -286,6 +286,8 @@ impl CMap {
         let mut cmap = CMap::default();
         let mut i = 0;
         let mut last_name: Option<&[u8]> = None;
+        // Bounds the codes expanded from all `bfrange` entries together.
+        let mut budget = crate::limits::MAX_EXPANDED_ENTRIES;
         while i < toks.len() {
             match &toks[i] {
                 Tok::Name(n) => {
@@ -370,8 +372,9 @@ impl CMap {
                             i += 2;
                             match toks.get(i) {
                                 Some(Tok::Hex(dst)) => {
-                                    for code in lo..=hi {
+                                    for code in (lo..=hi).take(budget) {
                                         cmap.unicode.insert(code, offset_text(dst, code - lo));
+                                        budget -= 1;
                                     }
                                     i += 1;
                                 }

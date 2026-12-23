@@ -144,6 +144,8 @@ pub(super) fn parse_to_unicode_cmap(bytes: &[u8]) -> BTreeMap<u16, char> {
         BfRange,
     }
     let mut section = Section::None;
+    // Bounds the codes expanded from all `bfrange` entries together.
+    let mut budget = crate::limits::MAX_EXPANDED_ENTRIES;
 
     let text = normalize_cmap_lines(text);
     for line in text.lines() {
@@ -166,7 +168,7 @@ pub(super) fn parse_to_unicode_cmap(bytes: &[u8]) -> BTreeMap<u16, char> {
         }
         match section {
             Section::BfChar => parse_bfchar_line(line, &mut map),
-            Section::BfRange => parse_bfrange_line(line, &mut map),
+            Section::BfRange => parse_bfrange_line(line, &mut map, &mut budget),
             Section::None => {}
         }
     }
@@ -181,6 +183,7 @@ pub(super) fn parse_to_unicode_cmap_text<K: Ord + TryFrom<u32>>(
         return map;
     };
     let mut section = None;
+    let mut budget = crate::limits::MAX_EXPANDED_ENTRIES;
     let text = normalize_cmap_lines(text);
     for line in text.lines().map(str::trim) {
         if line.ends_with("beginbfchar") {
@@ -247,7 +250,8 @@ pub(super) fn parse_to_unicode_cmap_text<K: Ord + TryFrom<u32>>(
                 let Ok(start) = u32::from_str_radix(dst_hex, 16) else {
                     continue;
                 };
-                for offset in 0..=span {
+                for offset in (0..=span).take(budget) {
+                    budget -= 1;
                     let Some(value) = start.checked_add(offset) else {
                         break;
                     };
@@ -288,7 +292,7 @@ pub(super) fn parse_bfchar_line(line: &str, map: &mut BTreeMap<u16, char>) {
     }
 }
 
-pub(super) fn parse_bfrange_line(line: &str, map: &mut BTreeMap<u16, char>) {
+pub(super) fn parse_bfrange_line(line: &str, map: &mut BTreeMap<u16, char>, budget: &mut usize) {
     // <lo> <hi> <dst>  or  <lo> <hi> [<u1> <u2> ...]
     // Use split_ascii_whitespace so tabs / multiple spaces between tokens are handled.
     let mut toks = line.split_ascii_whitespace();
@@ -346,7 +350,8 @@ pub(super) fn parse_bfrange_line(line: &str, map: &mut BTreeMap<u16, char>) {
         let Ok(dst_start) = u32::from_str_radix(dst_hex, 16) else {
             return;
         };
-        for i in 0..=(hi as u32).saturating_sub(lo as u32) {
+        for i in (0..=(hi as u32).saturating_sub(lo as u32)).take(*budget) {
+            *budget -= 1;
             let code = lo + i as u16;
             // Guard against adversarially crafted CMaps with dst_start near u32::MAX.
             let Some(cp) = dst_start.checked_add(i) else {
@@ -362,6 +367,9 @@ pub(super) fn parse_bfrange_line(line: &str, map: &mut BTreeMap<u16, char>) {
 /// Decode a hex string from a CMap entry to a char.
 /// Handles 2-byte (BMP) and 4-byte (surrogate pair) forms.
 pub(super) fn hex_to_char(hex: &str) -> Option<char> {
+    if !hex.is_ascii() {
+        return None;
+    }
     match hex.len() {
         1 | 2 => {
             let cp = u32::from_str_radix(hex, 16).ok()?;

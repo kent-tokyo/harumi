@@ -918,26 +918,36 @@ fn cid_widths(res: &Res, obj: Option<&Object>) -> HashMap<u32, f32> {
         return map;
     };
     let mut i = 0;
-    while i < arr.len() {
+    // Bounds the total expanded from all ranges, repeats included.
+    let mut budget = crate::limits::MAX_EXPANDED_ENTRIES;
+    while i < arr.len() && budget > 0 {
         let Some(start) = res.int(&arr[i]) else {
             i += 1;
             continue;
         };
+        // CIDs are far below this; keeps the arithmetic from overflowing.
+        let start = start.clamp(0, i64::from(u32::MAX));
         match arr.get(i + 1).and_then(|o| res.resolve(o)) {
             Some(Object::Array(ws)) => {
-                for (k, w) in ws.iter().enumerate().take(MAX_WIDTH_RANGE as usize) {
+                for (k, w) in ws
+                    .iter()
+                    .enumerate()
+                    .take(budget.min(MAX_WIDTH_RANGE as usize))
+                {
                     if let Some(w) = num(res, w) {
                         map.insert((start + k as i64) as u32, w);
                     }
                 }
+                budget = budget.saturating_sub(ws.len());
                 i += 2;
             }
             Some(_) => {
                 let end = arr.get(i + 1).and_then(|o| res.int(o)).unwrap_or(start);
                 let w = arr.get(i + 2).and_then(|o| num(res, o)).unwrap_or(0.0);
                 let end = end.min(start + MAX_WIDTH_RANGE);
-                for c in start..=end {
+                for c in (start..=end).take(budget) {
                     map.insert(c as u32, w);
+                    budget -= 1;
                 }
                 i += 3;
             }
@@ -957,11 +967,15 @@ fn cid_vertical(res: &Res, obj: Option<&Object>) -> HashMap<u32, (f32, f32, f32)
         return map;
     };
     let mut i = 0;
-    while i < arr.len() {
+    // Bounds the total expanded from all ranges, repeats included.
+    let mut budget = crate::limits::MAX_EXPANDED_ENTRIES;
+    while i < arr.len() && budget > 0 {
         let Some(start) = res.int(&arr[i]) else {
             i += 1;
             continue;
         };
+        // CIDs are far below this; keeps the arithmetic from overflowing.
+        let start = start.clamp(0, i64::from(u32::MAX));
         match arr.get(i + 1).and_then(|o| res.resolve(o)) {
             Some(Object::Array(vs)) => {
                 for (k, t) in vs
@@ -969,7 +983,7 @@ fn cid_vertical(res: &Res, obj: Option<&Object>) -> HashMap<u32, (f32, f32, f32)
                     .0
                     .iter()
                     .enumerate()
-                    .take(MAX_WIDTH_RANGE as usize)
+                    .take(budget.min(MAX_WIDTH_RANGE as usize))
                 {
                     if let (Some(a), Some(b), Some(c)) =
                         (num(res, &t[0]), num(res, &t[1]), num(res, &t[2]))
@@ -977,6 +991,7 @@ fn cid_vertical(res: &Res, obj: Option<&Object>) -> HashMap<u32, (f32, f32, f32)
                         map.insert((start + k as i64) as u32, (a, b, c));
                     }
                 }
+                budget = budget.saturating_sub(vs.len() / 3);
                 i += 2;
             }
             Some(_) => {
@@ -985,8 +1000,9 @@ fn cid_vertical(res: &Res, obj: Option<&Object>) -> HashMap<u32, (f32, f32, f32)
                     .filter_map(|k| arr.get(i + k).and_then(|o| num(res, o)))
                     .collect();
                 if v.len() == 3 {
-                    for c in start..=end.min(start + MAX_WIDTH_RANGE) {
+                    for c in (start..=end.min(start + MAX_WIDTH_RANGE)).take(budget) {
                         map.insert(c as u32, (v[0], v[1], v[2]));
+                        budget -= 1;
                     }
                 }
                 i += 5;

@@ -1080,7 +1080,7 @@ impl<'doc> PageHandle<'doc> {
             };
             if stream.dict.get(b"Filter").is_ok() {
                 let mut owned = stream.clone();
-                owned.decompress().map_err(|_| R::DecompressFailed)?;
+                crate::limits::decompress(&mut owned).map_err(|_| R::DecompressFailed)?;
                 owned.content
             } else {
                 stream.content.clone()

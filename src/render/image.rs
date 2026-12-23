@@ -358,7 +358,10 @@ impl<'a> Renderer<'a> {
         let res = self.res;
         let width = dict.get(b"Width").ok().and_then(|o| res.int(o))?;
         let height = dict.get(b"Height").ok().and_then(|o| res.int(o))?;
-        if width <= 0 || height <= 0 || (width as u64) * (height as u64) > MAX_IMAGE_PIXELS {
+        if width <= 0
+            || height <= 0
+            || (width as u64).saturating_mul(height as u64) > MAX_IMAGE_PIXELS
+        {
             self.warn(Some(op), "image size invalid or too large");
             return None;
         }

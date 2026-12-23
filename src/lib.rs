@@ -93,6 +93,7 @@ mod error;
 mod extract;
 mod font;
 mod lazy;
+mod limits;
 mod reading_text;
 mod replace;
 mod resubset;

@@ -421,7 +421,11 @@ impl<S: RangeSource> LazyDocument<S> {
                         match rest.get(data_at..data_at + length) {
                             Some(data) => {
                                 let stream = lopdf::Stream::new(dict.clone(), data.to_vec());
-                                let plain = stream.decompressed_content().unwrap_or(stream.content);
+                                let plain = stream
+                                    .decompressed_content_with_limit(
+                                        crate::limits::MAX_DECODED_BYTES,
+                                    )
+                                    .unwrap_or(stream.content);
                                 let entries = parse::xref_stream_entries(&dict, &plain)
                                     .ok_or_else(|| Error::InvalidInput("bad xref stream".into()))?;
                                 Ok(Some((entries, dict)))

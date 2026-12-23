@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `verify_signatures` and `verify_signature_revisions` now require the unsigned
+  gap of `/ByteRange` to be exactly the `/Contents` hex string. Content could
+  previously be hidden there after signing while the signature still verified.
+- Crafted PDFs can no longer exhaust memory or loop without end: decompressed
+  streams are capped at 256 MiB outside rendering too, and width arrays, CMap
+  ranges, Form XObject invocations, `/Parent` chains, field trees and outlines
+  are bounded.
+- Fixed panics on malformed CMaps, image sizes, width arrays, `/Rotate`, page
+  insertion, deeply nested HTML and SVG, and huge table spans. `render_page`
+  returns an error instead of panicking inside the rasterizer.
+- HTML nesting deeper than 256 elements is flattened, SVG nesting deeper than
+  256 is rejected, and tables are limited to 1000 columns.
+
 ## [1.32.0] — 2026-12-23
 
 ### Added

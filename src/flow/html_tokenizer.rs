@@ -92,6 +92,9 @@ pub(crate) fn parse_html(html: &str) -> HtmlNode {
     parser.parse_root()
 }
 
+/// Deepest element nesting kept; later tree walks are recursive.
+const MAX_DEPTH: usize = 256;
+
 struct HtmlParser {
     input: Vec<char>,
     pos: usize,
@@ -367,7 +370,12 @@ impl HtmlParser {
                         }
                     }
                 } else if let Some((tag, attrs, is_self_closing)) = self.parse_tag() {
-                    if is_self_closing || Self::is_self_closing_tag(&tag) {
+                    // Past the depth limit, an element is kept as an empty sibling
+                    // and its content joins the enclosing element.
+                    if is_self_closing
+                        || Self::is_self_closing_tag(&tag)
+                        || stack.len() >= MAX_DEPTH
+                    {
                         let node = HtmlNode::Element {
                             tag,
                             attrs,
