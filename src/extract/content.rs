@@ -1,6 +1,6 @@
 //! Text state machine over the content stream tokens.
 
-use super::fonts::FontInfo;
+use super::fonts::{FontCache, FontInfo, FontMap};
 use super::glyphs::{GlyphPlacement, ShowContext, decode_chars_to_fragment, shown_glyphs};
 use super::matrix::{IDENTITY_CTM, apply_ctm, ctm_scale, multiply_ctm};
 use super::tokenizer::{Token, expand_quote_operators, tokenize};
@@ -15,6 +15,8 @@ use std::collections::HashMap;
 /// across stream boundaries, so `in_bt`, the current font, and text position must
 /// survive stream transitions too.
 pub(super) struct ParseCarryState {
+    /// Fonts read so far for this page.
+    pub(super) font_cache: FontCache,
     pub(super) cur_color: [f32; 3],
     pub(super) cur_opacity: f32,
     pub(super) cur_render_mode: u8,
@@ -116,6 +118,7 @@ impl Default for ParseCarryState {
             horizontal_scale: 1.0,
             text_rise: 0.0,
             chars: None,
+            font_cache: FontCache::new(),
         }
     }
 }
@@ -158,7 +161,7 @@ fn pop_numbers<const N: usize>(operands: &mut Operands) -> Option<[f32; N]> {
 
 pub(super) fn parse_content_stream(
     bytes: &[u8],
-    fonts: &HashMap<Vec<u8>, FontInfo>,
+    fonts: &FontMap,
     extgstates: &HashMap<Vec<u8>, f32>,
     state: &mut ParseCarryState,
     out: &mut Vec<TextFragment>,
@@ -424,11 +427,11 @@ impl ParseCarryState {
         items: &[Token],
         position: usize,
         source: StreamSource,
-        fonts: &HashMap<Vec<u8>, FontInfo>,
+        fonts: &FontMap,
         out: &mut Vec<TextFragment>,
     ) {
         let context = self.show_context(position, source);
-        let font = fonts.get(self.font_name.as_slice());
+        let font = fonts.get(self.font_name.as_slice()).map(|f| &**f);
         let vertical = font.is_some_and(|f| f.vertical);
         let exact_advance = font.is_some_and(|f| context.placement.requires_glyph_advance(f));
         for item in items {

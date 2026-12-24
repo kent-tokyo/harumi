@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Page rendering is faster with unchanged pixels: upright images are drawn by a
+  bit-exact replacement for the general bilinear blitter, the white page is
+  allocated already filled, and PostScript and sampled functions allocate less.
+  On 705 real PDFs the total render time is about 14% lower.
+- Text extraction is faster with unchanged text: fonts shared by Form XObjects
+  are read once per page, streams are no longer cloned before decoding, and page
+  lookup and page geometry are no longer repeated. On the same corpus the total
+  extraction time is about half.
+
 ## [1.33.1] — 2026-12-24
 
 ### Changed

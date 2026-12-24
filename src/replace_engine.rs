@@ -281,7 +281,7 @@ pub(crate) struct LineChar {
 ///
 /// A line ends at `BT`/`ET`, `T*`, quote operators, vertical `Td`/`TD` and
 /// `Tm` operators that change the baseline.
-pub(crate) fn collect_lines(ops: &[Op], fonts: &HashMap<Vec<u8>, FontInfo>) -> Vec<Vec<LineChar>> {
+pub(crate) fn collect_lines(ops: &[Op], fonts: &crate::extract::FontMap) -> Vec<Vec<LineChar>> {
     let mut lines: Vec<Vec<LineChar>> = Vec::new();
     let mut cur: Vec<LineChar> = Vec::new();
     let mut tr = Tracker::default();
@@ -475,7 +475,7 @@ struct Measure {
     span: f32,
 }
 
-fn measure(ops: &[Op], matches: &[LineMatch], fonts: &HashMap<Vec<u8>, FontInfo>) -> Vec<Measure> {
+fn measure(ops: &[Op], matches: &[LineMatch], fonts: &crate::extract::FontMap) -> Vec<Measure> {
     let mut res = vec![Measure::default(); matches.len()];
     let starts: HashMap<(usize, usize), usize> = matches
         .iter()
@@ -505,7 +505,7 @@ fn measure(ops: &[Op], matches: &[LineMatch], fonts: &HashMap<Vec<u8>, FontInfo>
             continue;
         }
         tr.apply_quote(op);
-        for it in op_items(op, fonts.get(&tr.st.font)) {
+        for it in op_items(op, fonts.get(&tr.st.font).map(|f| &**f)) {
             if let Item::Code { idx, .. } = &it
                 && active.is_none()
                 && let Some(&i) = starts.get(&(op_idx, *idx))
@@ -594,7 +594,7 @@ pub(crate) fn rewrite(
     bytes: &[u8],
     ops: &[Op],
     mode: &Mode<'_>,
-    fonts: &HashMap<Vec<u8>, FontInfo>,
+    fonts: &crate::extract::FontMap,
 ) -> crate::Result<(Vec<u8>, HashSet<Vec<u8>>)> {
     let lines = collect_lines(ops, fonts);
     let old_texts = mode.old_texts();
@@ -652,7 +652,7 @@ pub(crate) fn rewrite(
         }
         if !touched.contains(&op_idx) {
             tr.apply_quote(op);
-            for it in op_items(op, fonts.get(&tr.st.font)) {
+            for it in op_items(op, fonts.get(&tr.st.font).map(|f| &**f)) {
                 tr.x += tr.advance(&it);
             }
             continue;
@@ -665,7 +665,7 @@ pub(crate) fn rewrite(
         tr.apply_quote(op);
         let fi = fonts.get(&tr.st.font);
         let mut pend: Vec<Item> = Vec::new();
-        for it in op_items(op, fi) {
+        for it in op_items(op, fi.map(|f| &**f)) {
             if active.is_none()
                 && let Item::Code { idx, .. } = &it
                 && let Some(&mi) = starts.get(&(op_idx, *idx))
@@ -740,7 +740,7 @@ fn emit_replacement(
     mode: &Mode<'_>,
     m: &LineMatch,
     st: &TextState,
-    fonts: &HashMap<Vec<u8>, FontInfo>,
+    fonts: &crate::extract::FontMap,
     char_maps: &HashMap<Vec<u8>, HashMap<char, u16>>,
     fit: Fit,
     fonts_used: &mut HashSet<Vec<u8>>,
@@ -937,7 +937,7 @@ fn emit_replacement(
 /// coverage of `new_text` against the font at each match when given.
 pub(crate) fn count_line_matches(
     ops: &[Op],
-    fonts: &HashMap<Vec<u8>, FontInfo>,
+    fonts: &crate::extract::FontMap,
     old_text: &str,
     new_text: Option<&str>,
 ) -> crate::Result<usize> {

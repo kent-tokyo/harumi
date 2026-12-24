@@ -58,12 +58,8 @@ impl Document {
     /// # }
     /// ```
     pub fn extract_text_ordered(&self, page: u32) -> Result<String> {
-        let page_id = self
-            .inner
-            .get_pages()
-            .get(&page)
-            .copied()
-            .ok_or(crate::Error::PageNotFound(page))?;
+        let page_id =
+            crate::extract::find_page(&self.inner, page).ok_or(crate::Error::PageNotFound(page))?;
         Ok(order_fragments(
             &crate::extract::extract_visible_text_from_page(&self.inner, page_id)?,
         ))

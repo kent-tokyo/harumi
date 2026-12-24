@@ -44,7 +44,7 @@ pub(crate) use encoding::{MAC_ROMAN_ENCODING, STANDARD_ENCODING, WIN_ANSI_ENCODI
 #[cfg(test)]
 pub(crate) use fonts::{DEFAULT_ASCENT, DEFAULT_DESCENT};
 pub(crate) use fonts::{
-    FontInfo, collect_fonts, collect_fonts_from_resources, collect_inherited_xobject_ids,
+    FontInfo, FontMap, collect_fonts, collect_fonts_from_resources, collect_inherited_xobject_ids,
     resolve_dict,
 };
 pub(crate) use glyphs::{push_expanding_ligatures, shown_glyphs};
@@ -62,3 +62,10 @@ pub(crate) use tokenizer::{
 
 #[cfg(test)]
 mod tests;
+
+/// The page object of 1-based page `number`, without building the map of
+/// every page as `get_pages` does.
+pub(crate) fn find_page(doc: &lopdf::Document, number: u32) -> Option<lopdf::ObjectId> {
+    let index = usize::try_from(number.checked_sub(1)?).ok()?;
+    doc.page_iter().nth(index)
+}

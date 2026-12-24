@@ -260,7 +260,7 @@ fn count_matches_in_inherited_xobjects(
 /// Count pattern matches in a slice of raw content stream bytes using the given font map.
 fn count_matches_in_raw_streams(
     streams: &[&[u8]],
-    fonts: &HashMap<Vec<u8>, FontInfo>,
+    fonts: &crate::extract::FontMap,
     old_text: &str,
     new_text: Option<&str>,
     pattern_chars: &[char],
@@ -384,7 +384,7 @@ fn count_matches_in_raw_streams(
 fn validate_chars_in_font(
     text: &str,
     font_name: &[u8],
-    existing_fonts: &std::collections::HashMap<Vec<u8>, FontInfo>,
+    existing_fonts: &crate::extract::FontMap,
 ) -> crate::Result<()> {
     let Some(fi) = existing_fonts.get(font_name) else {
         return Ok(());
@@ -586,7 +586,7 @@ pub(crate) fn rewrite_form_xobject_streams_preserve_font(
 fn rewrite_stream_preserve_font(
     bytes: &[u8],
     replacements: &[TextReplacePreserveOp],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
+    existing_fonts: &crate::extract::FontMap,
     wrap_params_by_old_text: Option<&HashMap<String, crate::replace::WrapParams>>,
 ) -> crate::Result<Vec<u8>> {
     if replacements.is_empty() {
@@ -612,7 +612,7 @@ fn rewrite_stream_preserve_font(
 pub(crate) fn rewrite_content_stream(
     bytes: &[u8],
     replacements: &[ResolvedReplacement],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
+    existing_fonts: &crate::extract::FontMap,
 ) -> (Vec<u8>, std::collections::HashSet<Vec<u8>>) {
     if replacements.is_empty() {
         return (bytes.to_vec(), std::collections::HashSet::new());
@@ -637,7 +637,7 @@ pub(crate) fn rewrite_content_stream(
 fn rewrite_cross_bt(
     bytes: &[u8],
     replacements: &[ResolvedReplacement],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
+    existing_fonts: &crate::extract::FontMap,
 ) -> (Vec<u8>, std::collections::HashSet<Vec<u8>>) {
     let mut fonts_used = std::collections::HashSet::new();
     let ops = parse_ops(bytes);
@@ -868,7 +868,7 @@ struct CrossBtMatch {
 fn find_cross_bt_matches(
     ops: &[Op],
     replacements: &[ResolvedReplacement],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
+    existing_fonts: &crate::extract::FontMap,
 ) -> Vec<CrossBtMatch> {
     if replacements.is_empty() {
         return Vec::new();
@@ -1095,7 +1095,7 @@ fn push_chars_from_bytes(
     str_bytes: &[u8],
     op_idx: usize,
     font_name: &[u8],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
+    existing_fonts: &crate::extract::FontMap,
 ) {
     let fi = match existing_fonts.get(font_name) {
         Some(fi) => fi,
@@ -1133,7 +1133,7 @@ fn push_chars_from_bytes(
 /// The buffer resets on each BT and on every Tf operator.
 pub(crate) fn collect_char_segments(
     ops: &[Op],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
+    existing_fonts: &crate::extract::FontMap,
 ) -> Vec<CharSegment> {
     let mut segments: Vec<CharSegment> = Vec::new();
     let mut in_bt = false;
@@ -1240,7 +1240,7 @@ pub(crate) fn collect_char_segments(
 /// Segment `font_size` = first Tf's size in the segment (used for replacement instruction).
 fn collect_cross_tf_segments(
     ops: &[Op],
-    existing_fonts: &HashMap<Vec<u8>, FontInfo>,
+    existing_fonts: &crate::extract::FontMap,
 ) -> Vec<CharSegment> {
     let mut segments: Vec<CharSegment> = Vec::new();
     let mut in_bt = false;
@@ -1817,7 +1817,7 @@ mod tests {
     fn rewrite_tj_no_match() {
         // Stream with a Tj that doesn't match any replacement → verbatim copy
         let stream = b"BT\n/F0 12 Tf\n<0041> Tj\nET\n";
-        let fonts: HashMap<Vec<u8>, FontInfo> = HashMap::new();
+        let fonts: crate::extract::FontMap = HashMap::new();
         let replacements: Vec<ResolvedReplacement> = vec![ResolvedReplacement {
             old_text: "B".into(),
             new_text: "X".into(),
@@ -1858,8 +1858,8 @@ mod tests {
         // GIDs: A=0x0041, B=0x0042, C=0x0043  (2-byte CID encoding)
         let stream = b"BT\n/F0 12 Tf\n<0041> Tj\n12 0 Td\n<0042> Tj\n12 0 Td\n<0043> Tj\nET\n";
         let fi = make_font(&[(0x0041, 'A'), (0x0042, 'B'), (0x0043, 'C')], 2);
-        let mut fonts: HashMap<Vec<u8>, FontInfo> = HashMap::new();
-        fonts.insert(b"F0".to_vec(), fi);
+        let mut fonts: crate::extract::FontMap = HashMap::new();
+        fonts.insert(b"F0".to_vec(), std::rc::Rc::new(fi));
 
         let ops = parse_ops(stream);
         let segs = collect_char_segments(&ops, &fonts);
@@ -1892,8 +1892,8 @@ mod tests {
         // (A) Tj  0 -14 Td  (B) Tj — vertical Td means new line, not part of same match.
         let stream = b"BT\n/F0 12 Tf\n<0041> Tj\n0 -14 Td\n<0042> Tj\nET\n";
         let fi = make_font(&[(0x0041, 'A'), (0x0042, 'B')], 2);
-        let mut fonts: HashMap<Vec<u8>, FontInfo> = HashMap::new();
-        fonts.insert(b"F0".to_vec(), fi);
+        let mut fonts: crate::extract::FontMap = HashMap::new();
+        fonts.insert(b"F0".to_vec(), std::rc::Rc::new(fi));
 
         let ops = parse_ops(stream);
         let r = TextReplacePreserveOp {
@@ -1921,8 +1921,8 @@ mod tests {
         // from any width-compensation Td the rewriter might emit later.
         let stream = b"BT\n/F0 12 Tf\n<65E5> Tj\n7 0 Td\n<672C> Tj\nET\n";
         let fi_orig = make_font(&[(0x65E5, '日'), (0x672C, '本')], 2);
-        let mut fonts: HashMap<Vec<u8>, FontInfo> = HashMap::new();
-        fonts.insert(b"F0".to_vec(), fi_orig);
+        let mut fonts: crate::extract::FontMap = HashMap::new();
+        fonts.insert(b"F0".to_vec(), std::rc::Rc::new(fi_orig));
 
         let r = ResolvedReplacement {
             old_text: "日本".into(),

@@ -423,6 +423,11 @@ pub(super) fn hex_to_char(hex: &str) -> Option<char> {
 }
 
 pub(super) fn hex_to_unicode_string(hex: &str) -> Option<String> {
+    // One UTF-16 unit, the usual entry: no unit list to build.
+    if hex.len() == 4 {
+        let unit = u16::from_str_radix(hex, 16).ok()?;
+        return char::from_u32(u32::from(unit)).map(String::from);
+    }
     if hex.is_empty() || !hex.len().is_multiple_of(4) {
         return hex_to_char(hex).map(|ch| ch.to_string());
     }

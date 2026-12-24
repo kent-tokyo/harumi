@@ -45,11 +45,15 @@ struct Ctx<'f> {
 
 impl Ctx<'_> {
     fn rgba(&self, c: &[f32]) -> [u8; 4] {
+        let evaluated;
         let comps = match self.function {
-            Some(f) => f.eval(&c[..1]),
-            None => c[..self.ncomp].to_vec(),
+            Some(f) => {
+                evaluated = f.eval(&c[..1]);
+                &evaluated[..]
+            }
+            None => &c[..self.ncomp],
         };
-        let [r, g, b] = self.cs.to_rgb(&comps).unwrap_or([0.0, 0.0, 0.0]);
+        let [r, g, b] = self.cs.to_rgb(comps).unwrap_or([0.0, 0.0, 0.0]);
         let a = self.alpha.clamp(0.0, 1.0);
         let q = |v: f32| ((v.clamp(0.0, 1.0) * a) * 255.0 + 0.5) as u8;
         [q(r), q(g), q(b), (a * 255.0 + 0.5) as u8]

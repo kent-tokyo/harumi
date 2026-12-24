@@ -2,7 +2,7 @@
 
 use super::content::{ParseCarryState, parse_content_stream};
 use super::fonts::{
-    FontInfo, collect_extgstates, collect_fonts, collect_fonts_verbose, resolve_object,
+    FontCache, FontMap, collect_extgstates, collect_fonts, collect_fonts_verbose, resolve_object,
 };
 use super::glyphs::quad_bbox;
 use super::streams::{page_content_streams, page_content_streams_verbose};
@@ -10,7 +10,6 @@ use super::types::{ExtractionWarning, TextChar, TextFragment};
 use super::xobject::{extract_annotation_text, extract_text_from_xobjects};
 use crate::error::Result;
 use lopdf::{Object, ObjectId};
-use std::collections::HashMap;
 
 pub(crate) fn extract_text_runs_from_page(
     doc: &lopdf::Document,
@@ -27,21 +26,22 @@ pub(crate) fn extract_visible_text_from_page(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> Result<Vec<TextFragment>> {
-    let mut fragments = extract_text_runs_from_page(doc, page_id)?;
+    let geometry = page_geometry(doc, page_id);
+    let (mut fragments, _warnings) = runs_from_page(doc, page_id, geometry)?;
     let mut annotations = Vec::new();
     extract_annotation_text(doc, page_id, &mut annotations);
-    normalize_page_coordinates(doc, page_id, &mut annotations);
+    normalize_page_coordinates(geometry, &mut annotations);
     fragments.append(&mut annotations);
 
     // The MediaBox in page-local coordinates, as Poppler limits its text.
-    let geometry = page_geometry(doc, page_id);
     let [mx0, my0, mx1, my1] = geometry.media_box;
     let a = transform_page_point(geometry, mx0, my0);
     let b = transform_page_point(geometry, mx1, my1);
     let (left, right) = (a.0.min(b.0), a.0.max(b.0));
     let (bottom, top) = (a.1.min(b.1), a.1.max(b.1));
     let mut seen = std::collections::HashSet::new();
-    fragments.retain(|f| {
+    // Decide first, so the duplicate key can borrow each fragment's text.
+    let keep = fragments.iter().map(|f| {
         // Only drop text clearly away from the page (another page of an
         // imposed sheet, a parked template). Along a line, fonts with missing
         // widths overshoot the edge and other readers still show the text.
@@ -53,12 +53,16 @@ pub(crate) fn extract_visible_text_from_page(
             && f.y <= top + margin;
         let step = (f.font_size.abs() * 0.1).max(0.5);
         let key = (
-            f.text.clone(),
+            f.text.as_str(),
             (f.x / step).round() as i64,
             (f.y / step).round() as i64,
         );
         visible && seen.insert(key)
     });
+    let keep: Vec<bool> = keep.collect();
+    drop(seen);
+    let mut keep = keep.into_iter();
+    fragments.retain(|_| keep.next().unwrap_or(false));
     Ok(fragments)
 }
 
@@ -227,12 +231,7 @@ pub(super) fn object_number(object: &Object) -> Option<f32> {
     }
 }
 
-pub(super) fn normalize_page_coordinates(
-    doc: &lopdf::Document,
-    page_id: ObjectId,
-    fragments: &mut [TextFragment],
-) {
-    let geometry = page_geometry(doc, page_id);
+pub(super) fn normalize_page_coordinates(geometry: PageGeometry, fragments: &mut [TextFragment]) {
     for fragment in fragments {
         let (x0, y0) = transform_page_point(geometry, fragment.x, fragment.y);
         let (x1, y1) = transform_page_point(
@@ -293,10 +292,22 @@ pub(crate) fn extract_text_runs_from_page_verbose(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> Result<(Vec<TextFragment>, Vec<ExtractionWarning>)> {
+    runs_from_page(doc, page_id, page_geometry(doc, page_id))
+}
+
+fn runs_from_page(
+    doc: &lopdf::Document,
+    page_id: ObjectId,
+    geometry: PageGeometry,
+) -> Result<(Vec<TextFragment>, Vec<ExtractionWarning>)> {
     let (streams, mut warnings) = page_content_streams_verbose(doc, page_id);
-    let fonts = collect_fonts_verbose(doc, page_id, &mut warnings);
+    let mut font_cache = FontCache::new();
+    let fonts = collect_fonts_verbose(doc, page_id, &mut warnings, &mut font_cache);
     let mut fragments = Vec::new();
-    let mut carry = ParseCarryState::default();
+    let mut carry = ParseCarryState {
+        font_cache,
+        ..ParseCarryState::default()
+    };
     parse_page(
         doc,
         page_id,
@@ -306,7 +317,7 @@ pub(crate) fn extract_text_runs_from_page_verbose(
         &mut fragments,
         &mut warnings,
     );
-    normalize_page_coordinates(doc, page_id, &mut fragments);
+    normalize_page_coordinates(geometry, &mut fragments);
     Ok((fragments, warnings))
 }
 
@@ -317,7 +328,7 @@ fn parse_page(
     doc: &lopdf::Document,
     page_id: ObjectId,
     streams: &[Vec<u8>],
-    fonts: &HashMap<Vec<u8>, FontInfo>,
+    fonts: &FontMap,
     carry: &mut ParseCarryState,
     fragments: &mut Vec<TextFragment>,
     warnings: &mut Vec<ExtractionWarning>,

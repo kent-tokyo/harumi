@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 
 use crate::error::{Error, Result};
-use crate::extract::{FontInfo, collect_fonts, page_content_streams};
+use crate::extract::{collect_fonts, page_content_streams};
 use crate::font::{cmap, embed::build_widths_array, subset::subset_font};
 use crate::replace::{ArrElem, Operand, collect_char_segments, encode_str_hex, parse_ops};
 
@@ -189,7 +189,7 @@ pub(crate) fn update_cid_font(
 pub(crate) fn collect_chars_for_font(
     streams: &[Vec<u8>],
     font_name: &[u8],
-    fonts: &HashMap<Vec<u8>, FontInfo>,
+    fonts: &crate::extract::FontMap,
 ) -> (BTreeMap<u16, char>, HashSet<char>) {
     let old_gid_to_char = fonts
         .get(font_name)
