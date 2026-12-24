@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "harumi"
-version = "1.33.1"
+version = "1.33.2"
 dependencies = [
  "aes",
  "axum",
