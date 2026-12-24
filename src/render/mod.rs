@@ -6,6 +6,7 @@
 
 mod annot;
 pub(crate) mod annot_ap;
+mod blit;
 mod builtin_enc;
 mod cache;
 mod cmap;
@@ -24,7 +25,7 @@ mod std_fonts;
 mod std_glyph_map;
 mod text;
 
-use tiny_skia::{Color, Pixmap, Transform};
+use tiny_skia::{Color, IntSize, Pixmap, Transform};
 
 use crate::Document;
 use crate::error::{Error, Result};
@@ -776,15 +777,9 @@ impl Document {
                 layout.width, layout.height
             )));
         }
-        let mut pixmap = Pixmap::new(region.width, region.height)
+        let pixmap = background_pixmap(region.width, region.height, opts.background)
             .ok_or_else(|| Error::InvalidInput("cannot allocate the raster".into()))?;
-        let opaque_bg = match opts.background {
-            Some([r, g, b, a]) => {
-                pixmap.fill(Color::from_rgba8(r, g, b, a));
-                a == 255
-            }
-            None => false,
-        };
+        let opaque_bg = opts.background.is_some_and(|[.., a]| a == 255);
         let base = layout
             .base
             .post_translate(-(region.x as f32), -(region.y as f32));
@@ -851,12 +846,26 @@ impl Document {
     }
 
     fn render_page_id(&self, page_number: u32) -> Result<lopdf::ObjectId> {
-        self.inner
-            .get_pages()
-            .get(&page_number)
-            .copied()
-            .ok_or(Error::PageNotFound(page_number))
+        crate::extract::find_page(&self.inner, page_number).ok_or(Error::PageNotFound(page_number))
     }
+}
+
+/// A new raster filled with `background`, transparent without one.
+fn background_pixmap(width: u32, height: u32, background: Option<[u8; 4]>) -> Option<Pixmap> {
+    // Opaque white is the usual page: write it once rather than clearing the
+    // memory and then filling it pixel by pixel.
+    if background == Some([255; 4]) {
+        let size = IntSize::from_wh(width, height)?;
+        let len = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)?;
+        return Pixmap::from_vec(vec![255; len], size);
+    }
+    let mut pixmap = Pixmap::new(width, height)?;
+    if let Some([r, g, b, a]) = background {
+        pixmap.fill(Color::from_rgba8(r, g, b, a));
+    }
+    Some(pixmap)
 }
 
 /// The page's /Resources, inherited through the page tree.

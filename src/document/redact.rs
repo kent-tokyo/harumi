@@ -1,7 +1,7 @@
 //! True redaction: removing text, images and annotations from the page, not
 //! only covering them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
@@ -10,8 +10,8 @@ use super::page::PageHandle;
 use super::structure::{read_annotations, remove_annotation_indices};
 use crate::error::{Error, Result};
 use crate::extract::{
-    FontInfo, collect_fonts_from_resources, page_content_streams, page_geometry, resolve_dict,
-    shown_glyphs, transform_page_point,
+    collect_fonts_from_resources, page_content_streams, page_geometry, resolve_dict, shown_glyphs,
+    transform_page_point,
 };
 
 /// How deeply Form XObjects are followed.
@@ -141,7 +141,7 @@ struct Rewritten {
 
 /// Fonts of one resource dictionary that glyph positions can be computed for.
 struct Fonts {
-    info: HashMap<Vec<u8>, FontInfo>,
+    info: crate::extract::FontMap,
     unmeasurable: HashSet<Vec<u8>>,
 }
 

@@ -42,6 +42,33 @@ pub(crate) enum Function {
     Array(Vec<Function>),
 }
 
+/// The `total` big-endian `bps`-bit values packed in `data`, scaled to
+/// 0..=1; bytes past the end read as zero.
+fn unpack_samples(data: &[u8], bps: u32, total: usize) -> Vec<f32> {
+    let max = ((1u64 << bps) - 1) as f32;
+    let byte = |i: usize| u64::from(data.get(i).copied().unwrap_or(0));
+    if bps.is_multiple_of(8) {
+        let width = (bps / 8) as usize;
+        return (0..total)
+            .map(|i| (0..width).fold(0, |v, k| v << 8 | byte(i * width + k)) as f32 / max)
+            .collect();
+    }
+    let mut at = 0usize;
+    // Bits read but not yet used, in the low `held` bits of `window`.
+    let (mut window, mut held) = (0u64, 0u32);
+    (0..total)
+        .map(|_| {
+            while held < bps {
+                window = window << 8 | byte(at);
+                at += 1;
+                held += 8;
+            }
+            held -= bps;
+            ((window >> held) & ((1 << bps) - 1)) as f32 / max
+        })
+        .collect()
+}
+
 fn pairs(values: &[f32]) -> Vec<[f32; 2]> {
     values.as_chunks::<2>().0.to_vec()
 }
@@ -134,19 +161,7 @@ impl Function {
                     return None;
                 }
                 let data = res.stream_data(stream)?;
-                let mut samples = Vec::with_capacity(total);
-                let max = ((1u64 << bps) - 1) as f32;
-                let mut bit = 0usize;
-                for _ in 0..total {
-                    let mut v: u64 = 0;
-                    for _ in 0..bps {
-                        let byte = *data.get(bit / 8).unwrap_or(&0);
-                        let b = (byte >> (7 - (bit % 8))) & 1;
-                        v = (v << 1) | b as u64;
-                        bit += 1;
-                    }
-                    samples.push(v as f32 / max);
-                }
+                let samples = unpack_samples(&data, bps, total);
                 Some(Function::Sampled {
                     domain,
                     range,
@@ -312,22 +327,25 @@ impl Function {
                 out
             }
             Function::PostScript { domain, range, ops } => {
-                let mut stack: Vec<PsVal> = input
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &x)| {
-                        PsVal::Num(clamp(x, domain.get(i).copied().unwrap_or([0.0, 1.0])) as f64)
-                    })
-                    .collect();
+                // Room for a typical program: growing the stack reallocates,
+                // and this runs per pixel.
+                let mut stack = Vec::with_capacity(input.len() + 24);
+                stack.extend(input.iter().enumerate().map(|(i, &x)| {
+                    PsVal::Num(clamp(x, domain.get(i).copied().unwrap_or([0.0, 1.0])) as f64)
+                }));
                 let mut budget = 100_000u32;
                 if run_ps(ops, &mut stack, &mut budget).is_none() {
                     return vec![0.0; range.len()];
                 }
                 let n = range.len();
                 let start = stack.len().saturating_sub(n);
-                let mut out: Vec<f32> = stack[start..].iter().map(|v| v.num() as f32).collect();
+                let mut out = Vec::with_capacity(n);
+                out.extend(stack[start..].iter().map(|v| v.num() as f32));
                 out.resize(n, 0.0);
-                out.iter().zip(range).map(|(&v, &r)| clamp(v, r)).collect()
+                for (v, &r) in out.iter_mut().zip(range) {
+                    *v = clamp(*v, r);
+                }
+                out
             }
         }
     }
@@ -652,5 +670,28 @@ mod tests {
         assert!((f.eval(&[0.25])[0] - 0.5).abs() < 1e-5);
         assert!((f.eval(&[0.75])[0] - 0.5).abs() < 1e-5);
         assert!((f.eval(&[1.0])[0] - 0.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn unpacks_samples_of_every_width() {
+        let data: Vec<u8> = (0..40u32).map(|i| (i * 89 + 7) as u8).collect();
+        for bps in [1, 2, 4, 8, 12, 16, 24, 32] {
+            let total = 400 / bps as usize; // Runs past the end of the data.
+            let max = ((1u64 << bps) - 1) as f32;
+            let bit = |i: usize| data.get(i / 8).map_or(0, |b| (b >> (7 - i % 8)) & 1);
+            let expected: Vec<f32> = (0..total)
+                .map(|n| {
+                    (0..bps as usize)
+                        .fold(0u64, |v, k| v << 1 | u64::from(bit(n * bps as usize + k)))
+                        as f32
+                        / max
+                })
+                .collect();
+            assert_eq!(
+                super::unpack_samples(&data, bps, total),
+                expected,
+                "{bps} bits"
+            );
+        }
     }
 }

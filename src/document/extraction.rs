@@ -45,12 +45,8 @@ impl Document {
     /// # Errors
     /// Returns [`Error::PageNotFound`] if `page` is out of range.
     pub fn extract_text_chars(&self, page: u32) -> Result<Vec<crate::extract::TextChar>> {
-        let page_id = self
-            .inner
-            .get_pages()
-            .get(&page)
-            .copied()
-            .ok_or(Error::PageNotFound(page))?;
+        let page_id =
+            crate::extract::find_page(&self.inner, page).ok_or(Error::PageNotFound(page))?;
         crate::extract::extract_text_chars_from_page(&self.inner, page_id)
     }
 
@@ -62,12 +58,8 @@ impl Document {
     /// # Errors
     /// Returns [`Error::PageNotFound`] if `page` is out of range.
     pub fn page_size(&self, page: u32) -> Result<(f32, f32)> {
-        let page_id = self
-            .inner
-            .get_pages()
-            .get(&page)
-            .copied()
-            .ok_or(Error::PageNotFound(page))?;
+        let page_id =
+            crate::extract::find_page(&self.inner, page).ok_or(Error::PageNotFound(page))?;
         let g = crate::extract::page_geometry(&self.inner, page_id);
         let [x0, y0, x1, y1] = g.crop_box;
         let (w, h) = ((x1 - x0).abs() * g.user_unit, (y1 - y0).abs() * g.user_unit);

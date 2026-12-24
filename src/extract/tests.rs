@@ -800,7 +800,13 @@ fn verbose_extraction_reports_unsupported_font_subtype() {
     resources.set("F9", Object::Reference(font_id));
     let mut fonts = HashMap::new();
     let mut warnings = Vec::new();
-    collect_font_dict_entries_verbose(&doc, &resources, &mut fonts, &mut warnings);
+    collect_font_dict_entries_verbose(
+        &doc,
+        &resources,
+        &mut fonts,
+        &mut warnings,
+        &mut Default::default(),
+    );
 
     assert!(fonts.is_empty());
     assert!(warnings.iter().any(|warning| {
@@ -823,7 +829,13 @@ fn verbose_extraction_reports_identity_v_boundary() {
     resources.set("FV", Object::Reference(font_id));
     let mut fonts = HashMap::new();
     let mut warnings = Vec::new();
-    collect_font_dict_entries_verbose(&doc, &resources, &mut fonts, &mut warnings);
+    collect_font_dict_entries_verbose(
+        &doc,
+        &resources,
+        &mut fonts,
+        &mut warnings,
+        &mut Default::default(),
+    );
 
     assert!(warnings.iter().any(|warning| {
         matches!(warning.kind, WarningKind::UnsupportedVerticalWriting)
@@ -850,7 +862,7 @@ fn ctm_transforms_coordinates_to_page_space() {
     let mut fonts = HashMap::new();
     fonts.insert(
         b"F1".to_vec(),
-        FontInfo {
+        std::rc::Rc::new(FontInfo {
             to_unicode,
             to_unicode_text: BTreeMap::new(),
             dw: 1000,
@@ -877,7 +889,7 @@ fn ctm_transforms_coordinates_to_page_space() {
             legacy_cids: None,
             unicode_cids: None,
             wide_to_unicode: BTreeMap::new(),
-        },
+        }),
     );
 
     // Content stream: q → cm (0.24 scale + Y-flip) → BT/Tj/ET → Q
@@ -931,7 +943,7 @@ fn ctm_transforms_coordinates_to_page_space() {
 // After parse_content_stream, state.ctm must be the scaled+flipped matrix.
 #[test]
 fn ctm_at_do_captured_in_state() {
-    let fonts: HashMap<Vec<u8>, FontInfo> = HashMap::new();
+    let fonts: crate::extract::FontMap = HashMap::new();
     let stream = b"q\n0.24 0 0 -0.24 0 841 cm\n/Fm0 Do\nQ\n";
     let mut state = ParseCarryState::default();
     let mut frags: Vec<TextFragment> = Vec::new();

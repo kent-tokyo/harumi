@@ -883,16 +883,18 @@ impl<'a> Renderer<'a> {
                 let my = (y * mh / h).min(mh - 1);
                 let row = &alpha.2[my * mw..][..mw];
                 for (px, &mx) in out.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
-                    px[3] = ((px[3] as u16 * row[mx] as u16 + 127) / 255) as u8;
+                    let [r, g, b, a] = *px;
+                    let a = (a as u16 * row[mx] as u16 + 127) / 255;
+                    // Premultiply. Every other pixel is opaque, or cleared
+                    // by the colour key, so this is the only place.
+                    if a != 255 {
+                        let scale = |c: u8| ((c as u16 * a + 127) / 255) as u8;
+                        *px = [scale(r), scale(g), scale(b), a as u8];
+                    } else {
+                        px[3] = 255;
+                    }
                 }
             }
-        }
-        // Premultiply (alpha 255 leaves a colour unchanged; without the
-        // test for it the loop vectorises).
-        for px in rgba.as_chunks_mut::<4>().0 {
-            let [r, g, b, a] = *px;
-            let scale = |c: u8| ((c as u16 * a as u16 + 127) / 255) as u8;
-            *px = [scale(r), scale(g), scale(b), a];
         }
         Some(Pixmap::from_vec(
             rgba,
@@ -994,8 +996,19 @@ impl<'a> Renderer<'a> {
             quality,
         };
         let mask = self.mask();
-        self.target
-            .draw_pixmap(0, 0, src.as_ref(), &paint, ts, mask.as_deref());
+        let drawn = quality == FilterQuality::Bilinear
+            && paint.blend_mode == tiny_skia::BlendMode::SourceOver
+            && super::blit::draw_upright(
+                &mut self.target.as_mut(),
+                src.as_ref(),
+                ts,
+                paint.opacity,
+                mask.as_deref(),
+            );
+        if !drawn {
+            self.target
+                .draw_pixmap(0, 0, src.as_ref(), &paint, ts, mask.as_deref());
+        }
     }
 
     /// Paint the fill colour through a stencil (ImageMask) pixmap.
@@ -1091,7 +1104,10 @@ fn upscale_rgba(
         quality: FilterQuality::Bilinear,
     };
     let ts = Transform::from_scale(nw as f32 / w as f32, nh as f32 / h as f32);
-    dst.draw_pixmap(0, 0, src.as_ref(), &paint, ts, None);
+    // Over the empty raster, source-over gives what `Source` would.
+    if !super::blit::draw_upright(&mut dst.as_mut(), src.as_ref(), ts, 1.0, None) {
+        dst.draw_pixmap(0, 0, src.as_ref(), &paint, ts, None);
+    }
     Ok(dst.take())
 }
 

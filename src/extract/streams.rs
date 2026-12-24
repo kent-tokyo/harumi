@@ -87,10 +87,9 @@ pub(crate) fn page_content_streams_verbose(
         };
         let has_filter = stream.dict.get(b"Filter").is_ok();
         if has_filter {
-            let mut owned = stream.clone();
-            if owned.decompress_with_limit(budget).is_ok() {
-                budget -= owned.content.len();
-                result.push(owned.content);
+            if let Ok(content) = stream.decompressed_content_with_limit(budget) {
+                budget -= content.len();
+                result.push(content);
             } else if !stream.content.is_empty() {
                 warnings.push(ExtractionWarning {
                     kind: WarningKind::StreamDecompressFailed,

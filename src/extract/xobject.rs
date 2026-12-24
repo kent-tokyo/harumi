@@ -2,8 +2,8 @@
 
 use super::content::{ParseCarryState, parse_content_stream};
 use super::fonts::{
-    collect_extgstates, collect_extgstates_from_resources, collect_fonts,
-    collect_fonts_from_resources_verbose, collect_inherited_xobject_ids,
+    FontCache, FontMap, collect_extgstates, collect_extgstates_from_resources,
+    collect_fonts_from_resources_verbose, collect_fonts_verbose, collect_inherited_xobject_ids,
     collect_inherited_xobject_name_map, resolve_dict,
 };
 use super::matrix::{IDENTITY_CTM, multiply_ctm, read_matrix};
@@ -92,6 +92,7 @@ pub(super) fn extract_annotation_text(
     let Some(annots) = page_annots(doc, page_id) else {
         return;
     };
+    let mut font_cache = FontCache::new();
     for entry in &annots {
         let Some(annot) = resolve_dict(doc, entry) else {
             continue;
@@ -116,7 +117,10 @@ pub(super) fn extract_annotation_text(
         let Some(placement) = appearance_placement(doc, &ap.dict, &rect) else {
             continue;
         };
-        let mut carry = ParseCarryState::default();
+        let mut carry = ParseCarryState {
+            font_cache: std::mem::take(&mut font_cache),
+            ..ParseCarryState::default()
+        };
         extract_form_text(
             doc,
             page_id,
@@ -128,6 +132,7 @@ pub(super) fn extract_annotation_text(
             &mut vec![],
             false,
         );
+        font_cache = carry.font_cache;
     }
 }
 
@@ -172,9 +177,9 @@ fn extract_form_text(
         return;
     };
     let fonts = if page_fonts {
-        xobject_fonts(doc, page_id, xobj_id, warnings)
+        xobject_fonts(doc, page_id, xobj_id, warnings, &mut carry.font_cache)
     } else {
-        own_fonts(doc, xobj_id, warnings)
+        own_fonts(doc, xobj_id, warnings, &mut carry.font_cache)
     };
     let extgstates = xobject_extgstates(doc, page_id, xobj_id);
     carry.ctm = multiply_ctm(ctm, xobject_matrix(doc, xobj_id));
@@ -255,9 +260,8 @@ pub(super) fn decode_form_xobject(doc: &lopdf::Document, xobj_id: ObjectId) -> O
         return None;
     }
     if xobj_stream.dict.get(b"Filter").is_ok() {
-        let mut owned = xobj_stream.clone();
-        if crate::limits::decompress(&mut owned).is_ok() {
-            Some(owned.content)
+        if let Ok(content) = crate::limits::decompressed(xobj_stream) {
+            Some(content)
         } else if !xobj_stream.content.is_empty() {
             // Fallback: lopdf may have already decoded the stream during AES-256
             // decryption, leaving final bytes in content with Filter still present.
@@ -300,9 +304,11 @@ pub(super) fn xobject_fonts(
     page_id: ObjectId,
     xobj_id: ObjectId,
     warnings: &mut Vec<ExtractionWarning>,
-) -> HashMap<Vec<u8>, crate::extract::FontInfo> {
-    let page_fonts = collect_fonts(doc, page_id);
-    let xobj_specific = own_fonts(doc, xobj_id, warnings);
+    cache: &mut FontCache,
+) -> FontMap {
+    // Page fonts are not reported here: the page pass already did.
+    let page_fonts = collect_fonts_verbose(doc, page_id, &mut Vec::new(), cache);
+    let xobj_specific = own_fonts(doc, xobj_id, warnings, cache);
 
     if xobj_specific.is_empty() {
         page_fonts
@@ -318,13 +324,14 @@ fn own_fonts(
     doc: &lopdf::Document,
     xobj_id: ObjectId,
     warnings: &mut Vec<ExtractionWarning>,
-) -> HashMap<Vec<u8>, crate::extract::FontInfo> {
+    cache: &mut FontCache,
+) -> FontMap {
     doc.get_object(xobj_id)
         .ok()
         .and_then(|o| o.as_stream().ok())
         .and_then(|s| s.dict.get(b"Resources").ok())
         .and_then(|res_ref| resolve_dict(doc, res_ref))
-        .map(|res_dict| collect_fonts_from_resources_verbose(doc, res_dict, warnings))
+        .map(|res_dict| collect_fonts_from_resources_verbose(doc, res_dict, warnings, cache))
         .unwrap_or_default()
 }
 

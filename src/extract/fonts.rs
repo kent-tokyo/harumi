@@ -6,6 +6,14 @@ use super::page::{object_number, width_number};
 use super::types::{ExtractionWarning, WarningKind};
 use lopdf::{Dictionary, Object, ObjectId};
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
+/// The fonts of one resource dictionary, by name.
+pub(crate) type FontMap = HashMap<Vec<u8>, Rc<FontInfo>>;
+
+/// Fonts already read, by object, for resource dictionaries that share them
+/// (a page and its Form XObjects). Only valid while the document is unchanged.
+pub(crate) type FontCache = HashMap<ObjectId, Rc<FontInfo>>;
 
 pub(crate) struct FontInfo {
     pub(crate) to_unicode: BTreeMap<u16, char>,
@@ -210,11 +218,8 @@ fn inherited_xobjects(doc: &lopdf::Document, page_id: ObjectId) -> Vec<(&Vec<u8>
         .unwrap_or_default()
 }
 
-pub(crate) fn collect_fonts(
-    doc: &lopdf::Document,
-    page_id: ObjectId,
-) -> HashMap<Vec<u8>, FontInfo> {
-    collect_fonts_verbose(doc, page_id, &mut Vec::new())
+pub(crate) fn collect_fonts(doc: &lopdf::Document, page_id: ObjectId) -> FontMap {
+    collect_fonts_verbose(doc, page_id, &mut Vec::new(), &mut FontCache::new())
 }
 
 /// Collect non-stroking opacity values from the inherited page `/ExtGState`
@@ -260,9 +265,10 @@ pub(super) fn collect_fonts_verbose(
     doc: &lopdf::Document,
     page_id: ObjectId,
     warnings: &mut Vec<ExtractionWarning>,
-) -> HashMap<Vec<u8>, FontInfo> {
+    cache: &mut FontCache,
+) -> FontMap {
     inherited_resources(doc, page_id)
-        .map(|res| collect_fonts_from_resources_verbose(doc, res, warnings))
+        .map(|res| collect_fonts_from_resources_verbose(doc, res, warnings, cache))
         .unwrap_or_default()
 }
 
@@ -271,15 +277,21 @@ pub(super) fn collect_fonts_verbose(
 pub(crate) fn collect_fonts_from_resources(
     doc: &lopdf::Document,
     resources_dict: &Dictionary,
-) -> HashMap<Vec<u8>, FontInfo> {
-    collect_fonts_from_resources_verbose(doc, resources_dict, &mut Vec::new())
+) -> FontMap {
+    collect_fonts_from_resources_verbose(
+        doc,
+        resources_dict,
+        &mut Vec::new(),
+        &mut FontCache::new(),
+    )
 }
 
 pub(super) fn collect_fonts_from_resources_verbose(
     doc: &lopdf::Document,
     resources_dict: &Dictionary,
     warnings: &mut Vec<ExtractionWarning>,
-) -> HashMap<Vec<u8>, FontInfo> {
+    cache: &mut FontCache,
+) -> FontMap {
     let mut fonts = HashMap::new();
     let Ok(font_obj) = resources_dict.get(b"Font") else {
         return fonts;
@@ -287,7 +299,7 @@ pub(super) fn collect_fonts_from_resources_verbose(
     let Some(font_dict) = resolve_dict(doc, font_obj) else {
         return fonts;
     };
-    collect_font_dict_entries_verbose(doc, font_dict, &mut fonts, warnings);
+    collect_font_dict_entries_verbose(doc, font_dict, &mut fonts, warnings, cache);
     fonts
 }
 
@@ -318,8 +330,9 @@ pub(super) fn collect_inherited_xobject_name_map(
 pub(super) fn collect_font_dict_entries_verbose(
     doc: &lopdf::Document,
     font_dict: &Dictionary,
-    fonts: &mut HashMap<Vec<u8>, FontInfo>,
+    fonts: &mut FontMap,
     warnings: &mut Vec<ExtractionWarning>,
+    cache: &mut FontCache,
 ) {
     for (name, font_ref) in font_dict.iter() {
         let font_dict = resolve_dict(doc, font_ref);
@@ -360,7 +373,7 @@ pub(super) fn collect_font_dict_entries_verbose(
             });
         }
     }
-    insert_font_infos(doc, font_dict, fonts);
+    insert_font_infos(doc, font_dict, fonts, cache);
     for (name, font_info) in fonts.iter() {
         if let Some(collection) = font_info.missing_table {
             warnings.push(ExtractionWarning {
@@ -742,9 +755,7 @@ fn to_unicode_cmap(fd: &Dictionary, doc: &lopdf::Document) -> Option<String> {
     let stream = doc.get_object(id).ok()?.as_stream().ok()?;
     let decompressed;
     let cmap_bytes = if stream.dict.get(b"Filter").is_ok() {
-        let mut owned = stream.clone();
-        crate::limits::decompress(&mut owned).ok()?;
-        decompressed = owned.content;
+        decompressed = crate::limits::decompressed(stream).ok()?;
         &decompressed
     } else {
         &stream.content
@@ -1007,9 +1018,15 @@ pub(super) fn parse_w2_array(arr: &[Object]) -> Vec<VerticalWidthRun> {
 fn insert_font_infos(
     doc: &lopdf::Document,
     font_dict: &Dictionary,
-    fonts: &mut HashMap<Vec<u8>, FontInfo>,
+    fonts: &mut FontMap,
+    cache: &mut FontCache,
 ) {
     for (name, font_ref) in font_dict.iter() {
+        let id = font_ref.as_reference().ok();
+        if let Some(font) = id.and_then(|id| cache.get(&id)) {
+            fonts.insert(name.clone(), font.clone());
+            continue;
+        }
         // Font dictionaries are usually indirect, but may be written inline.
         let Some(fd) = resolve_dict(doc, font_ref) else {
             continue;
@@ -1046,6 +1063,10 @@ fn insert_font_infos(
             _ => continue,
         };
 
+        let font_info = Rc::new(font_info);
+        if let Some(id) = id {
+            cache.insert(id, font_info.clone());
+        }
         fonts.insert(name.clone(), font_info);
     }
 }

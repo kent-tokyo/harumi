@@ -14,3 +14,9 @@ pub(crate) const MAX_FORM_INVOCATIONS: usize = 10_000;
 pub(crate) fn decompress(stream: &mut lopdf::Stream) -> lopdf::Result<()> {
     stream.decompress_with_limit(MAX_DECODED_BYTES)
 }
+
+/// The decoded bytes of a stream under the same limit, without copying the
+/// stream first.
+pub(crate) fn decompressed(stream: &lopdf::Stream) -> lopdf::Result<Vec<u8>> {
+    stream.decompressed_content_with_limit(MAX_DECODED_BYTES)
+}
