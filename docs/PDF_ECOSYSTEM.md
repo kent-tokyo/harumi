@@ -6,7 +6,7 @@ jobs and must not be reduced to one ranking.
 
 ## Current position
 
-harumi **v1.33.1** extracts positioned text from existing PDFs and writes translated,
+harumi **v1.33.2** extracts positioned text from existing PDFs and writes translated,
 replaced, or OCR-searchable CJK text back using Pure Rust. The optional `render`
 feature adds a Pure Rust page rasterizer (`Document::render_page`, tiles, shared
 caches; WASM-ready). No build depends on a native PDF runtime.
@@ -125,11 +125,11 @@ is better; 1.0 is exact.
 | Engine | Overall | Reading order | Tables | Headings | 200 files |
 |---|---:|---:|---:|---:|---:|
 | unpdf 0.59.0 | 0.905 | 0.930 | 0.878 | 0.844 | 1.9 s |
-| **harumi** | **0.861** | **0.911** | **0.626** | **0.796** | **0.8 s** |
+| **harumi** | **0.877** | **0.921** | **0.740** | **0.803** | **0.8 s** |
 | pdf_oxide 0.3.79 | 0.773 | 0.917 | 0.534 | 0.461 | 1.4 s |
 
 unpdf is ahead, mostly on tables. harumi's heuristics were tuned on every other
-document; on the other 100 it scores 0.850 overall (tables 0.564), so expect
+document; on the other 100 it scores 0.860 overall (tables 0.625), so expect
 less on unseen layouts than the figures above suggest. Times are one run on a
 4-core Linux VM.
 

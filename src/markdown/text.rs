@@ -105,6 +105,16 @@ pub(super) fn blocks(columns: Vec<Column>, body: f32) -> Vec<String> {
         out.extend(paragraph.map(|p| render(p, body)));
     }
     out.retain(|b| !b.is_empty());
+    for i in (1..out.len()).rev() {
+        let number = out[i - 1].trim_start_matches('#').trim();
+        let lone = number.len() <= 2 && number.chars().all(|c| c.is_ascii_digit());
+        if lone && let Some(title) = out[i].strip_prefix('#') {
+            let title = title.trim_start_matches('#').trim_start();
+            let level = out[i].len() - out[i].trim_start_matches('#').len();
+            out[i - 1] = format!("{} {number} {title}", "#".repeat(level));
+            out.remove(i);
+        }
+    }
     out
 }
 
@@ -155,6 +165,13 @@ fn continues(p: &Paragraph, line: &Line, pitch: f32, body: f32) -> bool {
     let size = last.size.max(line.size);
     let gap = (last.y - line.y) / size;
     if gap <= 0.0 || gap > pitch * 1.3 + 0.1 || (last.size - line.size).abs() > 0.08 * size {
+        return false;
+    }
+    // A page number set far to the right ends a contents entry.
+    if let [.., before, number] = last.words.as_slice()
+        && number.x0 - before.x1 > 2.0 * size
+        && number.text.chars().all(|c| c.is_ascii_digit())
+    {
         return false;
     }
     // Wrapped headings are centred or aligned; body lines follow the margin.
@@ -213,9 +230,15 @@ fn render(p: Paragraph, body: f32) -> String {
         && letters * 2 > text.chars().filter(|c| !c.is_whitespace()).count()
         && !starts_item(&text)
         && !caption(&text)
+        && text.matches([',', '∗', '†']).count() < 3
         && (ratio >= 1.15
             || open && bold && p.lines.len() <= 2 && ratio > 0.95
-            || open && p.lines.len() == 1 && ratio > 0.95 && numbered(&text) && letters < 60);
+            || open
+                && p.lines.len() == 1
+                && ratio > 0.95
+                && numbered(&text)
+                && !text.ends_with(|c: char| c.is_ascii_digit())
+                && letters < 60);
     if !heading {
         return text;
     }
