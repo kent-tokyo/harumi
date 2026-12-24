@@ -1,18 +1,23 @@
+use super::num::Fixed4;
 use crate::Color;
 
 /// Returns the fill color operator for a Color (rg for RGB, k for CMYK).
 fn color_fill(color: Color) -> String {
     match color {
-        Color::Rgb([r, g, b]) => format!("{r:.4} {g:.4} {b:.4} rg"),
-        Color::Cmyk([c, m, y, k]) => format!("{c:.4} {m:.4} {y:.4} {k:.4} k"),
+        Color::Rgb([r, g, b]) => format!("{} {} {} rg", Fixed4(r), Fixed4(g), Fixed4(b)),
+        Color::Cmyk([c, m, y, k]) => {
+            format!("{} {} {} {} k", Fixed4(c), Fixed4(m), Fixed4(y), Fixed4(k))
+        }
     }
 }
 
 /// Returns the stroke color operator for a Color (RG for RGB, K for CMYK).
 fn color_stroke(color: Color) -> String {
     match color {
-        Color::Rgb([r, g, b]) => format!("{r:.4} {g:.4} {b:.4} RG"),
-        Color::Cmyk([c, m, y, k]) => format!("{c:.4} {m:.4} {y:.4} {k:.4} K"),
+        Color::Rgb([r, g, b]) => format!("{} {} {} RG", Fixed4(r), Fixed4(g), Fixed4(b)),
+        Color::Cmyk([c, m, y, k]) => {
+            format!("{} {} {} {} K", Fixed4(c), Fixed4(m), Fixed4(y), Fixed4(k))
+        }
     }
 }
 
@@ -23,12 +28,12 @@ fn color_stroke(color: Color) -> String {
 pub(crate) fn rect_stream(rect: &[f32; 4], color: Color, gs_name: &str) -> Vec<u8> {
     let fill = color_fill(color);
     format!(
-        "q\n/{gs} gs\n{fill}\n{x:.4} {y:.4} {w:.4} {h:.4} re\nf\nQ\n",
+        "q\n/{gs} gs\n{fill}\n{x} {y} {w} {h} re\nf\nQ\n",
         gs = gs_name,
-        x = rect[0],
-        y = rect[1],
-        w = rect[2],
-        h = rect[3],
+        x = Fixed4(rect[0]),
+        y = Fixed4(rect[1]),
+        w = Fixed4(rect[2]),
+        h = Fixed4(rect[3]),
     )
     .into_bytes()
 }
@@ -47,17 +52,17 @@ pub(crate) fn line_stream(
 ) -> Vec<u8> {
     let stroke = color_stroke(color);
     let mut stream = format!(
-        "q\n/{gs} gs\n{stroke}\n{lw:.4} w\n",
+        "q\n/{gs} gs\n{stroke}\n{lw} w\n",
         gs = gs_name,
-        lw = width
+        lw = Fixed4(width),
     );
     append_dash_operator(&mut stream, dash);
     stream.push_str(&format!(
-        "{x1:.4} {y1:.4} m\n{x2:.4} {y2:.4} l\nS\nQ\n",
-        x1 = from[0],
-        y1 = from[1],
-        x2 = to[0],
-        y2 = to[1],
+        "{x1} {y1} m\n{x2} {y2} l\nS\nQ\n",
+        x1 = Fixed4(from[0]),
+        y1 = Fixed4(from[1]),
+        x2 = Fixed4(to[0]),
+        y2 = Fixed4(to[1]),
     ));
     stream.into_bytes()
 }
@@ -69,9 +74,9 @@ fn append_dash_operator(stream: &mut String, dash: Option<(&[f32], f32)>) {
             if index > 0 {
                 stream.push(' ');
             }
-            stream.push_str(&format!("{value:.4}"));
+            stream.push_str(&format!("{}", Fixed4(*value)));
         }
-        stream.push_str(&format!("] {phase:.4} d\n"));
+        stream.push_str(&format!("] {} d\n", Fixed4(phase)));
     }
 }
 
@@ -84,13 +89,13 @@ pub(crate) fn rect_stroke_stream(
 ) -> Vec<u8> {
     let stroke = color_stroke(color);
     format!(
-        "q\n/{gs} gs\n{stroke}\n{lw:.4} w\n{x:.4} {y:.4} {w:.4} {h:.4} re\nS\nQ\n",
+        "q\n/{gs} gs\n{stroke}\n{lw} w\n{x} {y} {w} {h} re\nS\nQ\n",
         gs = gs_name,
-        lw = line_width,
-        x = rect[0],
-        y = rect[1],
-        w = rect[2],
-        h = rect[3],
+        lw = Fixed4(line_width),
+        x = Fixed4(rect[0]),
+        y = Fixed4(rect[1]),
+        w = Fixed4(rect[2]),
+        h = Fixed4(rect[3]),
     )
     .into_bytes()
 }
@@ -115,11 +120,19 @@ pub(crate) fn polygon_stream(
         s.push_str(&format!("{}\n", color_fill(color)));
     }
     if stroke {
-        s.push_str(&format!("{}\n{:.4} w\n", color_stroke(color), stroke_width));
+        s.push_str(&format!(
+            "{}\n{} w\n",
+            color_stroke(color),
+            Fixed4(stroke_width)
+        ));
     }
-    s.push_str(&format!("{:.4} {:.4} m\n", points[0][0], points[0][1]));
+    s.push_str(&format!(
+        "{} {} m\n",
+        Fixed4(points[0][0]),
+        Fixed4(points[0][1])
+    ));
     for pt in &points[1..] {
-        s.push_str(&format!("{:.4} {:.4} l\n", pt[0], pt[1]));
+        s.push_str(&format!("{} {} l\n", Fixed4(pt[0]), Fixed4(pt[1])));
     }
     let paint_op = match (filled, stroke) {
         (true, true) => "B",
@@ -147,14 +160,14 @@ pub(crate) fn polyline_stream(
     }
     let stroke = color_stroke(color);
     let mut s = format!(
-        "q\n/{gs} gs\n{stroke}\n{lw:.4} w\n{x0:.4} {y0:.4} m\n",
+        "q\n/{gs} gs\n{stroke}\n{lw} w\n{x0} {y0} m\n",
         gs = gs_name,
-        lw = width,
-        x0 = points[0][0],
-        y0 = points[0][1],
+        lw = Fixed4(width),
+        x0 = Fixed4(points[0][0]),
+        y0 = Fixed4(points[0][1]),
     );
     for pt in &points[1..] {
-        s.push_str(&format!("{:.4} {:.4} l\n", pt[0], pt[1]));
+        s.push_str(&format!("{} {} l\n", Fixed4(pt[0]), Fixed4(pt[1])));
     }
     append_dash_operator(&mut s, dash);
     s.push_str("S\nQ\n");
@@ -195,46 +208,50 @@ pub(crate) fn ellipse_stream(
         s.push_str(&format!("{}\n", color_fill(color)));
     }
     if stroke {
-        s.push_str(&format!("{}\n{:.4} w\n", color_stroke(color), stroke_width));
+        s.push_str(&format!(
+            "{}\n{} w\n",
+            color_stroke(color),
+            Fixed4(stroke_width)
+        ));
     }
     // Move to top-center
-    s.push_str(&format!("{:.4} {:.4} m\n", cx, cy + ry));
+    s.push_str(&format!("{} {} m\n", Fixed4(cx), Fixed4(cy + ry)));
     // 4 quadrants (counter-clockwise)
     s.push_str(&format!(
-        "{:.4} {:.4} {:.4} {:.4} {:.4} {:.4} c\n",
-        cx + kx,
-        cy + ry,
-        cx + rx,
-        cy + ky,
-        cx + rx,
-        cy
+        "{} {} {} {} {} {} c\n",
+        Fixed4(cx + kx),
+        Fixed4(cy + ry),
+        Fixed4(cx + rx),
+        Fixed4(cy + ky),
+        Fixed4(cx + rx),
+        Fixed4(cy),
     ));
     s.push_str(&format!(
-        "{:.4} {:.4} {:.4} {:.4} {:.4} {:.4} c\n",
-        cx + rx,
-        cy - ky,
-        cx + kx,
-        cy - ry,
-        cx,
-        cy - ry
+        "{} {} {} {} {} {} c\n",
+        Fixed4(cx + rx),
+        Fixed4(cy - ky),
+        Fixed4(cx + kx),
+        Fixed4(cy - ry),
+        Fixed4(cx),
+        Fixed4(cy - ry),
     ));
     s.push_str(&format!(
-        "{:.4} {:.4} {:.4} {:.4} {:.4} {:.4} c\n",
-        cx - kx,
-        cy - ry,
-        cx - rx,
-        cy - ky,
-        cx - rx,
-        cy
+        "{} {} {} {} {} {} c\n",
+        Fixed4(cx - kx),
+        Fixed4(cy - ry),
+        Fixed4(cx - rx),
+        Fixed4(cy - ky),
+        Fixed4(cx - rx),
+        Fixed4(cy),
     ));
     s.push_str(&format!(
-        "{:.4} {:.4} {:.4} {:.4} {:.4} {:.4} c\n",
-        cx - rx,
-        cy + ky,
-        cx - kx,
-        cy + ry,
-        cx,
-        cy + ry
+        "{} {} {} {} {} {} c\n",
+        Fixed4(cx - rx),
+        Fixed4(cy + ky),
+        Fixed4(cx - kx),
+        Fixed4(cy + ry),
+        Fixed4(cx),
+        Fixed4(cy + ry),
     ));
     s.push_str(&format!("h\n{}\nQ\n", paint_op));
     s.into_bytes()
@@ -267,11 +284,19 @@ pub(crate) fn path_stream(
         s.push_str(&format!("{}\n", color_fill(color)));
     }
     if stroke {
-        s.push_str(&format!("{}\n{:.4} w\n", color_stroke(color), stroke_width));
+        s.push_str(&format!(
+            "{}\n{} w\n",
+            color_stroke(color),
+            Fixed4(stroke_width)
+        ));
     }
-    s.push_str(&format!("{:.4} {:.4} m\n", points[0][0], points[0][1]));
+    s.push_str(&format!(
+        "{} {} m\n",
+        Fixed4(points[0][0]),
+        Fixed4(points[0][1])
+    ));
     for pt in &points[1..] {
-        s.push_str(&format!("{:.4} {:.4} l\n", pt[0], pt[1]));
+        s.push_str(&format!("{} {} l\n", Fixed4(pt[0]), Fixed4(pt[1])));
     }
     if closed {
         s.push_str("h\n");
