@@ -167,7 +167,14 @@ fn split_bands(
             .cloned()
             .collect();
         let rows = lines(inside);
-        let need = (columns * 3).div_ceil(5).max(3);
+        // Wrapped cell text is set solid and leaves some column empty; shaded
+        // rows are padded or fill every column.
+        let padded = rows.windows(2).all(|w| w[0].y - w[1].y > 1.35 * w[1].size);
+        let need = if padded {
+            (columns * 3).div_ceil(5).max(3)
+        } else {
+            columns.max(3)
+        };
         let full = rows.iter().filter(|line| {
             let mut used: Vec<usize> = line
                 .words
@@ -324,6 +331,228 @@ fn render(table: &[Vec<Cell>]) -> String {
     out
 }
 
+/// Tables set in the booktabs style: horizontal rules of one width above and
+/// below, and columns separated by space only.
+pub(super) fn booktabs(
+    mut words: Vec<Word>,
+    rules: &[VectorRule],
+    tables: &mut Vec<Table>,
+) -> Vec<Word> {
+    let (mut horizontal, _) = split_rules(rules);
+    horizontal.retain(|s| s.to - s.from >= 100.0);
+    horizontal.sort_by(|a, b| b.at.total_cmp(&a.at));
+    if horizontal.len() > 200 {
+        return words;
+    }
+    let mut used = vec![false; horizontal.len()];
+    for first in 0..horizontal.len() {
+        if used[first] {
+            continue;
+        }
+        let top = horizontal[first];
+        let mut cluster = vec![top.at];
+        used[first] = true;
+        for (next, rule) in horizontal.iter().enumerate().skip(first + 1) {
+            if used[next]
+                || (rule.from - top.from).abs() > 2.0 * SNAP
+                || (rule.to - top.to).abs() > 2.0 * SNAP
+            {
+                continue;
+            }
+            let above = cluster[cluster.len() - 1];
+            if !tabular(&words, top.from, top.to, rule.at, above) {
+                break;
+            }
+            cluster.push(rule.at);
+            used[next] = true;
+        }
+        // Rows just outside mean the rules bound only part of a table.
+        let size = words
+            .iter()
+            .find(|w| w.y > cluster[cluster.len() - 1] && w.y < cluster[0])
+            .map_or(10.0, |w| w.size);
+        let (high, low) = (cluster[0], cluster[cluster.len() - 1]);
+        let beyond = |from: f32, to: f32| {
+            words.iter().any(|a| {
+                let y = a.y + 0.3 * a.size;
+                y > from
+                    && y < to
+                    && a.x0 > top.from - SNAP
+                    && a.x1 < top.to + SNAP
+                    && words.iter().any(|b| {
+                        (b.y - a.y).abs() < 1.0
+                            && b.x0 - a.x1 > 1.5 * a.size
+                            && b.x1 < top.to + SNAP
+                    })
+            })
+        };
+        if cluster.len() < 2
+            || cluster.len() == 2
+                && (beyond(high, high + 1.8 * size) || beyond(low - 1.8 * size, low))
+        {
+            continue;
+        }
+        let (x0, x1) = (top.from, top.to);
+        let (inside, rest): (Vec<_>, Vec<_>) = words.into_iter().partition(|w| {
+            let x = (w.x0 + w.x1) / 2.0;
+            let y = w.y + 0.3 * w.size;
+            x > x0 - SNAP && x < x1 + SNAP && y > low && y < high
+        });
+        words = rest;
+        // Column edges come from the body: headers may span several columns.
+        let body_top = if cluster.len() > 2 { cluster[1] } else { high };
+        match aligned_grid(&inside, body_top) {
+            Some(markdown) => tables.push(Table {
+                x0,
+                x1,
+                top: high,
+                bottom: low,
+                markdown,
+            }),
+            None => words.extend(inside),
+        }
+    }
+    words
+}
+
+/// Whether the text between two rules is table rows rather than prose.
+fn tabular(words: &[Word], x0: f32, x1: f32, low: f32, high: f32) -> bool {
+    let inside: Vec<Word> = words
+        .iter()
+        .filter(|w| {
+            let x = (w.x0 + w.x1) / 2.0;
+            let y = w.y + 0.3 * w.size;
+            x > x0 - SNAP && x < x1 + SNAP && y > low && y < high
+        })
+        .cloned()
+        .collect();
+    let rows = lines(inside);
+    let gapped = rows
+        .iter()
+        .filter(|l| {
+            l.words.len() <= 2
+                || l.words
+                    .windows(2)
+                    .any(|w| w[1].x0 - w[0].x1 > 0.6 * w[1].size)
+        })
+        .count();
+    rows.len() <= 2 || gapped * 2 >= rows.len()
+}
+
+fn aligned_grid(words: &[Word], body_top: f32) -> Option<String> {
+    let rows = lines(words.to_vec());
+    if rows.len() < 2 {
+        return None;
+    }
+    let body: Vec<&Line> = rows.iter().filter(|l| l.y < body_top).collect();
+    let basis: Vec<&Line> = if body.len() >= 2 {
+        body
+    } else {
+        rows.iter().collect()
+    };
+    let size = rows[0].size;
+    let mut spans: Vec<(f32, f32)> = basis
+        .iter()
+        .flat_map(|l| l.words.iter().map(|w| (w.x0, w.x1)))
+        .collect();
+    if basis.len() < 2 || spans.is_empty() {
+        return None;
+    }
+    // A header alone may tell the columns apart when the body is empty.
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut edges = column_gaps(&spans, 0.6 * size);
+    if edges.is_empty() {
+        spans = rows
+            .iter()
+            .flat_map(|l| l.words.iter().map(|w| (w.x0, w.x1)))
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        edges = column_gaps(&spans, 0.6 * size);
+    }
+    let columns = edges.len() + 1;
+    if !(2..=16).contains(&columns) {
+        return None;
+    }
+    let mut grid: Vec<Vec<String>> = Vec::new();
+    let mut previous_y = f32::MAX;
+    for row in &rows {
+        let close = previous_y - row.y <= 1.35 * size;
+        previous_y = row.y;
+        let mut cells: Vec<Vec<Word>> = vec![Vec::new(); columns];
+        for word in &row.words {
+            let middle = (word.x0 + word.x1) / 2.0;
+            let column = edges.iter().filter(|&&e| middle > e).count();
+            cells[column].push(word.clone());
+        }
+        let out: Vec<String> = cells
+            .into_iter()
+            .map(|c| {
+                if c.is_empty() {
+                    String::new()
+                } else {
+                    line_text(&Line::new(c))
+                }
+            })
+            .collect();
+        match grid.last_mut() {
+            // A wrapped cell: the label column is empty.
+            Some(previous) if out[0].is_empty() && close => {
+                for (cell, more) in previous.iter_mut().zip(out) {
+                    if !more.is_empty() {
+                        if !cell.is_empty() {
+                            cell.push(' ');
+                        }
+                        cell.push_str(&more);
+                    }
+                }
+            }
+            _ => grid.push(out),
+        }
+    }
+    // Gridlines of a chart enclose axis numbers, with no header.
+    if grid
+        .first()
+        .is_some_and(|r| !r.iter().any(|c| c.chars().any(char::is_alphabetic)))
+    {
+        return None;
+    }
+    // Chart axes and gridlines leave the first column mostly empty.
+    if grid.iter().filter(|r| !r[0].is_empty()).count() * 2 < grid.len() {
+        return None;
+    }
+    let filled = grid.iter().flatten().filter(|c| !c.is_empty()).count();
+    let word_count: usize = words.len();
+    if grid.len() < 2 || filled * 2 < grid.len() * columns || word_count > 6 * filled {
+        return None;
+    }
+    let cells: Vec<Vec<Cell>> = grid
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|text| Cell {
+                    text,
+                    columns: 1,
+                    rows: 1,
+                })
+                .collect()
+        })
+        .collect();
+    Some(render(&cells))
+}
+
+/// Middles of the x ranges that no span covers, wider than `gap`.
+fn column_gaps(sorted: &[(f32, f32)], gap: f32) -> Vec<f32> {
+    let mut edges = Vec::new();
+    let mut end = f32::MIN;
+    for &(from, to) in sorted {
+        if end > f32::MIN && from - end > gap {
+            edges.push((from + end) / 2.0);
+        }
+        end = end.max(to);
+    }
+    edges
+}
+
 /// A lone arabic or lower-case roman number, as contents pages end lines.
 fn page_number(line: &Line) -> bool {
     let [word] = line.words.as_slice() else {
@@ -395,9 +624,12 @@ fn table_of(rows: &[Vec<Line>], horizontal: &[Segment]) -> Option<Table> {
     let size = rows[0][0].size;
     let top = rows[0][0].y + size;
     let bottom = rows[rows.len() - 1][0].y - 0.3 * size;
+    let left = rows.iter().flatten().map(|l| l.x0).fold(f32::MAX, f32::min);
+    let right = rows.iter().flatten().map(|l| l.x1).fold(f32::MIN, f32::max);
     let ruled = horizontal
         .iter()
         .filter(|s| s.at >= bottom - 2.0 * size && s.at <= top + 2.0 * size)
+        .filter(|s| s.to.min(right) - s.from.max(left) >= 0.5 * (right - left))
         .count()
         >= 2;
     if multi < if ruled { 2 } else { 3 } {
