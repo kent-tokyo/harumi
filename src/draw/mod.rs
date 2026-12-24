@@ -1,5 +1,6 @@
 #[cfg(feature = "image")]
 pub(crate) mod image;
+pub(crate) mod num;
 pub(crate) mod shapes;
 
 use std::collections::BTreeMap;
