@@ -352,6 +352,7 @@ version = "1.33.2"
 dependencies = [
  "aes",
  "encoding_rs",
+ "flate2",
  "getrandom",
  "lopdf",
  "miniz_oxide",

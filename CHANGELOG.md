@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Streams are compressed and decompressed with `flate2`'s `zlib-rs` backend.
+  Decoded data is unchanged, but the compressed bytes harumi writes may differ.
+  Because Cargo features are additive, other users of `flate2` in the same build
+  get this backend too.
+- Text extraction builds CMap tables in one pass and no longer allocates a
+  string per character for fonts without `/ToUnicode`.
+
 ## [1.33.2] — 2026-12-24
 
 ### Fixed

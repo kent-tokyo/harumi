@@ -151,7 +151,9 @@ pub(super) fn parse_to_unicode_cmap(bytes: &[u8]) -> BTreeMap<u16, char> {
 
 /// [`parse_to_unicode_cmap`] of text already through [`normalize_cmap_lines`].
 pub(super) fn parse_normalized_cmap(text: &str) -> BTreeMap<u16, char> {
-    let mut map = BTreeMap::new();
+    // Collected first and built in one pass; a repeated code keeps its last
+    // value, as inserting one by one would.
+    let mut map = Vec::new();
 
     enum Section {
         None,
@@ -186,7 +188,7 @@ pub(super) fn parse_normalized_cmap(text: &str) -> BTreeMap<u16, char> {
             Section::None => {}
         }
     }
-    map
+    map.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -202,7 +204,7 @@ pub(super) fn parse_to_unicode_cmap_text<K: Ord + TryFrom<u32>>(
 /// [`parse_to_unicode_cmap_text`] of text already through
 /// [`normalize_cmap_lines`].
 pub(super) fn parse_normalized_cmap_text<K: Ord + TryFrom<u32>>(text: &str) -> BTreeMap<K, String> {
-    let mut map = BTreeMap::new();
+    let mut map: Vec<(K, String)> = Vec::new();
     let mut section = None;
     let mut budget = crate::limits::MAX_EXPANDED_ENTRIES;
     for line in text.lines().map(str::trim) {
@@ -231,7 +233,7 @@ pub(super) fn parse_normalized_cmap_text<K: Ord + TryFrom<u32>>(text: &str) -> B
                 continue;
             };
             if let Some(value) = hex_to_unicode_string(dst_hex) {
-                map.insert(gid, value);
+                map.push((gid, value));
             }
         } else if section == Some("range") {
             let mut parts = line.split_ascii_whitespace();
@@ -262,7 +264,7 @@ pub(super) fn parse_normalized_cmap_text<K: Ord + TryFrom<u32>>(text: &str) -> B
                     if let (Ok(key), Some(decoded)) =
                         (K::try_from(code), hex_to_unicode_string(value))
                     {
-                        map.insert(key, decoded);
+                        map.push((key, decoded));
                     }
                 }
             } else {
@@ -285,16 +287,16 @@ pub(super) fn parse_normalized_cmap_text<K: Ord + TryFrom<u32>>(text: &str) -> B
                         hex_to_unicode_string(&format!("{value:0width$X}", width = dst_hex.len()))
                     };
                     if let (Ok(key), Some(decoded)) = (K::try_from(lo + offset), text) {
-                        map.insert(key, decoded);
+                        map.push((key, decoded));
                     }
                 }
             }
         }
     }
-    map
+    map.into_iter().collect()
 }
 
-pub(super) fn parse_bfchar_line(line: &str, map: &mut BTreeMap<u16, char>) {
+pub(super) fn parse_bfchar_line(line: &str, map: &mut Vec<(u16, char)>) {
     let mut parts = line.split_ascii_whitespace();
     let gid_tok = match parts.next() {
         Some(s) => s,
@@ -314,11 +316,11 @@ pub(super) fn parse_bfchar_line(line: &str, map: &mut BTreeMap<u16, char>) {
 
     let ch = hex_to_char(uni_hex);
     if let Some(ch) = ch {
-        map.insert(gid, ch);
+        map.push((gid, ch));
     }
 }
 
-pub(super) fn parse_bfrange_line(line: &str, map: &mut BTreeMap<u16, char>, budget: &mut usize) {
+pub(super) fn parse_bfrange_line(line: &str, map: &mut Vec<(u16, char)>, budget: &mut usize) {
     // <lo> <hi> <dst>  or  <lo> <hi> [<u1> <u2> ...]
     // Use split_ascii_whitespace so tabs / multiple spaces between tokens are handled.
     let mut toks = line.split_ascii_whitespace();
@@ -366,7 +368,7 @@ pub(super) fn parse_bfrange_line(line: &str, map: &mut BTreeMap<u16, char>, budg
             }
             let hex = tok.trim_start_matches('<').trim_end_matches('>');
             if let Some(ch) = hex_to_char(hex) {
-                map.insert(code, ch);
+                map.push((code, ch));
             }
             code = code.saturating_add(1);
         }
@@ -384,7 +386,7 @@ pub(super) fn parse_bfrange_line(line: &str, map: &mut BTreeMap<u16, char>, budg
                 break;
             };
             if let Some(ch) = char::from_u32(cp) {
-                map.insert(code, ch);
+                map.push((code, ch));
             }
         }
     }
