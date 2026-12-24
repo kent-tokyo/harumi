@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Markdown extraction finds more tables: booktabs tables with narrow columns or
+  empty cells, and no longer splits wrapped cells into extra rows or reads a
+  chart's gridlines or a sidebar as a table.
+- Markdown headings: contents entries stay separate lines rather than headings,
+  author lists are not headings, and a chapter number set on its own line joins
+  the title below it. On opendataloader-bench the overall score rises from
+  0.861 to 0.877 and the table score from 0.626 to 0.740.
+
 ### Changed
 
 - Page rendering is faster with unchanged pixels: upright images are drawn by a

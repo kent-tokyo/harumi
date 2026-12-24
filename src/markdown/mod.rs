@@ -18,6 +18,7 @@ pub(crate) fn page_markdown(doc: &Document, page: u32) -> Result<String> {
     let body = text::body_size(&upright);
     let rules = crate::extract::page_rules(&doc.inner, page_id);
     let (mut tables, rest) = table::ruled(upright, &rules);
+    let rest = table::booktabs(rest, &rules, &mut tables);
     let lines = layout::lines(rest);
     let starts = layout::column_starts(&lines);
     let lines = table::aligned(lines, &starts, &rules, &mut tables);
