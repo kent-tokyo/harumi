@@ -869,6 +869,7 @@ dependencies = [
  "der",
  "encoding_rs",
  "fax",
+ "flate2",
  "getrandom 0.4.4",
  "hayro-jbig2",
  "hayro-jpeg2000",

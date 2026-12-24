@@ -82,6 +82,13 @@ impl FontInfo {
 
     pub(super) fn space_code(&self) -> Option<u16> {
         *self.space_code.get_or_init(|| {
+            if self.to_unicode_text.is_empty() {
+                return self
+                    .to_unicode
+                    .iter()
+                    .find(|&(_, &ch)| ch == ' ')
+                    .map(|(&gid, _)| gid);
+            }
             self.to_unicode_text
                 .iter()
                 .find(|&(gid, text)| text == " " || self.to_unicode.get(gid) == Some(&' '))
@@ -707,14 +714,11 @@ pub(super) fn collect_simple_font(
     } else {
         build_encoding_map(fd, doc)
     };
+    // Without ToUnicode text the lookups fall back to `to_unicode`, so no
+    // string per character is built.
     let to_unicode_text = cmap
         .and_then(|c| non_empty(parse_normalized_cmap_text(c)))
-        .unwrap_or_else(|| {
-            to_unicode
-                .iter()
-                .map(|(&gid, &ch)| (gid, ch.to_string()))
-                .collect()
-        });
+        .unwrap_or_default();
 
     let (mut w_runs, dw) = collect_simple_font_widths(fd, doc);
     if let Some(widths) = standard_font_widths(fd, doc) {

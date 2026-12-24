@@ -1,6 +1,7 @@
 //! Small helpers for reading the lopdf object graph while rendering.
 
 use lopdf::{Dictionary, Object, Stream};
+use std::io::Read;
 
 /// Upper bound for one decoded stream (content, image or function data).
 pub(crate) const MAX_STREAM_BYTES: usize = 256 * 1024 * 1024;
@@ -170,10 +171,10 @@ fn lenient_flate(stream: &Stream) -> Option<Vec<u8>> {
         }
         _ => data,
     };
-    let out = match miniz_oxide::inflate::decompress_to_vec_with_limit(body, MAX_STREAM_BYTES) {
-        Ok(v) => v,
-        Err(e) => e.output,
-    };
+    // Keep whatever decodes before an error: damaged streams are common.
+    let mut out = Vec::new();
+    let mut decoder = flate2::read::DeflateDecoder::new(body).take(MAX_STREAM_BYTES as u64);
+    let _ = decoder.read_to_end(&mut out);
     (!out.is_empty()).then_some(out)
 }
 
