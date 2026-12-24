@@ -114,9 +114,12 @@ impl Document {
     /// document's page topology. This is useful for bulk readers that need
     /// coordinates and semantic roles without flattening page boundaries.
     pub fn extract_all_text_chunks(&self) -> Result<Vec<(u32, Vec<TextChunk>)>> {
-        (1..=self.page_count())
-            .map(|page| self.extract_text_chunks(page).map(|chunks| (page, chunks)))
-            .collect()
+        let pages: Vec<u32> = (1..=self.page_count()).collect();
+        crate::extract::per_page(&pages, |&page| {
+            self.extract_text_chunks(page).map(|chunks| (page, chunks))
+        })
+        .into_iter()
+        .collect()
     }
 
     /// Extracts text from a page as a Markdown string.
@@ -158,15 +161,18 @@ impl Document {
     /// content is the same as
     /// [`extract_as_markdown`](Document::extract_as_markdown).
     pub fn extract_all_as_markdown(&self) -> Result<String> {
+        let pages: Vec<u32> = (1..=self.page_count()).collect();
+        let markdown_pages =
+            crate::extract::per_page(&pages, |&page| self.extract_as_markdown(page));
         let mut result = String::new();
 
-        for page in 1..=self.page_count() {
+        for (page, markdown) in pages.into_iter().zip(markdown_pages) {
             if !result.is_empty() {
                 result.push_str("\n\n");
             }
             result.push_str(&format!("<!-- page: {page} -->"));
 
-            let markdown = self.extract_as_markdown(page)?;
+            let markdown = markdown?;
             if !markdown.is_empty() {
                 result.push_str("\n\n");
                 result.push_str(&markdown);

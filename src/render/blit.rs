@@ -11,6 +11,10 @@ const MAX_TARGET_SIDE: u32 = 8191;
 /// Device coordinates beyond this are left to `tiny-skia`'s own checks.
 const MAX_COORDINATE: f32 = 1.0e6;
 const FROM_U8: f32 = 1.0 / 255.0;
+/// Areas from this many pixels on are drawn on several threads.
+const PARALLEL_PIXELS: usize = 1 << 18;
+/// Fewest rows handed to a thread at a time.
+const PARALLEL_ROWS: usize = 16;
 
 /// The two source indices and weights that one destination column or row
 /// samples along its axis.
@@ -80,6 +84,8 @@ pub(crate) fn draw_upright(
     if inverse.sx == 1.0 && inverse.sy == 1.0 {
         return false;
     }
+    let source_width = source.width() as usize;
+    let source_height = source.height();
     let (x0, x1) = span(left, right, width);
     let (y0, y1) = span(top, bottom, height);
     if x0 >= x1 || y0 >= y1 {
@@ -90,15 +96,16 @@ pub(crate) fn draw_upright(
         .collect();
     let pixels = source.data().as_chunks::<4>().0;
     let stride = width as usize;
-    let destination = target.data_mut().as_chunks_mut::<4>().0;
-    for y in y0..y1 {
-        let row = taps(y, inverse.sy, inverse.ty, source.height());
+    // The destination rows `y0..y1`, each drawn on its own.
+    let destination = &mut target.data_mut().as_chunks_mut::<4>().0[y0 * stride..y1 * stride];
+    let mask = mask.map(Mask::data);
+    let draw_row = |y: usize, line: &mut [[u8; 4]]| {
+        let row = taps(y, inverse.sy, inverse.ty, source_height);
         let rows = row
             .index
-            .map(|i| &pixels[i * source.width() as usize..][..source.width() as usize]);
-        let start = y * stride + x0;
-        let out = &mut destination[start..][..x1 - x0];
-        let coverage = mask.map(|m| &m.data()[start..][..x1 - x0]);
+            .map(|i| &pixels[i * source_width..][..source_width]);
+        let out = &mut line[x0..x1];
+        let coverage = mask.map(|m| &m[y * stride + x0..][..x1 - x0]);
         for (i, (pixel, column)) in out.iter_mut().zip(&columns).enumerate() {
             let coverage = coverage.map(|c| c[i]);
             if coverage == Some(0) {
@@ -147,6 +154,19 @@ pub(crate) fn draw_upright(
                 const ROUND: f32 = 8_388_608.0;
                 pixel[c] = (value.clamp(0.0, 1.0) * 255.0 + ROUND - ROUND) as u8;
             }
+        }
+    };
+    // Waking other threads only pays off for a large area.
+    if (x1 - x0) * (y1 - y0) >= PARALLEL_PIXELS && rayon::current_num_threads() > 1 {
+        use rayon::prelude::*;
+        destination
+            .par_chunks_mut(stride)
+            .enumerate()
+            .with_min_len(PARALLEL_ROWS)
+            .for_each(|(i, line)| draw_row(y0 + i, line));
+    } else {
+        for (i, line) in destination.chunks_mut(stride).enumerate() {
+            draw_row(y0 + i, line);
         }
     }
     true
@@ -207,10 +227,18 @@ mod tests {
         for case in 0..4000 {
             let source_size = (1 + random.below(40) as u32, 1 + random.below(40) as u32);
             let source = random.pixmap(source_size.0, source_size.1);
-            let size = (1 + random.below(70) as u32, 1 + random.below(70) as u32);
+            // The last cases are large enough to be drawn on several threads.
+            let size = if case < 3990 {
+                (1 + random.below(70) as u32, 1 + random.below(70) as u32)
+            } else {
+                (600, 600)
+            };
             let mut expected = random.pixmap(size.0, size.1);
             let mut actual = expected.clone();
             let mut scale = || {
+                if case >= 3990 {
+                    return 20.0 + random.unit() * 20.0;
+                }
                 let s = 0.05 + random.unit() * if random.below(2) == 0 { 2.0 } else { 9.0 };
                 if random.below(4) == 0 { -s } else { s }
             };

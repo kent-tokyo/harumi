@@ -38,6 +38,8 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std", "si
 jpeg-decoder = { version = "0.3", default-features = false, optional = true }
 # Already a lopdf dependency; decodes legacy CJK CMaps of non-embedded fonts.
 encoding_rs = "0.8"
+# Already a lopdf dependency; extracts the pages of a document in parallel.
+rayon = "1"
 fax = { version = "0.3", optional = true }
 miniz_oxide = "0.9"
 # zlib-rs inflates faster than the default pure-Rust backend; lopdf uses it too.
