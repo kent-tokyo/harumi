@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.33.3] — 2026-12-24
+
 ### Changed
 
 - Streams are compressed and decompressed with `flate2`'s `zlib-rs` backend.
