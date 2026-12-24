@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Extracting a whole document (`extract_all_text_runs`,
+  `extract_all_text_runs_verbose`, `extract_text_runs_verbose_page_range`,
+  `extract_all_text_chunks`, `extract_all_as_markdown`) reads the pages in
+  parallel, with unchanged output. On 705 real PDFs (4 cores) the total time
+  fell by 35% for text runs and 48% for Markdown; single-page files are not
+  affected.
+- Rendering draws large upright images on several threads, with unchanged pixels.
+- Both use rayon's global thread pool; set `RAYON_NUM_THREADS=1` to keep to one
+  thread.
+
 ## [1.33.3] — 2026-12-24
 
 ### Changed

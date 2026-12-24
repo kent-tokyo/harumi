@@ -880,6 +880,7 @@ dependencies = [
  "pkcs8",
  "png",
  "rand 0.8.8",
+ "rayon",
  "rcgen",
  "roxmltree",
  "rsa",

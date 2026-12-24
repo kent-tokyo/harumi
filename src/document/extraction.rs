@@ -147,15 +147,13 @@ impl Document {
             )));
         }
 
-        let page_count_usize = page_count as usize;
-        let mut result = Vec::with_capacity(page_count_usize);
-        for page_num in 1..=page_count {
-            let page_id = page_ids
-                .get(&page_num)
-                .copied()
-                .ok_or(Error::PageNotFound(page_num))?;
-            let fragments = crate::extract::extract_text_runs_from_page(&self.inner, page_id)?;
-            result.extend(fragments.into_iter().map(|frag| (page_num, frag)));
+        let ids: Vec<_> = page_ids.values().copied().collect();
+        let pages = crate::extract::per_page(&ids, |&page_id| {
+            crate::extract::extract_text_runs_from_page(&self.inner, page_id)
+        });
+        let mut result = Vec::with_capacity(ids.len());
+        for (page_num, fragments) in (1..).zip(pages) {
+            result.extend(fragments?.into_iter().map(|frag| (page_num, frag)));
         }
         Ok(result)
     }
@@ -214,8 +212,9 @@ impl Document {
         }
 
         let page_ids = self.inner.get_pages();
-        Ok((start_page..=end_page)
-            .map(|page| match page_ids.get(&page).copied() {
+        let pages: Vec<u32> = (start_page..=end_page).collect();
+        Ok(crate::extract::per_page(&pages, |&page| {
+            match page_ids.get(&page).copied() {
                 Some(page_id) => {
                     match crate::extract::extract_text_runs_from_page_verbose(&self.inner, page_id)
                     {
@@ -239,8 +238,8 @@ impl Document {
                     warnings: Vec::new(),
                     error: Some(Error::PageNotFound(page).to_string()),
                 },
-            })
-            .collect())
+            }
+        }))
     }
 
     /// Streams verbose extraction in bounded page batches.

@@ -63,6 +63,20 @@ pub(crate) use tokenizer::{
 #[cfg(test)]
 mod tests;
 
+/// Runs `page` once for each of `items`, on rayon's threads when there is more
+/// than one, and returns the results in the order of `items`.
+pub(crate) fn per_page<T: Sync, R: Send>(
+    items: &[T],
+    page: impl Fn(&T) -> R + Sync + Send,
+) -> Vec<R> {
+    use rayon::prelude::*;
+    if items.len() < 2 {
+        items.iter().map(page).collect()
+    } else {
+        items.par_iter().map(page).collect()
+    }
+}
+
 /// The page object of 1-based page `number`, without building the map of
 /// every page as `get_pages` does.
 pub(crate) fn find_page(doc: &lopdf::Document, number: u32) -> Option<lopdf::ObjectId> {
