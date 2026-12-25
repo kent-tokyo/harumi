@@ -70,7 +70,7 @@ struct Paragraph {
 }
 
 /// Markdown blocks of the ordered columns.
-pub(super) fn blocks(columns: Vec<Column>, body: f32) -> Vec<String> {
+pub(super) fn blocks(columns: Vec<Column>, body: f32, margin: f32) -> Vec<String> {
     let mut out = Vec::new();
     for column in columns {
         let right = column
@@ -87,13 +87,13 @@ pub(super) fn blocks(columns: Vec<Column>, body: f32) -> Vec<String> {
         for item in merge_baselines(column.items) {
             match item {
                 Item::Table(table) => {
-                    out.extend(paragraph.take().map(|p| render(p, body)));
+                    out.extend(paragraph.take().map(|p| render(p, body, margin)));
                     out.push(table.markdown);
                 }
                 Item::Text(line) => match &mut paragraph {
                     Some(p) if continues(p, &line, pitch, body) => p.lines.push(line),
                     _ => {
-                        out.extend(paragraph.take().map(|p| render(p, body)));
+                        out.extend(paragraph.take().map(|p| render(p, body, margin)));
                         paragraph = Some(Paragraph {
                             lines: vec![line],
                             right,
@@ -102,7 +102,7 @@ pub(super) fn blocks(columns: Vec<Column>, body: f32) -> Vec<String> {
                 },
             }
         }
-        out.extend(paragraph.map(|p| render(p, body)));
+        out.extend(paragraph.map(|p| render(p, body, margin)));
     }
     out.retain(|b| !b.is_empty());
     for i in (1..out.len()).rev() {
@@ -214,7 +214,8 @@ fn caption(text: &str) -> bool {
     })
 }
 
-fn render(p: Paragraph, body: f32) -> String {
+/// `margin` is the height above which a numbered line is a running head.
+fn render(p: Paragraph, body: f32, margin: f32) -> String {
     let mut text = String::new();
     for line in &p.lines {
         append(&mut text, &line_text(line));
@@ -225,7 +226,13 @@ fn render(p: Paragraph, body: f32) -> String {
     let letters = text.chars().filter(|c| c.is_alphabetic()).count();
     let open = !text.ends_with(['.', ',', ';']);
     let bold = p.lines.iter().all(Line::bold);
+    let number =
+        |w: Option<&str>| w.is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()) && w.len() <= 4);
+    let running = p.lines.len() == 1
+        && p.lines[0].y > margin
+        && (number(text.split(' ').next()) || number(text.rsplit(' ').next()));
     let heading = short
+        && !running
         && letters >= 2
         && letters * 2 > text.chars().filter(|c| !c.is_whitespace()).count()
         && !starts_item(&text)

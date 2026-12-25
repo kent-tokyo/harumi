@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Markdown tables: shaded tables with only column borders keep their columns and
+  header cells, wrapped cell lines in padded tables join into one row, chart
+  gridlines are no longer read as tables, and narrow two-column gutters are
+  found.
+- Markdown headings and contents: numbered running heads in the top margin are
+  not headings, and lines ending in rising page numbers are not tables. On
+  opendataloader-bench the overall score rises from 0.877 to 0.884 and the table
+  score from 0.740 to 0.783.
+
 ### Changed
 
 - Creating documents is faster with byte-identical output: font tables are
