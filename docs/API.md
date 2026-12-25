@@ -145,6 +145,25 @@ let fields: Vec<FormField> = doc.form_fields()?;
 let n: usize = doc.fill_form(&[("field_name", "value")])?;
 let n: usize = doc.fill_form_with_font(&[("name", "山田 太郎")], font)?; // non-Latin text
 
+// Images a page draws, as PNG / JPEG bytes (`image` feature)
+let images: Vec<PageImage> = doc.extract_page_images(n)?;
+
+// Markdown (reading order, headings, tables)
+let md: String = doc.extract_as_markdown(n)?;
+
+// Remove content from the file (not only cover it), and strip hidden data
+let removed = doc.page(n)?.redact_content(&[[x, y, w, h]])?;
+let report = doc.sanitize()?;
+doc.remove_attachment("data.csv")?;
+
+// Page labels (i, ii, 1, 2 ...)
+let labels: Vec<PageLabel> = doc.page_labels()?;
+doc.set_page_labels(&labels)?;
+
+// Large or remote files: read only the objects a page needs
+let mut lazy = LazyDocument::open(FileSource::open("big.pdf")?)?;
+let page = lazy.load_page(1)?;
+
 // Page boxes
 let cb: Option<[f32; 4]> = doc.page(1)?.crop_box()?;
 doc.page(1)?.set_crop_box([x, y, w, h])?;
@@ -184,7 +203,7 @@ let pt    = harumi::ocr::pixel_size_to_pt(pixel_size, image_dpi);
 |---|---|
 | *(default)* | Text overlay, font embedding, `add_text_box`, metadata, annotations, AcroForm, page ops |
 | `draw` | `add_rect`, `add_line`, `add_rect_stroke`, `add_polygon`, `add_ellipse`, `add_path` |
-| `image` | `add_image`, `add_image_with_opacity`, `extract_page_image`, `extract_page_images` (enables `draw`) |
+| `image` | `add_image`, `add_image_with_opacity`, `extract_page_image`, `extract_page_images` (enables `draw`; add `jbig2` / `jpx` to decode those images) |
 | `ocr` | `ocr::hocr_y_to_pdf`, `ocr::hocr_x_to_pdf`, `ocr::pixel_size_to_pt` |
 | `flow` | `FlowDocument` builder with auto-pagination, tables, nested blocks, headers/footers, page footnotes, inline styling, fallback fonts, and widow/orphan controls |
 | `html` | `render_html_to_pdf` — HTML → PDF with shared Flow paragraph controls (enables `flow`) |
@@ -226,7 +245,7 @@ NotoSansCJKkr-Regular.ttf  (Korean)
 
 ```
 harumi
-├── lopdf v0.46          — parse and modify existing PDF object graph
+├── lopdf v0.48          — parse and modify existing PDF object graph
 ├── skrifa               — font metadata and glyph metrics
 ├── [internal TTF subsetter] — pure-Rust TrueType subsetting (no external crates)
 └── tiny-skia (`render`)  — rasterization

@@ -47,12 +47,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | 用途 | API 或 feature |
 |---|---|
 | 提取文本和坐标 | `extract_text_runs`、`extract_text_chars`、`extract_text_chunks` |
+| 搜索文本并定位 | `find_text`、`find_text_all` |
+| 供 LLM / RAG 使用的 Markdown | `extract_as_markdown` |
 | 阅读顺序与分栏 | `extract_text_ordered`、`detect_text_columns`、`extract_table_cells` |
 | 替换现有文本 | `replace_text`、`replace_text_preserve_font`、`replace_text_resubset` |
 | 保持版面的替换 | `ReplaceOptions::fit_to_original_width`（同一行后面的文本不移动） |
 | OCR 搜索层 | `add_invisible_text`、`add_invisible_text_runs` |
 | CJK 字体 | TrueType/TTC 嵌入、子集化、ToUnicode |
 | 页面操作 | 合并、拆分、旋转、排序、书签、表单、元数据 |
+| 填写表单（支持日文等） | `fill_form`、`fill_form_with_font` |
+| 提取图像 | `extract_page_images`（`image` feature） |
+| 删除内容与隐藏数据 | `redact_content`、`sanitize` |
 | 图形与图像 | `draw`、`image` feature |
 | 报告与 HTML | `flow`、`html` feature |
 | 批量提取 | JSON/Markdown、按页警告 |
@@ -89,6 +94,11 @@ harumi-mcp
 - 不支持 OpenType CFF 子集化，请使用 TrueType 字体。
 - 可通过 `render` feature 将页面光栅化（纯 Rust，支持 WASM）。`render-full` 增加 JPEG 2000 / JBIG2 解码和标准 14 字体的替代字体。与 Pdfium/Poppler 的一致程度在 705 个真实 PDF 上测量（[报告](docs/fixtures/real-pdf-render-compare.json)）。需要完全一致的输出时请使用 Pdfium 或 Poppler。
 - 复杂分栏、旋转、竖排或图像文字应在保存后检查。
+
+## 基准测试
+
+与其他 PDF 库的速度和准确度比较（包括 harumi 落后的项目）见
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md)（英文）。
 
 ## 文档与开发
 

@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "harumi-redaction-compare"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+harumi = { path = "../.." }
+pdf_oxide = { version = "=0.3.81" }

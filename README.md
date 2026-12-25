@@ -66,12 +66,17 @@ or manipulate pages. `save_to_bytes()` is available for in-memory workflows.
 | Task | API or feature |
 |---|---|
 | Extract text and coordinates | `extract_text_runs`, `extract_text_chars`, `extract_text_chunks` |
+| Find text and where it is | `find_text`, `find_text_all` |
+| Markdown for LLM / RAG input | `extract_as_markdown` |
 | Reading order and columns | `extract_text_ordered`, `detect_text_columns`, `extract_table_cells` |
 | Replace existing text | `replace_text`, `replace_text_preserve_font`, `replace_text_resubset` |
 | Keep the layout when replacing | `ReplaceOptions::fit_to_original_width`: later text on the line stays put |
 | Add OCR/search text | `add_invisible_text`, `add_invisible_text_runs` |
 | CJK fonts | TrueType/TTC embedding, subsetting, ToUnicode maps |
 | Pages and structure | merge, split, rotate, reorder, bookmarks, forms, metadata |
+| Fill forms (including Japanese) | `fill_form`, `fill_form_with_font` |
+| Extract images | `extract_page_images` (`image` feature) |
+| Remove content and hidden data | `redact_content`, `sanitize` |
 | Shapes and images | `draw` and `image` features |
 | New paginated documents | `flow` and `html` features |
 | Bulk handoff | JSON/Markdown extraction and page-level warnings |
@@ -116,6 +121,11 @@ harumi-mcp
   on 705 real PDFs by `scripts/check-real-pdf-render-compare.sh`
   ([report](docs/fixtures/real-pdf-render-compare.json)).
 - Always inspect complex edited output with a renderer.
+
+## Benchmarks
+
+Speed and accuracy next to other PDF libraries, including where harumi is behind,
+are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 Current releases: **harumi v1.36.0**, **harumi-ai v0.11.1**.
 See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), and the

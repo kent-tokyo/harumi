@@ -5,7 +5,10 @@ Each file's score is the F1 of harumi's and pdftotext's words (NFKC, as
 multisets). The check fails when the mean drops by more than MEAN_TOLERANCE,
 when more files fail to open, or when a file that scored well loses text.
 
-usage: scripts/check-extract-corpus.py [--update]
+usage: scripts/check-extract-corpus.py [--update | --compare]
+
+--compare scores pdf_oxide and unpdf the same way, next to harumi, and writes
+docs/fixtures/extract-corpus-compare.json.
 env:   CORPUS_DIR (default: the render comparison's download cache)
 """
 
@@ -60,10 +63,53 @@ def words(text):
     return Counter(unicodedata.normalize("NFKC", text).split())
 
 
+def compare(files):
+    tool = ROOT / "tools/real-pdf-extract-compare"
+    subprocess.run(
+        ["cargo", "build", "--release", "--quiet", "--bin", "text",
+         "--manifest-path", str(tool / "Cargo.toml")],
+        check=True,
+    )
+    target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", tool / "target"))
+    binary = str((ROOT / target / "release/text").resolve())
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        references = list(pool.map(
+            lambda path: words(run(["pdftotext", "-enc", "UTF-8", str(path), "-"])[1]), files))
+    scored = [(path, want) for path, want in zip(files, references)
+              if sum(want.values()) >= MIN_REFERENCE_WORDS]
+    engines = {}
+    for engine in ("harumi", "pdf_oxide", "unpdf"):
+        def score(item):
+            path, want = item
+            ok, text = run([binary, engine, str(path)])
+            got = words(text)
+            total = sum(want.values()) + sum(got.values())
+            return 2 * sum((want & got).values()) / total
+
+        def opens(path):
+            return run([binary, engine, str(path)])[0]
+
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            scores = list(pool.map(score, scored))
+            opened = list(pool.map(opens, files))
+        engines[engine] = {
+            "mean_word_f1": round(sum(scores) / len(scores), 4),
+            "failed_files": sorted(p.name for p, ok in zip(files, opened) if not ok),
+        }
+        print(f"{engine}: mean word F1 {engines[engine]['mean_word_f1']:.4f}, "
+              f"{len(engines[engine]['failed_files'])} failed")
+    report = {"files": len(files), "scored_files": len(scored), "engines": engines}
+    (ROOT / "docs/fixtures/extract-corpus-compare.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=1) + "\n")
+
+
 def main():
     cache = pathlib.Path(os.environ.get("XDG_CACHE_HOME", pathlib.Path.home() / ".cache"))
     corpus = pathlib.Path(os.environ.get("CORPUS_DIR") or cache / "harumi/real-pdf-render-corpus")
     files = download(corpus)
+    if "--compare" in sys.argv:
+        compare(files)
+        return
     subprocess.run(
         ["cargo", "build", "--release", "--quiet", "--example", "extract_text"],
         cwd=ROOT,

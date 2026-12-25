@@ -49,6 +49,49 @@ for frag in &runs {
 }
 ```
 
+## Find text and where it is
+
+```rust
+use harumi::{Document, SearchOptions};
+
+let doc = Document::from_file("report.pdf")?;
+let options = SearchOptions::default().whole_word(true);
+for hit in doc.find_text_all("annual report", &options)? {
+    // One [x, y, width, height] box per line the match covers.
+    println!("page {}: {:?}", hit.page, hit.rects);
+}
+```
+
+## Extract images (`image` feature)
+
+```rust
+use harumi::{Document, PageImageFormat};
+
+let doc = Document::from_file("scan.pdf")?;
+for (i, image) in doc.extract_page_images(1)?.iter().enumerate() {
+    let extension = match image.format {
+        PageImageFormat::Jpeg => "jpg",
+        _ => "png",
+    };
+    std::fs::write(format!("page1-{i}.{extension}"), &image.bytes)?;
+}
+```
+
+## Redact and clean a PDF before sharing
+
+`redact_content` deletes what lies inside the rectangles from the file, and
+refuses pages it cannot measure reliably. `sanitize` removes scripts, embedded
+files, metadata, thumbnails and private data.
+
+```rust
+use harumi::Document;
+
+let mut doc = Document::from_file("contract.pdf")?;
+doc.page(1)?.redact_content(&[[72.0, 700.0, 200.0, 14.0]])?;
+doc.sanitize()?;
+doc.save("contract-redacted.pdf")?;
+```
+
 ## Replace text in an existing PDF
 
 ```rust
@@ -250,6 +293,9 @@ let updated = doc.fill_form(&[
     ("FullName",   "Jane Doe"),
     ("Department", "Engineering"),
 ])?;
+// Japanese and other non-Latin values need an embedded font.
+let font = doc.embed_font(include_bytes!("NotoSansJP-Regular.ttf"))?;
+doc.fill_form_with_font(&[("Remarks", "山田 太郎")], font)?;
 doc.save("filled_form.pdf")?;
 ```
 
