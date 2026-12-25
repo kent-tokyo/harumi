@@ -103,6 +103,8 @@ mod std_metrics;
 #[cfg(feature = "svg")]
 mod svg;
 
+#[cfg(any(feature = "render", feature = "image"))]
+mod codec;
 #[cfg(feature = "render")]
 mod render;
 #[cfg(feature = "render")]

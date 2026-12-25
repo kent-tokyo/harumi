@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PageImage::bbox`: where the page draws the image.
+
+### Changed
+
+- `extract_page_image` and `extract_page_images` (`image` feature) now return
+  the images a page draws, in painting order, including inline images and
+  images inside Form XObjects. All image filters and colour spaces are decoded
+  (CCITT, LZW, RunLength, CMYK, Indexed, ICC-based, stencil masks and so on;
+  JBIG2 and JPEG 2000 with the `jbig2` / `jpx` features). Images that are in
+  `/Resources` but never drawn are no longer returned. The `image` feature now
+  also depends on `jpeg-decoder` and `fax`.
+
 ## [1.34.0] — 2026-12-25
 
 ### Added

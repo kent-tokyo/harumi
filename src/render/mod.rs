@@ -10,15 +10,14 @@ mod blit;
 mod builtin_enc;
 mod cache;
 mod cmap;
-mod color;
-mod content;
+pub(crate) use crate::codec::obj;
+pub use crate::codec::samples::DecodedImage;
+use crate::codec::{color, content, function};
 mod fallback;
 mod font;
-mod function;
 mod image;
 mod interp;
 mod mesh;
-pub(crate) mod obj;
 mod shading;
 #[cfg(feature = "standard-fonts")]
 mod std_fonts;
@@ -584,35 +583,6 @@ pub struct ImageRequest<'a> {
     pub width: u32,
     /// `/Height` from the image dictionary.
     pub height: u32,
-}
-
-/// Decoded 8-bit samples returned by an [`ImageDecoder`].
-///
-/// `data` holds `width * height * components` bytes, row-major, with the
-/// sample meaning a PDF filter would produce: 1 component is grey (for
-/// JBIG2, 0 is black), 3 are RGB, 4 are CMYK (not inverted).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecodedImage {
-    /// Width in pixels.
-    pub width: u32,
-    /// Height in pixels.
-    pub height: u32,
-    /// Components per pixel: 1, 3 or 4.
-    pub components: u8,
-    /// Samples.
-    pub data: Vec<u8>,
-}
-
-impl DecodedImage {
-    /// Wrap decoded samples.
-    pub fn new(width: u32, height: u32, components: u8, data: Vec<u8>) -> Self {
-        Self {
-            width,
-            height,
-            components,
-            data,
-        }
-    }
 }
 
 /// A pluggable image codec for [`RenderOptions::with_image_decoder`].
