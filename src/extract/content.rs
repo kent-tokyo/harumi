@@ -159,6 +159,7 @@ fn pop_numbers<const N: usize>(operands: &mut Operands) -> Option<[f32; N]> {
     Some(numbers)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn parse_content_stream<'a>(
     bytes: &'a [u8],
     // Operands an earlier stream of the same page left for this one: streams of
