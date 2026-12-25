@@ -1,5 +1,11 @@
-use lopdf::{Object, ObjectId};
+use std::collections::{HashMap, HashSet};
 
+use crate::codec::content::Operation;
+use lopdf::{Dictionary, Object, ObjectId, Stream};
+
+use crate::codec::color::ColorSpace;
+use crate::codec::obj::{self, Res, Resources, num_array};
+use crate::codec::samples::{self, Samples, expand_inline, filters_of};
 use crate::error::{Error, Result};
 
 /// Format of the bytes stored in [`PageImage::bytes`].
@@ -14,17 +20,15 @@ pub enum PageImageFormat {
 
 /// A raster image extracted from a PDF page.
 ///
-/// Returned by [`Document::extract_page_image`](crate::Document::extract_page_image).
+/// Returned by [`Document::extract_page_image`](crate::Document::extract_page_image)
+/// and [`Document::extract_page_images`](crate::Document::extract_page_images).
 ///
-/// ## Scanned-PDF only
+/// These are the images the page draws, including inline images and images
+/// inside Form XObjects. The page itself is not rasterized (see the `render`
+/// feature for that), and soft masks are not applied.
 ///
-/// This API extracts an existing Image XObject from the page — it does **not**
-/// rasterize the page. It works reliably only for scanned PDFs where each page
-/// is a single raster image. Text and vector pages have no Image XObject and
-/// will return [`Error::InvalidInput`](crate::Error::InvalidInput).
-///
-/// For general PDF-to-image rasterization (any PDF type), use a renderer such
-/// as `pdfium-render`, which requires a C++ dependency.
+/// `JBIG2Decode` images need the `jbig2` feature and `JPXDecode` images the
+/// `jpx` feature.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct PageImage {
@@ -36,229 +40,447 @@ pub struct PageImage {
     pub bytes: Vec<u8>,
     /// Encoding of `bytes`.
     pub format: PageImageFormat,
+    /// Where the page first draws the image: `[x, y, width, height]` of its
+    /// bounding box in PDF points.
+    pub bbox: Option<[f32; 4]>,
 }
 
-/// Returns the primary filter name for a stream, handling both Name and Array forms.
-fn filter_name(stream: &lopdf::Stream) -> Option<Vec<u8>> {
-    match stream.dict.get(b"Filter").ok()? {
-        Object::Name(n) => Some(n.clone()),
-        // PDF allows /Filter to be a single-element array: [/FlateDecode]
-        Object::Array(arr) => arr.first().and_then(|o| {
-            if let Object::Name(n) = o {
-                Some(n.clone())
-            } else {
-                None
-            }
-        }),
-        _ => None,
+/// Largest image (in pixels) converted.
+const MAX_PIXELS: u64 = 1 << 26;
+/// Most images collected from one page.
+const MAX_IMAGES: usize = 4096;
+/// Most pixels converted for one page.
+const MAX_PAGE_PIXELS: u64 = 1 << 28;
+/// Most content bytes parsed for one page, forms included.
+const MAX_CONTENT_BYTES: usize = 512 * 1024 * 1024;
+const MAX_FORM_DEPTH: usize = 16;
+/// Entries in the sample → colour cache.
+const MAX_CACHE: usize = 1 << 16;
+
+type Matrix = [f32; 6];
+
+fn concat(m: Matrix, n: Matrix) -> Matrix {
+    [
+        m[0] * n[0] + m[1] * n[2],
+        m[0] * n[1] + m[1] * n[3],
+        m[2] * n[0] + m[3] * n[2],
+        m[2] * n[1] + m[3] * n[3],
+        m[4] * n[0] + m[5] * n[2] + n[4],
+        m[4] * n[1] + m[5] * n[3] + n[5],
+    ]
+}
+
+/// The bounding box of the unit square an image fills.
+fn bounds(m: Matrix) -> Option<[f32; 4]> {
+    let xs = [m[4], m[4] + m[0], m[4] + m[2], m[4] + m[0] + m[2]];
+    let ys = [m[5], m[5] + m[1], m[5] + m[3], m[5] + m[1] + m[3]];
+    let low = |v: [f32; 4]| v.into_iter().fold(f32::INFINITY, f32::min);
+    let high = |v: [f32; 4]| v.into_iter().fold(f32::NEG_INFINITY, f32::max);
+    let b = [low(xs), low(ys), high(xs) - low(xs), high(ys) - low(ys)];
+    b.iter().all(|v| v.is_finite()).then_some(b)
+}
+
+fn matrix(objects: &[Object]) -> Option<Matrix> {
+    let v: Vec<f32> = objects.iter().filter_map(obj::op_num).collect();
+    v.try_into().ok()
+}
+
+enum Source<'a> {
+    XObject(&'a Stream),
+    Inline(Stream),
+}
+
+/// An image a page draws, not yet decoded.
+struct Placed<'a> {
+    source: Source<'a>,
+    /// Where its colour space names are looked up.
+    resources: Resources<'a>,
+    bbox: Option<[f32; 4]>,
+}
+
+impl Placed<'_> {
+    fn stream(&self) -> &Stream {
+        match &self.source {
+            Source::XObject(s) => s,
+            Source::Inline(s) => s,
+        }
+    }
+
+    fn pixels(&self, res: &Res) -> u64 {
+        let side = |key: &[u8]| {
+            let v = self.stream().dict.get(key).ok().and_then(|o| res.int(o));
+            v.and_then(|v| u64::try_from(v).ok()).unwrap_or(0)
+        };
+        side(b"Width").saturating_mul(side(b"Height"))
     }
 }
 
-/// Collects the ObjectIds of all Image XObjects referenced from the page's /Resources.
-fn page_image_xobjects(doc: &lopdf::Document, page_id: ObjectId) -> Vec<ObjectId> {
-    (|| -> Option<Vec<ObjectId>> {
-        let page_obj = doc.get_object(page_id).ok()?;
-        let page_dict = page_obj.as_dict().ok()?;
-        let resources_obj = page_dict.get(b"Resources").ok()?;
-        let resources_dict = crate::extract::resolve_dict(doc, resources_obj)?;
-        let xobj_obj = resources_dict.get(b"XObject").ok()?;
-        let xobj_dict = crate::extract::resolve_dict(doc, xobj_obj)?;
+struct Walk<'a> {
+    res: Res<'a>,
+    images: Vec<Placed<'a>>,
+    seen: HashSet<ObjectId>,
+    forms: Vec<ObjectId>,
+    invocations: usize,
+    bytes: usize,
+}
 
-        Some(
-            xobj_dict
-                .iter()
-                .filter_map(|(_, val)| {
-                    let Object::Reference(id) = val else {
-                        return None;
-                    };
-                    let obj = doc.get_object(*id).ok()?;
-                    let stream = obj.as_stream().ok()?;
-                    let subtype = stream.dict.get(b"Subtype").ok().and_then(|o| {
-                        if let Object::Name(n) = o {
-                            Some(n.as_slice())
-                        } else {
-                            None
-                        }
-                    });
-                    if subtype == Some(b"Image") {
-                        Some(*id)
-                    } else {
-                        None
+impl<'a> Walk<'a> {
+    fn run(&mut self, data: &[u8], resources: Resources<'a>, mut ctm: Matrix) {
+        self.bytes = self.bytes.saturating_add(data.len());
+        if self.bytes > MAX_CONTENT_BYTES {
+            return;
+        }
+        let mut saved = Vec::new();
+        let (operations, _) = crate::codec::content::parse(data);
+        for op in operations.iter() {
+            if self.images.len() >= MAX_IMAGES {
+                return;
+            }
+            match op.operator {
+                "q" if saved.len() < 512 => saved.push(ctm),
+                "Q" => ctm = saved.pop().unwrap_or(ctm),
+                "cm" => {
+                    if let Some(m) = matrix(op.operands) {
+                        ctm = concat(m, ctm);
                     }
-                })
-                .collect(),
-        )
-    })()
-    .unwrap_or_default()
-}
-
-/// Builds a `PageImage` from a single Image XObject.
-///
-/// - `DCTDecode` → JPEG bytes returned as-is.
-/// - `FlateDecode` or no filter → raw pixels decoded then re-encoded as PNG.
-/// - Anything else → `Error::InvalidInput`.
-fn extract_xobject_image(doc: &lopdf::Document, id: ObjectId) -> Result<PageImage> {
-    let obj = doc.get_object(id)?;
-    let stream = obj.as_stream()?;
-
-    let width = stream
-        .dict
-        .get(b"Width")
-        .ok()
-        .and_then(|o| o.as_i64().ok())
-        .map(|n| n as u32)
-        .unwrap_or(0);
-    let height = stream
-        .dict
-        .get(b"Height")
-        .ok()
-        .and_then(|o| o.as_i64().ok())
-        .map(|n| n as u32)
-        .unwrap_or(0);
-
-    let filter = filter_name(stream);
-
-    match filter.as_deref() {
-        Some(b"DCTDecode") => {
-            let (w, h) = if width > 0 && height > 0 {
-                (width, height)
-            } else {
-                crate::draw::image::parse_jpeg_dims(&stream.content)?
-            };
-            Ok(PageImage {
-                width: w,
-                height: h,
-                bytes: stream.content.clone(),
-                format: PageImageFormat::Jpeg,
-            })
-        }
-        Some(b"FlateDecode") | None => {
-            let raw_pixels = if filter.is_some() {
-                let mut owned = stream.clone();
-                crate::limits::decompress(&mut owned)?;
-                owned.content
-            } else {
-                stream.content.clone()
-            };
-
-            if width == 0 || height == 0 {
-                return Err(Error::InvalidInput(
-                    "Image XObject has no valid Width/Height".into(),
-                ));
-            }
-
-            let channels: u32 = match stream.dict.get(b"ColorSpace").ok().and_then(|o| {
-                if let Object::Name(n) = o {
-                    Some(n.as_slice())
-                } else {
-                    None
                 }
-            }) {
-                Some(b"DeviceGray") => 1,
-                _ => 3, // DeviceRGB or unrecognised → assume RGB
-            };
-
-            let expected = (width as usize)
-                .checked_mul(height as usize)
-                .and_then(|pixels| pixels.checked_mul(channels as usize))
-                .ok_or_else(|| Error::InvalidInput("Image XObject is too large".into()))?;
-            if raw_pixels.len() != expected {
-                return Err(Error::InvalidInput(format!(
-                    "pixel buffer mismatch: expected {expected} bytes ({width}×{height}×{channels}ch), got {}",
-                    raw_pixels.len()
-                )));
+                "Do" => self.invoke(&op, resources, ctm),
+                "BI" => {
+                    if let Some(Object::Stream(s)) = op.operands.first() {
+                        let inline = Stream::new(expand_inline(&s.dict), s.content.clone());
+                        self.images.push(Placed {
+                            source: Source::Inline(inline),
+                            resources,
+                            bbox: bounds(ctm),
+                        });
+                    }
+                }
+                _ => {}
             }
-
-            let mut cursor = std::io::Cursor::new(Vec::new());
-            if channels == 1 {
-                let mut encoder = png::Encoder::new(&mut cursor, width, height);
-                encoder.set_color(png::ColorType::Grayscale);
-                encoder.set_depth(png::BitDepth::Eight);
-                let mut writer = encoder
-                    .write_header()
-                    .map_err(|e| Error::ImageDecode(e.to_string()))?;
-                writer
-                    .write_image_data(&raw_pixels)
-                    .map_err(|e| Error::ImageDecode(e.to_string()))?;
-            } else {
-                let mut encoder = png::Encoder::new(&mut cursor, width, height);
-                encoder.set_color(png::ColorType::Rgb);
-                encoder.set_depth(png::BitDepth::Eight);
-                let mut writer = encoder
-                    .write_header()
-                    .map_err(|e| Error::ImageDecode(e.to_string()))?;
-                writer
-                    .write_image_data(&raw_pixels)
-                    .map_err(|e| Error::ImageDecode(e.to_string()))?;
-            }
-
-            Ok(PageImage {
-                width,
-                height,
-                bytes: cursor.into_inner(),
-                format: PageImageFormat::Png,
-            })
         }
-        Some(name) => Err(Error::InvalidInput(format!(
-            "unsupported image filter '{}'; only DCTDecode (JPEG) and FlateDecode are supported",
-            String::from_utf8_lossy(name)
-        ))),
+    }
+
+    fn invoke(&mut self, op: &Operation, resources: Resources<'a>, ctm: Matrix) {
+        let Some(Ok(name)) = op.operands.first().map(Object::as_name) else {
+            return;
+        };
+        let Some(&Object::Reference(id)) = resources.lookup(&self.res, b"XObject", name) else {
+            return;
+        };
+        let Ok(stream) = self.res.doc.get_object(id).and_then(Object::as_stream) else {
+            return;
+        };
+        match stream.dict.get(b"Subtype").and_then(Object::as_name) {
+            Ok(b"Image") => {
+                if self.seen.insert(id) {
+                    self.images.push(Placed {
+                        source: Source::XObject(stream),
+                        resources,
+                        bbox: bounds(ctm),
+                    });
+                }
+            }
+            Ok(b"Form") => {
+                self.invocations += 1;
+                if self.invocations > crate::limits::MAX_FORM_INVOCATIONS
+                    || self.forms.len() >= MAX_FORM_DEPTH
+                    || self.forms.contains(&id)
+                {
+                    return;
+                }
+                let res = self.res;
+                let Some(data) = res.stream_data(stream) else {
+                    return;
+                };
+                let own = stream.dict.get(b"Resources").ok();
+                let inner = Resources {
+                    dict: own.and_then(|o| res.dict(o)).or(resources.dict),
+                    parent: resources.dict,
+                };
+                let form = stream
+                    .dict
+                    .get(b"Matrix")
+                    .ok()
+                    .and_then(|o| num_array(&res, o))
+                    .and_then(|v| Matrix::try_from(v).ok());
+                self.forms.push(id);
+                self.run(&data, inner, form.map_or(ctm, |m| concat(m, ctm)));
+                self.forms.pop();
+            }
+            _ => {}
+        }
     }
 }
 
-/// Extracts the largest Image XObject on the page.
-///
-/// When the page has exactly one image the dimension check is skipped.
-/// When multiple images are present the one with the greatest `Width × Height` wins.
+/// The page's resources and those of the nearest ancestor that has others.
+fn page_resources<'a>(res: &Res<'a>, page_id: ObjectId) -> Resources<'a> {
+    let mut found = Vec::new();
+    let mut id = Some(page_id);
+    for _ in 0..32 {
+        let Some(dict) = id.and_then(|id| res.doc.get_object(id).ok()?.as_dict().ok()) else {
+            break;
+        };
+        if let Some(r) = dict.get(b"Resources").ok().and_then(|o| res.dict(o)) {
+            found.push(r);
+        }
+        id = dict.get(b"Parent").and_then(Object::as_reference).ok();
+    }
+    Resources {
+        dict: found.first().copied(),
+        parent: found.get(1).copied(),
+    }
+}
+
+/// The images a page draws, in painting order; each XObject once.
+fn placed_images(doc: &lopdf::Document, page_id: ObjectId) -> Vec<Placed<'_>> {
+    let res = Res::new(doc);
+    let mut walk = Walk {
+        res,
+        images: Vec::new(),
+        seen: HashSet::new(),
+        forms: Vec::new(),
+        invocations: 0,
+        bytes: 0,
+    };
+    let data = crate::extract::page_content_streams(doc, page_id).join(&b'\n');
+    let identity = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    walk.run(&data, page_resources(&res, page_id), identity);
+    walk.images
+}
+
+fn png_bytes(width: u32, height: u32, gray: bool, pixels: &[u8]) -> Result<Vec<u8>> {
+    let error = |e: png::EncodingError| Error::ImageDecode(e.to_string());
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(if gray {
+        png::ColorType::Grayscale
+    } else {
+        png::ColorType::Rgb
+    });
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(error)?;
+    writer.write_image_data(pixels).map_err(error)?;
+    writer.finish().map_err(error)?;
+    Ok(out)
+}
+
+/// `[min, max]` per component for turning raw samples into colour values.
+fn decode_ranges(res: &Res, dict: &Dictionary, space: &ColorSpace, s: &Samples) -> Vec<[f32; 2]> {
+    let given = dict.get(b"Decode").ok().and_then(|o| num_array(res, o));
+    (0..space.n_comps())
+        .map(|c| {
+            if let Some(&[low, high]) = given.as_deref().and_then(|d| d.get(2 * c..2 * c + 2)) {
+                return [low, high];
+            }
+            match space {
+                ColorSpace::Indexed { .. } => [0.0, s.max()],
+                ColorSpace::Lab { range, .. } => match c {
+                    0 => [0.0, 100.0],
+                    1 => [range[0], range[1]],
+                    _ => [range[2], range[3]],
+                },
+                _ => [0.0, 1.0],
+            }
+        })
+        .collect()
+}
+
+/// Samples as 8-bit grey or RGB pixels (`true` for grey).
+fn convert(
+    res: &Res,
+    dict: &Dictionary,
+    space: &ColorSpace,
+    mut samples: Samples,
+) -> Result<(bool, Vec<u8>)> {
+    let (w, h) = (samples.width as usize, samples.height as usize);
+    // Samples may carry more components than the space (a JPEG 2000 alpha
+    // channel); only the colour ones are read.
+    let n = space.n_comps();
+    let ranges = decode_ranges(res, dict, space, &samples);
+    let gray = matches!(space, ColorSpace::Gray);
+    let identity = ranges.iter().all(|r| *r == [0.0, 1.0]) && samples.ncomp == n;
+    if samples.bpc == 8 && identity && matches!(space, ColorSpace::Gray | ColorSpace::Rgb) {
+        // The samples are the pixels; a short stream is padded.
+        samples.data.resize(w * h * n, 0);
+        return Ok((gray, samples.data));
+    }
+    let channels = if gray { 1 } else { 3 };
+    let max = samples.max();
+    let color = |raw: &[u32]| -> [u8; 3] {
+        let values: Vec<f32> = raw
+            .iter()
+            .zip(&ranges)
+            .map(|(&v, r)| r[0] + v as f32 * (r[1] - r[0]) / max)
+            .collect();
+        let rgb = space.to_rgb(&values).unwrap_or([1.0; 3]);
+        rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+    };
+    // Images repeat few colours, so each distinct sample is converted once.
+    let cacheable = n as u32 * samples.bpc <= 64;
+    let mut cache: HashMap<u64, [u8; 3]> = HashMap::new();
+    let mut out = Vec::with_capacity(w * h * channels);
+    let mut raw = vec![0; n];
+    for y in 0..h {
+        for x in 0..w {
+            let mut key = 0u64;
+            for (c, v) in raw.iter_mut().enumerate() {
+                *v = samples.get(x, y, c);
+                key = key.wrapping_shl(samples.bpc) | u64::from(*v);
+            }
+            let rgb = match cache.get(&key) {
+                Some(&rgb) if cacheable => rgb,
+                _ => {
+                    let rgb = color(&raw);
+                    if cacheable && cache.len() < MAX_CACHE {
+                        cache.insert(key, rgb);
+                    }
+                    rgb
+                }
+            };
+            out.extend_from_slice(&rgb[..channels]);
+        }
+    }
+    Ok((gray, out))
+}
+
+/// Decodes one placed image into a JPEG or PNG file.
+fn page_image(res: &Res, placed: &Placed) -> Result<PageImage> {
+    let stream = placed.stream();
+    let dict = &stream.dict;
+    let invalid = |m: &str| Error::InvalidInput(format!("image: {m}"));
+    let pixels = placed.pixels(res);
+    if pixels == 0 || pixels > MAX_PIXELS {
+        return Err(invalid("size is missing, zero or too large"));
+    }
+    let mask = matches!(
+        dict.get(b"ImageMask").ok().and_then(|o| res.resolve(o)),
+        Some(Object::Boolean(true))
+    );
+    let space = dict
+        .get(b"ColorSpace")
+        .ok()
+        .and_then(|o| ColorSpace::parse(res, &placed.resources, o));
+
+    // A grey or RGB JPEG is already a file.
+    let filters = filters_of(res, dict);
+    if !mask
+        && matches!(filters.as_slice(), [(name, _)] if name == b"DCTDecode")
+        && !dict.has(b"Decode")
+        && matches!(
+            space,
+            None | Some(ColorSpace::Gray | ColorSpace::Rgb | ColorSpace::CalRgb { .. })
+        )
+        && let Ok((width, height)) = crate::draw::image::parse_jpeg_dims(&stream.content)
+        && u64::from(width) * u64::from(height) <= MAX_PIXELS
+    {
+        return Ok(PageImage {
+            width,
+            height,
+            bytes: stream.content.clone(),
+            format: PageImageFormat::Jpeg,
+            bbox: placed.bbox,
+        });
+    }
+
+    let mut samples = samples::decode(res, dict, &stream.content, 1, &mut |_| None)
+        .map_err(|f| invalid(f.message.split(';').next().unwrap_or(f.message)))?;
+    let (width, height) = (samples.width, samples.height);
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(invalid("too large"));
+    }
+    let (gray, data) = if mask {
+        let inverted = dict
+            .get(b"Decode")
+            .ok()
+            .and_then(|o| num_array(res, o))
+            .is_some_and(|v| v.len() >= 2 && v[0] > v[1]);
+        samples.ncomp = 1;
+        let max = samples.max();
+        let mut out = Vec::with_capacity(width as usize * height as usize);
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                // Painted pixels are black.
+                let paints = (samples.get(x, y, 0) as f32 >= max / 2.0) == inverted;
+                out.push(if paints { 0 } else { 255 });
+            }
+        }
+        (true, out)
+    } else {
+        // A codec with fewer components than the entry asks for wins over it.
+        let space = match (space, samples.codec_space.clone()) {
+            (Some(s), Some(codec)) if s.n_comps() > samples.ncomp => codec,
+            (Some(s), _) => s,
+            (None, Some(codec)) => codec,
+            (None, None) => ColorSpace::Gray,
+        };
+        if samples.ncomp == 0 {
+            samples.ncomp = space.n_comps();
+        }
+        if !(1..=32).contains(&samples.ncomp)
+            || space.n_comps() > samples.ncomp
+            || matches!(space, ColorSpace::Pattern { .. })
+        {
+            return Err(invalid("unsupported colour space"));
+        }
+        if samples.alpha.is_none() && samples.data.len() < samples.stride() {
+            return Err(invalid("no pixel data"));
+        }
+        convert(res, dict, &space, samples)?
+    };
+    Ok(PageImage {
+        width,
+        height,
+        bytes: png_bytes(width, height, gray, &data)?,
+        format: PageImageFormat::Png,
+        bbox: placed.bbox,
+    })
+}
+
+/// Extracts the largest image the page draws that can be decoded.
 pub(crate) fn extract_largest_image_on_page(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> Result<PageImage> {
-    let ids = page_image_xobjects(doc, page_id);
-    if ids.is_empty() {
-        return Err(Error::InvalidInput(
-            "page contains no Image XObject; only scanned PDFs (one image per page) are supported"
-                .into(),
-        ));
+    let res = Res::new(doc);
+    let mut images = placed_images(doc, page_id);
+    images.sort_by_key(|i| std::cmp::Reverse(i.pixels(&res)));
+    let mut failure = None;
+    for image in images.iter().take(8) {
+        match page_image(&res, image) {
+            Ok(image) => return Ok(image),
+            Err(e) => failure = failure.or(Some(e)),
+        }
     }
-    if ids.len() == 1 {
-        return extract_xobject_image(doc, ids[0]);
-    }
-    let area_of = |id: ObjectId| -> u64 {
-        (|| -> Option<u64> {
-            let obj = doc.get_object(id).ok()?;
-            let stream = obj.as_stream().ok()?;
-            let w = stream.dict.get(b"Width").ok()?.as_i64().ok()? as u64;
-            let h = stream.dict.get(b"Height").ok()?.as_i64().ok()? as u64;
-            Some(w.saturating_mul(h))
-        })()
-        .unwrap_or(0)
-    };
-    let best_id = ids.into_iter().max_by_key(|&id| area_of(id)).unwrap();
-    extract_xobject_image(doc, best_id)
+    Err(failure.unwrap_or_else(|| {
+        Error::InvalidInput("page draws no Image XObject or inline image".into())
+    }))
 }
 
-/// Extracts all Image XObjects from a page.
+/// Extracts every image the page draws.
 ///
-/// Returns all images found on the page. Per-image extraction errors are skipped,
-/// allowing partial success if some XObjects are corrupted.
-/// Returns an error only if no images are found on the page.
+/// Images that cannot be decoded are skipped; it is an error when none is left.
 pub(crate) fn extract_all_images_on_page(
     doc: &lopdf::Document,
     page_id: ObjectId,
 ) -> Result<Vec<PageImage>> {
-    let ids = page_image_xobjects(doc, page_id);
-    if ids.is_empty() {
-        return Err(Error::InvalidInput("page contains no Image XObject".into()));
+    let res = Res::new(doc);
+    let mut budget = MAX_PAGE_PIXELS;
+    let mut out = Vec::new();
+    let mut failure = None;
+    for image in &placed_images(doc, page_id) {
+        let Some(left) = budget.checked_sub(image.pixels(&res).min(MAX_PIXELS)) else {
+            break;
+        };
+        budget = left;
+        match page_image(&res, image) {
+            Ok(image) => out.push(image),
+            Err(e) => failure = failure.or(Some(e)),
+        }
     }
-    let images: Vec<PageImage> = ids
-        .into_iter()
-        .filter_map(|id| extract_xobject_image(doc, id).ok())
-        .collect();
-    if images.is_empty() {
-        return Err(Error::InvalidInput(
-            "all Image XObjects on page failed to extract".into(),
-        ));
+    if out.is_empty() {
+        return Err(failure.unwrap_or_else(|| {
+            Error::InvalidInput("page draws no Image XObject or inline image".into())
+        }));
     }
-    Ok(images)
+    Ok(out)
 }

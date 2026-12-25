@@ -1,0 +1,138 @@
+{
+  "files": 181,
+  "engines": {
+    "harumi": {
+      "total": {
+        "images": 499,
+        "recovered": 487
+      },
+      "filters": {
+        "ASCIIHexDecode": {
+          "images": 3,
+          "recovered": 3
+        },
+        "CCITTFaxDecode": {
+          "images": 20,
+          "recovered": 18
+        },
+        "DCTDecode": {
+          "images": 58,
+          "recovered": 58
+        },
+        "FlateDecode": {
+          "images": 240,
+          "recovered": 238
+        },
+        "JBIG2Decode": {
+          "images": 108,
+          "recovered": 107
+        },
+        "JPXDecode": {
+          "images": 20,
+          "recovered": 19
+        },
+        "none": {
+          "images": 50,
+          "recovered": 44
+        }
+      },
+      "failed": {
+        "bug1799927.pdf": [
+          "p1 7x10 none",
+          "p1 7x10 none",
+          "p1 7x10 none",
+          "p1 7x10 none",
+          "p1 8x14 none",
+          "p1 8x14 none"
+        ],
+        "ccitt_EndOfBlock_false.pdf": [
+          "p1 81x26 CCITTFaxDecode",
+          "p1 81x26 CCITTFaxDecode"
+        ],
+        "issue10339_reduced.pdf": [
+          "p1 39x40 FlateDecode",
+          "p1 39x40 FlateDecode"
+        ],
+        "jbig2_file_header.pdf": [
+          "p1 128x96 JBIG2Decode"
+        ],
+        "jpx_smaskindata.pdf": [
+          "p1 2x1 JPXDecode"
+        ]
+      }
+    },
+    "pdf_oxide": {
+      "total": {
+        "images": 499,
+        "recovered": 482
+      },
+      "filters": {
+        "ASCIIHexDecode": {
+          "images": 3,
+          "recovered": 2
+        },
+        "CCITTFaxDecode": {
+          "images": 20,
+          "recovered": 19
+        },
+        "DCTDecode": {
+          "images": 58,
+          "recovered": 57
+        },
+        "FlateDecode": {
+          "images": 240,
+          "recovered": 239
+        },
+        "JBIG2Decode": {
+          "images": 108,
+          "recovered": 107
+        },
+        "JPXDecode": {
+          "images": 20,
+          "recovered": 16
+        },
+        "none": {
+          "images": 50,
+          "recovered": 42
+        }
+      },
+      "failed": {
+        "bug1799927.pdf": [
+          "p1 7x10 none",
+          "p1 7x10 none",
+          "p1 7x10 none",
+          "p1 7x10 none",
+          "p1 8x14 none",
+          "p1 8x14 none"
+        ],
+        "issue16263.pdf": [
+          "p1 2x2 none"
+        ],
+        "issue22486.pdf": [
+          "p1 2x2 FlateDecode"
+        ],
+        "issue5747.pdf": [
+          "p1 2480x1748 CCITTFaxDecode"
+        ],
+        "issue6413.pdf": [
+          "p1 213x5 DCTDecode"
+        ],
+        "issue9713.pdf": [
+          "p1 6x1 ASCIIHexDecode"
+        ],
+        "jbig2_file_header.pdf": [
+          "p1 128x96 JBIG2Decode"
+        ],
+        "jpx_smaskindata.pdf": [
+          "p1 2x1 JPXDecode",
+          "p1 2x1 JPXDecode",
+          "p1 2x1 JPXDecode",
+          "p1 2x1 JPXDecode"
+        ],
+        "smaskdim.pdf": [
+          "p1 2x2 none"
+        ]
+      }
+    }
+  }
+}

@@ -302,3 +302,18 @@ pdf_oxide 0.3.81:
 | pdf_oxide 0.3.81 | 470 | 468 | 0 (no font option) |
 
 Out of scope: XFA forms, form JavaScript and FDF/XFDF.
+
+## Image extraction
+
+`scripts/check-image-extract-compare.py` compares the images extracted from the
+real-PDF corpus with the ones Pdfium decodes (same page, size and nearly the
+same pixels). Measured 2026-12-25 on 499 images, against pdf_oxide 0.3.81:
+
+| Engine | Recovered | Time, whole corpus |
+|---|---|---|
+| harumi (this release) | 487 | 2.0 s |
+| pdf_oxide 0.3.81 | 482 | 5.9 s |
+| harumi 1.34.0 | 74 | 0.8 s |
+
+Known gaps: two-dimensional Group 3 fax data (`/K` > 0), and Lab palettes,
+which harumi converts differently from Pdfium.
