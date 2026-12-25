@@ -186,6 +186,7 @@ fn extract_form_text(
     carry.ctm_stack = vec![carry.ctm];
     parse_content_stream(
         &content,
+        &mut Vec::new(),
         &fonts,
         &extgstates,
         carry,

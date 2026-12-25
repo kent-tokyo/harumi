@@ -60,6 +60,7 @@ fn words(doc: &Document, page: u32) -> Result<(Vec<Word>, Vec<Word>)> {
     let mut upright = Vec::new();
     let mut rotated = Vec::new();
     let mut word: Option<Word> = None;
+    let mut spaced = false;
     let mut push = |word: &mut Option<Word>| {
         if let Some(w) = word.take() {
             if w.rotation == 0.0 {
@@ -76,6 +77,7 @@ fn words(doc: &Document, page: u32) -> Result<(Vec<Word>, Vec<Word>)> {
                 .all(|ch| ch.is_whitespace() || ch.is_control())
         {
             push(&mut word);
+            spaced |= !c.invisible && c.text.contains(' ');
             continue;
         }
         let [x, y] = c.origin;
@@ -106,6 +108,9 @@ fn words(doc: &Document, page: u32) -> Result<(Vec<Word>, Vec<Word>)> {
         if !joins {
             push(&mut word);
         }
+        if word.is_some() {
+            spaced = false;
+        }
         match &mut word {
             Some(w) => {
                 w.text.push_str(&c.text);
@@ -121,6 +126,7 @@ fn words(doc: &Document, page: u32) -> Result<(Vec<Word>, Vec<Word>)> {
                     size,
                     bold: bold.get(c.fragment).copied().unwrap_or(false),
                     rotation,
+                    spaced: std::mem::take(&mut spaced),
                 });
             }
         }

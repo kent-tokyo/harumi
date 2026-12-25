@@ -12,6 +12,8 @@ pub(super) struct Word {
     pub size: f32,
     pub bold: bool,
     pub rotation: f32,
+    /// The page puts a space character before it.
+    pub spaced: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -49,11 +51,15 @@ impl Line {
 
 /// Groups words that share a baseline, top line first.
 pub(super) fn lines(mut words: Vec<Word>) -> Vec<Line> {
+    let caps = take_drop_caps(&mut words);
     words.sort_by(|a, b| b.y.total_cmp(&a.y));
     let mut groups: Vec<(f32, f32, Vec<Word>)> = Vec::new();
     for word in words {
         match groups.last_mut() {
-            Some((y, size, group)) if *y - word.y <= 0.45 * size.max(word.size) => {
+            // A far larger size does not widen the reach over small lines.
+            Some((y, size, group))
+                if *y - word.y <= 0.45 * size.max(word.size).min(1.8 * size.min(word.size)) =>
+            {
                 if word.size > *size {
                     (*y, *size) = (word.y, word.size);
                 }
@@ -62,7 +68,74 @@ pub(super) fn lines(mut words: Vec<Word>) -> Vec<Line> {
             _ => groups.push((word.y, word.size, vec![word])),
         }
     }
-    groups.into_iter().map(|g| Line::new(g.2)).collect()
+    let mut lines: Vec<Line> = groups.into_iter().map(|g| Line::new(g.2)).collect();
+    for cap in caps {
+        put_drop_cap(&mut lines, cap);
+    }
+    lines
+}
+
+/// A drop cap is one letter far larger than the text around it. It would pull
+/// the lines beside it into one, so it joins its line after they are formed.
+fn take_drop_caps(words: &mut Vec<Word>) -> Vec<Word> {
+    let mut sizes: Vec<f32> = words.iter().map(|w| w.size).collect();
+    sizes.sort_by(f32::total_cmp);
+    let Some(&usual) = sizes.get(sizes.len() / 2) else {
+        return Vec::new();
+    };
+    let is_cap = |w: &Word| {
+        let mut chars = w.text.chars();
+        w.size > 2.5 * usual
+            && chars.next().is_some_and(char::is_uppercase)
+            && chars.next().is_none()
+    };
+    // Text of the usual size runs beside it on at least two lines.
+    let spans_lines = |cap: &Word| {
+        let mut beside = words
+            .iter()
+            .filter(|w| w.size < 1.2 * usual && is_beside(cap, w.x0, w.y));
+        beside
+            .next()
+            .is_some_and(|first| beside.any(|w| (w.y - first.y).abs() > 0.5 * usual))
+            // Text printed over the letter marks it as a decoration.
+            && !words.iter().any(|w| {
+                w.size < 1.2 * usual
+                    && w.x0 < cap.x1 - 0.1 * cap.size
+                    && w.x1 > cap.x0 + 0.1 * cap.size
+                    && w.y > cap.y
+                    && w.y < cap.y + 0.6 * cap.size
+            })
+    };
+    let caps: Vec<Word> = words
+        .iter()
+        .filter(|w| is_cap(w) && spans_lines(w))
+        .cloned()
+        .collect();
+    words.retain(|w| !caps.iter().any(|c| c.x0 == w.x0 && c.y == w.y));
+    caps
+}
+
+/// Whether text starting at `(x0, y)` runs beside the drop cap.
+fn is_beside(cap: &Word, x0: f32, y: f32) -> bool {
+    y > cap.y - 0.2 * cap.size
+        && y < cap.y + 0.9 * cap.size
+        && x0 > cap.x0
+        && x0 - cap.x1 < 0.5 * cap.size
+}
+
+/// Puts a drop cap before the first word of the topmost line beside it.
+fn put_drop_cap(lines: &mut [Line], cap: Word) {
+    let found = lines.iter_mut().find_map(|line| {
+        let at = line.words.iter().position(|w| is_beside(&cap, w.x0, w.y))?;
+        Some((line, at))
+    });
+    // `take_drop_caps` saw words beside the letter, so a line holds one.
+    if let Some((line, at)) = found {
+        let word = &mut line.words[at];
+        word.text.insert_str(0, &cap.text);
+        word.x0 = cap.x0;
+        line.x0 = line.x0.min(cap.x0);
+    }
 }
 
 /// Where a second column of text starts: many lines resume at one x after a
@@ -173,6 +246,8 @@ fn split(mut items: Vec<Item>, body: f32, depth: u8, out: &mut Vec<Column>) {
         return;
     };
     let (mut left, mut right) = (Vec::new(), Vec::new());
+    // Whether the last column is a crossing item that nothing has followed.
+    let mut run = false;
     for item in items {
         if item.x1() <= x {
             left.push(item);
@@ -188,9 +263,16 @@ fn split(mut items: Vec<Item>, body: f32, depth: u8, out: &mut Vec<Column>) {
                 a
             };
             let (l, r) = (above(&mut left), above(&mut right));
+            let follows = run && l.is_empty() && r.is_empty();
             split(l, body, depth + 1, out);
             split(r, body, depth + 1, out);
-            out.push(Column { items: vec![item] });
+            // Lines that cross together, like a wide caption, stay one column
+            // so that they can form one paragraph.
+            match out.last_mut() {
+                Some(column) if follows => column.items.push(item),
+                _ => out.push(Column { items: vec![item] }),
+            }
+            run = true;
         }
     }
     split(left, body, depth + 1, out);
