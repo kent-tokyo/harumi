@@ -105,9 +105,30 @@ pub(super) fn tokenize(input: &[u8]) -> Vec<(Token<'_>, usize)> {
             continue;
         }
         tokens.push((Token::Keyword(word), start));
+        if word == b"ID" {
+            // The bytes of an inline image are not content: read as tokens,
+            // a `(` among them would swallow the operators that follow.
+            i = inline_image_end(input, i + 1);
+        }
     }
 
     tokens
+}
+
+/// Where the `EI` that closes inline image data begins: the first one set off
+/// by white space and followed by text rather than more image bytes.
+fn inline_image_end(input: &[u8], start: usize) -> usize {
+    (start..input.len().saturating_sub(1))
+        .find(|&i| {
+            input[i..].starts_with(b"EI")
+                && is_pdf_whitespace(input[i - 1])
+                && input.get(i + 2).is_none_or(|&b| is_pdf_whitespace(b))
+                && input[i + 2..]
+                    .iter()
+                    .take(32)
+                    .all(|&b| b.is_ascii_graphic() || is_pdf_whitespace(b))
+        })
+        .unwrap_or(input.len())
 }
 
 /// `word` as an `f32`. Operators are rejected on their first byte, without
