@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.34.0] — 2026-12-25
+
 ### Added
 
 - `Document::fill_form_with_font`: fill text and choice fields with an embedded
@@ -26,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/AcroForm`) are found, filled and then listed.
 - `form_fields` reports the inherited type and value for every widget of a
   field (radio buttons were `Unknown`).
+- Text extraction: ligature glyph names such as `f_i` and `T_h` are read instead
+  of dropped, and text is no longer lost where a page splits its `/Contents`
+  streams between an operator and its operands.
+- Markdown: narrow space characters separate words, drop caps join their word
+  instead of merging the lines beside them, wide captions stay one paragraph,
+  report codes in the top margin are not headings, and `Table of Contents` is.
+  On opendataloader-bench the overall score rises from 0.884 to 0.892 and the
+  heading score from 0.811 to 0.836.
 
 ### Security
 
@@ -45,17 +55,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged pixels. A page filled by one renders in less than half the time.
 - Both use rayon's global thread pool; set `RAYON_NUM_THREADS=1` to keep to one
   thread.
-
-### Fixed
-
-- Text extraction: ligature glyph names such as `f_i` and `T_h` are read instead
-  of dropped, and text is no longer lost where a page splits its `/Contents`
-  streams between an operator and its operands.
-- Markdown: narrow space characters separate words, drop caps join their word
-  instead of merging the lines beside them, wide captions stay one paragraph,
-  report codes in the top margin are not headings, and `Table of Contents` is.
-  On opendataloader-bench the overall score rises from 0.884 to 0.892 and the
-  heading score from 0.811 to 0.836.
 
 ## [1.33.4] — 2026-12-25
 
