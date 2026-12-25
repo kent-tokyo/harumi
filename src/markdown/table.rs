@@ -726,8 +726,18 @@ fn table_of(rows: &[Vec<Line>], horizontal: &[Segment]) -> Option<Table> {
             .iter()
             .filter(|r| r.len() == 2 && r[0].words.len() > 1 && page_number(&r[1]))
             .count();
+        // Page numbers that only rise also make a contents page.
+        let pages: Vec<u32> = rows
+            .iter()
+            .filter(|r| r.len() == 2 && page_number(&r[1]))
+            .filter_map(|r| r[1].words[0].text.parse().ok())
+            .collect();
+        let rising = rows.len() >= 4
+            && rows.iter().all(|r| r.len() == 2 && page_number(&r[1]))
+            && pages.windows(2).all(|w| w[0] <= w[1]);
         if listed * 2 > rows.len() && rows.iter().all(|r| r[0].words.len() > 1)
             || paged * 5 >= rows.len() * 4
+            || rising
         {
             return None;
         }

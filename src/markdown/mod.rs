@@ -29,7 +29,8 @@ pub(crate) fn page_markdown(doc: &Document, page: u32) -> Result<String> {
         .collect();
     items.extend(tables.into_iter().map(Item::Table));
     let ordered = layout::reading_order(items, body);
-    let mut blocks = text::blocks(ordered, body);
+    let margin = doc.page_size(page)?.1 * 0.9;
+    let mut blocks = text::blocks(ordered, body, margin);
     // Sideways text (margin stamps, rotated captions) follows the page text.
     for line in layout::lines(rotated) {
         blocks.push(text::join(line.words.iter().map(|w| w.text.as_str())));
