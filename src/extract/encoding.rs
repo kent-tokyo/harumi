@@ -75,9 +75,7 @@ fn joined_glyph_name(name: &[u8]) -> Option<String> {
     if !base.contains(&b'_') || glyph_name_to_char(name).is_some() {
         return None;
     }
-    base.split(|&b| b == b'_')
-        .map(glyph_name_to_char)
-        .collect()
+    base.split(|&b| b == b'_').map(glyph_name_to_char).collect()
 }
 
 /// The `/Encoding` array in the clear-text part of an embedded Type1 font

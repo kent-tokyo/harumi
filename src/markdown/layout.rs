@@ -85,13 +85,15 @@ fn take_drop_caps(words: &mut Vec<Word>) -> Vec<Word> {
     };
     let is_cap = |w: &Word| {
         let mut chars = w.text.chars();
-        w.size > 2.5 * usual && chars.next().is_some_and(char::is_uppercase) && chars.next().is_none()
+        w.size > 2.5 * usual
+            && chars.next().is_some_and(char::is_uppercase)
+            && chars.next().is_none()
     };
     // Text of the usual size runs beside it on at least two lines.
     let spans_lines = |cap: &Word| {
-        let mut beside = words.iter().filter(|w| {
-            w.size < 1.2 * usual && is_beside(cap, w.x0, w.y)
-        });
+        let mut beside = words
+            .iter()
+            .filter(|w| w.size < 1.2 * usual && is_beside(cap, w.x0, w.y));
         beside
             .next()
             .is_some_and(|first| beside.any(|w| (w.y - first.y).abs() > 0.5 * usual))
