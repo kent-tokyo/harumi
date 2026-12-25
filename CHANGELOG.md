@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.36.0] — 2026-12-25
+
 ### Added
 
 - Text search with positions: `Document::find_text` and `find_text_all` return
