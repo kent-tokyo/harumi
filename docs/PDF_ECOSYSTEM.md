@@ -318,3 +318,21 @@ same pixels). Measured 2026-12-25 on 499 images, against pdf_oxide 0.3.81:
 
 Known gaps: two-dimensional Group 3 fax data (`/K` > 0), and Lab palettes,
 which harumi converts differently from Pdfium.
+
+## Text search
+
+`scripts/check-text-search-compare.py` picks words, two-word phrases (also
+across line breaks) and CJK character pairs from the page text of up to five
+pages of each real-PDF corpus file, and takes Pdfium's own search as the
+reference ([report](fixtures/text-search-compare.json)). A match counts when
+its boxes cover Pdfium's. Measured 2026-12-25 on 4,337 matches, against
+pdf_oxide 0.3.81:
+
+| Engine | Found | Extra matches | Time, whole corpus |
+|---|---:|---:|---:|
+| harumi (this release) | 3,973 | 85 | 0.6 s |
+| pdf_oxide 0.3.81 | 3,696 | 215 | 1.3 s |
+
+Most of what harumi misses is text it cannot decode (embedded custom CMaps,
+some fonts without `/ToUnicode`), Form XObjects drawn repeatedly (read once)
+and files built to stress one rendering feature.

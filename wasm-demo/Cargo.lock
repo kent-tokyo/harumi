@@ -358,6 +358,7 @@ dependencies = [
  "miniz_oxide",
  "rayon",
  "skrifa",
+ "unicode-normalization",
 ]
 
 [[package]]

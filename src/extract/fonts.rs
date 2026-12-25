@@ -784,7 +784,23 @@ pub(super) fn collect_simple_font_widths(
     fd: &Dictionary,
     doc: &lopdf::Document,
 ) -> (Vec<WidthRun>, u32) {
-    let dw = missing_width_from_descriptor(fd, doc);
+    // Type3 widths are in the glyph space of /FontMatrix, and a code without
+    // one does not advance.
+    let type3 = fd.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Type3");
+    let scale = type3
+        .then(|| {
+            let matrix = fd.get(b"FontMatrix").ok()?;
+            let matrix = resolve_object(doc, matrix)?.as_array().ok()?;
+            object_number(matrix.first()?).map(|a| a.abs() * 1000.0)
+        })
+        .flatten()
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or(1.0);
+    let dw = if type3 {
+        0
+    } else {
+        missing_width_from_descriptor(fd, doc)
+    };
 
     // Both entries may be indirect, and widths may be reals; a width that is
     // not a number keeps its slot so later codes stay aligned.
@@ -803,7 +819,11 @@ pub(super) fn collect_simple_font_widths(
     };
     let widths: Vec<u32> = widths_arr
         .iter()
-        .map(|o| width_number(doc, o).unwrap_or(dw))
+        .map(|o| {
+            resolve_object(doc, o)
+                .and_then(object_number)
+                .map_or(dw, |w| (w.max(0.0) * scale).round() as u32)
+        })
         .collect();
     if widths.is_empty() {
         return (vec![], dw);
