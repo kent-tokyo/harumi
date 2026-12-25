@@ -34,6 +34,7 @@ pub fn extract_vector_rules(content: &[u8], page_height: f32) -> Vec<VectorRule>
     // Current path
     let mut path_points: Vec<(f32, f32)> = Vec::new();
     let mut path_rects: Vec<[f32; 4]> = Vec::new(); // rectangles from `re`
+    let mut subpaths: Vec<usize> = Vec::new(); // where each `m` starts in `path_points`
 
     let mut rules: Vec<VectorRule> = Vec::new();
     let _ = page_height; // reserved for future use (coordinates already in page space)
@@ -130,6 +131,43 @@ pub fn extract_vector_rules(content: &[u8], page_height: f32) -> Vec<VectorRule>
         }
     };
 
+    // Borders are also filled as slivers drawn with lines rather than `re`.
+    let emit_thin = |pts: &[(f32, f32)],
+                     starts: &[usize],
+                     ctm: [f32; 6],
+                     rules: &mut Vec<VectorRule>| {
+        for (i, &from) in starts.iter().enumerate() {
+            let to = starts.get(i + 1).copied().unwrap_or(pts.len());
+            let corners: Vec<(f32, f32)> = pts[from..to]
+                .iter()
+                .map(|&(x, y)| apply_ctm(ctm, x, y))
+                .collect();
+            if corners.len() < 3 {
+                continue;
+            }
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for (x, y) in corners {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+            let (w, h) = (x1 - x0, y1 - y0);
+            if w.min(h) > 2.0 || w.max(h) <= 8.0 {
+                continue;
+            }
+            let ((ax, ay), (bx, by)) = if w > h {
+                ((x0, (y0 + y1) / 2.0), (x1, (y0 + y1) / 2.0))
+            } else {
+                (((x0 + x1) / 2.0, y0), ((x0 + x1) / 2.0, y1))
+            };
+            rules.push(VectorRule {
+                x1: ax,
+                y1: ay,
+                x2: bx,
+                y2: by,
+                line_width: w.min(h),
+            });
+        }
+    };
+
     for (token, _) in tokens {
         match token {
             Token::Keyword(kw) => {
@@ -177,6 +215,7 @@ pub fn extract_vector_rules(content: &[u8], page_height: f32) -> Vec<VectorRule>
                             if let (Token::Number(y), Token::Number(x)) =
                                 (&stack[len - 1], &stack[len - 2])
                             {
+                                subpaths.push(path_points.len());
                                 path_points.push((*x, *y));
                             }
                         }
@@ -225,6 +264,7 @@ pub fn extract_vector_rules(content: &[u8], page_height: f32) -> Vec<VectorRule>
                         let pts = path_points.clone();
                         let rects = path_rects.clone();
                         emit_stroked(&pts, &rects, line_width, ctm, &mut rules);
+                        subpaths.clear();
                         path_points.clear();
                         path_rects.clear();
                         stack.clear();
@@ -234,6 +274,8 @@ pub fn extract_vector_rules(content: &[u8], page_height: f32) -> Vec<VectorRule>
                     b"f" | b"F" | b"f*" => {
                         let rects = path_rects.clone();
                         emit_filled(&rects, line_width, ctm, &mut rules);
+                        emit_thin(&path_points, &subpaths, ctm, &mut rules);
+                        subpaths.clear();
                         path_points.clear();
                         path_rects.clear();
                         stack.clear();
@@ -245,6 +287,7 @@ pub fn extract_vector_rules(content: &[u8], page_height: f32) -> Vec<VectorRule>
                         let rects = path_rects.clone();
                         emit_stroked(&pts, &rects, line_width, ctm, &mut rules);
                         emit_filled(&rects, line_width, ctm, &mut rules);
+                        subpaths.clear();
                         path_points.clear();
                         path_rects.clear();
                         stack.clear();
@@ -252,6 +295,7 @@ pub fn extract_vector_rules(content: &[u8], page_height: f32) -> Vec<VectorRule>
                     }
                     // No-op path operators
                     b"n" => {
+                        subpaths.clear();
                         path_points.clear();
                         path_rects.clear();
                         stack.clear();

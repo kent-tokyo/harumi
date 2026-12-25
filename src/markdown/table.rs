@@ -159,7 +159,8 @@ pub(super) fn ruled(mut words: Vec<Word>, rules: &[VectorRule]) -> (Vec<Table>, 
             Some(j) => group.1.push(vertical[j]),
         }
     }
-    for (h, v) in groups.into_values() {
+    for (mut h, v) in groups.into_values() {
+        close_frame(&mut h, &v);
         let ys = snap(h.iter().map(|s| s.at).collect());
         let mut xs: Vec<f32> = v.iter().map(|s| s.at).collect();
         // Tables without side borders end where their rules do.
@@ -189,6 +190,42 @@ pub(super) fn ruled(mut words: Vec<Word>, rules: &[VectorRule]) -> (Vec<Table>, 
         }
     }
     (tables, words)
+}
+
+/// A top or bottom border drawn as part of a frame leaves no rule of its own:
+/// the column borders end where it is.
+fn close_frame(h: &mut Vec<Segment>, v: &[Segment]) {
+    if h.is_empty() || v.len() < 2 {
+        return;
+    }
+    let (from, to) = h.iter().fold((f32::MAX, f32::MIN), |(lo, hi), s| {
+        (lo.min(s.from), hi.max(s.to))
+    });
+    let agreed = |end: fn(&Segment) -> f32| {
+        let first = end(&v[0]);
+        v.iter()
+            .all(|s| (end(s) - first).abs() <= SNAP)
+            .then_some(first)
+    };
+    let (lowest, highest) = h.iter().fold((f32::MAX, f32::MIN), |(lo, hi), s| {
+        (lo.min(s.at), hi.max(s.at))
+    });
+    let bottom = agreed(|s| s.from).filter(|&y| y < lowest - 8.0);
+    let top = agreed(|s| s.to).filter(|&y| y > highest + 8.0);
+    // Rules far apart next to a short end row enclose many rows that only
+    // the text tells apart.
+    let added: Vec<f32> = bottom
+        .map(|y| lowest - y)
+        .into_iter()
+        .chain(top.map(|y| y - highest))
+        .collect();
+    let mut ys: Vec<f32> = h.iter().map(|s| s.at).collect();
+    ys.sort_by(f32::total_cmp);
+    let widest = ys.windows(2).map(|w| w[1] - w[0]).fold(0.0, f32::max);
+    if added.iter().any(|&height| widest > 3.0 * height) {
+        return;
+    }
+    h.extend(bottom.into_iter().chain(top).map(|at| Segment { at, from, to }));
 }
 
 /// Adds row boundaries where rows are set apart by shading, not by rules:
