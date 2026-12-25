@@ -45,8 +45,10 @@ pub(super) fn line_text(line: &Line) -> String {
     let mut out = String::new();
     let mut end = f32::MAX;
     for word in &line.words {
-        // Words split only by a font change are not separated by a space.
-        if word.x0 - end < 0.15 * word.size {
+        // Words split only by a font change are not separated by a space; a
+        // space character separates them however narrow it is set.
+        let tight = if word.spaced { 0.05 } else { 0.15 };
+        if word.x0 - end < tight * word.size {
             out.push_str(&word.text);
         } else {
             if !out.is_empty() {
