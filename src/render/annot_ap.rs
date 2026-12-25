@@ -197,7 +197,20 @@ pub(crate) fn needs_rebuild(res: &Res, annot: &Dictionary, acroform: Option<&Dic
         .and_then(|o| res.resolve(o))
         .and_then(|o| o.as_bool().ok())
         .unwrap_or(false);
-    need && annot.get(b"Subtype").ok().and_then(|o| res.name(o)) == Some(b"Widget")
+    // Appearances harumi made for filled fields are already current.
+    let own = annot
+        .get(b"AP")
+        .ok()
+        .and_then(|o| res.dict(o))
+        .and_then(|ap| ap.get(b"N").ok())
+        .and_then(|o| res.resolve(o))
+        .and_then(|o| o.as_stream().ok())
+        .is_some_and(|s| {
+            s.dict
+                .has(crate::document::form_appearance::MARKER.as_bytes())
+        });
+    need && !own
+        && annot.get(b"Subtype").ok().and_then(|o| res.name(o)) == Some(b"Widget")
         && matches!(
             inherited(res, annot, b"FT").and_then(|o| res.name(o)),
             Some(b"Tx" | b"Ch")

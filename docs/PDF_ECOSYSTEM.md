@@ -287,3 +287,18 @@ Same host, same inputs; a small corpus, so treat it as a diagnostic.
    and renderers.
 
 Detailed history remains in `CHANGELOG.md`, tests, fixtures, and their reports.
+
+## Form filling
+
+`scripts/check-form-fill-compare.py` fills every writable field of the forms in
+the real-PDF corpus and checks the output with pypdf (stored value) and Pdfium
+(text on the flattened page). Measured 2026-12-25 on 624 fields, against
+pdf_oxide 0.3.81:
+
+| Engine | Stored | Shown | Japanese shown (533 text fields) |
+|---|---|---|---|
+| harumi (this release) | 613 | 613 | 512 (with `fill_form_with_font`) |
+| harumi 1.33.4 | 452 | 38 | 0 |
+| pdf_oxide 0.3.81 | 470 | 468 | 0 (no font option) |
+
+Out of scope: XFA forms, form JavaScript and FDF/XFDF.
