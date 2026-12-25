@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `extract_page_images` decodes the images of a page on several threads and
+  converts colours faster, returning the same bytes. A page with several images
+  is extracted in less than half the time.
+- Text replacement and redaction read each font once per call instead of once
+  per Form XObject. On 705 real PDFs the total time is about 40% lower for
+  replacement and 10% lower for redaction.
+- `extract_text_chars` allocates less for each character.
+
 ## [1.35.0] — 2026-12-25
 
 ### Added

@@ -488,8 +488,8 @@ impl ParseCarryState {
         else {
             return placement.user_advance(&shown_glyphs(bytes, font), font.vertical);
         };
-        let glyphs = (exact_advance || self.chars.is_some()).then(|| shown_glyphs(bytes, font));
-        if let (Some(chars), Some(glyphs)) = (self.chars.as_mut(), glyphs.as_ref()) {
+        let mut glyphs = (exact_advance || self.chars.is_some()).then(|| shown_glyphs(bytes, font));
+        if let (Some(chars), Some(glyphs)) = (self.chars.as_mut(), glyphs.as_mut()) {
             placement.emit(chars, out.len(), glyphs, origin, font);
         }
         let advance = match glyphs {

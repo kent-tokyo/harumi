@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::codec::content::Operation;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
@@ -285,6 +285,45 @@ fn decode_ranges(res: &Res, dict: &Dictionary, space: &ColorSpace, s: &Samples) 
         .collect()
 }
 
+/// Converted colours by sample. Each key has one slot, so a lookup costs the
+/// same whatever the image holds.
+struct ColorCache {
+    slots: Vec<Option<(u64, [u8; 3])>>,
+    /// Whether every key is its own slot index.
+    direct: bool,
+}
+
+impl ColorCache {
+    /// For keys of `bits` bits, of an image of `pixels` pixels.
+    fn new(bits: u32, pixels: usize) -> Self {
+        let wanted = pixels.clamp(2, MAX_CACHE).next_power_of_two();
+        let direct = bits <= wanted.ilog2();
+        let len = if direct { 1 << bits } else { wanted };
+        Self {
+            slots: vec![None; len],
+            direct,
+        }
+    }
+
+    fn get_or_insert(&mut self, key: u64, color: impl FnOnce() -> [u8; 3]) -> [u8; 3] {
+        let slot = if self.direct {
+            key as usize
+        } else {
+            // Fibonacci hashing: the top bits of the product are well mixed.
+            let mixed = key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            (mixed >> (64 - self.slots.len().ilog2())) as usize
+        };
+        match self.slots[slot] {
+            Some((cached, rgb)) if cached == key => rgb,
+            _ => {
+                let rgb = color();
+                self.slots[slot] = Some((key, rgb));
+                rgb
+            }
+        }
+    }
+}
+
 /// Samples as 8-bit grey or RGB pixels (`true` for grey).
 fn convert(
     res: &Res,
@@ -316,8 +355,8 @@ fn convert(
         rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
     };
     // Images repeat few colours, so each distinct sample is converted once.
-    let cacheable = n as u32 * samples.bpc <= 64;
-    let mut cache: HashMap<u64, [u8; 3]> = HashMap::new();
+    let bits = n as u32 * samples.bpc;
+    let mut cache = ColorCache::new(bits, w * h);
     let mut out = Vec::with_capacity(w * h * channels);
     let mut raw = vec![0; n];
     for y in 0..h {
@@ -327,15 +366,11 @@ fn convert(
                 *v = samples.get(x, y, c);
                 key = key.wrapping_shl(samples.bpc) | u64::from(*v);
             }
-            let rgb = match cache.get(&key) {
-                Some(&rgb) if cacheable => rgb,
-                _ => {
-                    let rgb = color(&raw);
-                    if cacheable && cache.len() < MAX_CACHE {
-                        cache.insert(key, rgb);
-                    }
-                    rgb
-                }
+            // A key only stands for one sample when it holds all its bits.
+            let rgb = if bits <= 64 {
+                cache.get_or_insert(key, || color(&raw))
+            } else {
+                color(&raw)
             };
             out.extend_from_slice(&rgb[..channels]);
         }
@@ -465,14 +500,33 @@ pub(crate) fn extract_all_images_on_page(
 ) -> Result<Vec<PageImage>> {
     let res = Res::new(doc);
     let mut budget = MAX_PAGE_PIXELS;
+    let placed = placed_images(doc, page_id);
+    // The images that fit the page's pixel budget, in painting order.
+    let fitting: Vec<&Placed> = placed
+        .iter()
+        .take_while(|image| {
+            let left = budget.checked_sub(image.pixels(&res).min(MAX_PIXELS));
+            budget = left.unwrap_or(budget);
+            left.is_some()
+        })
+        .collect();
+    // Images are decoded independently, so several can be at once.
+    let decoded: Vec<Result<PageImage>> = if fitting.len() > 1 && rayon::current_num_threads() > 1 {
+        use rayon::prelude::*;
+        fitting
+            .par_iter()
+            .map(|image| page_image(&res, image))
+            .collect()
+    } else {
+        fitting
+            .iter()
+            .map(|image| page_image(&res, image))
+            .collect()
+    };
     let mut out = Vec::new();
     let mut failure = None;
-    for image in &placed_images(doc, page_id) {
-        let Some(left) = budget.checked_sub(image.pixels(&res).min(MAX_PIXELS)) else {
-            break;
-        };
-        budget = left;
-        match page_image(&res, image) {
+    for image in decoded {
+        match image {
             Ok(image) => out.push(image),
             Err(e) => failure = failure.or(Some(e)),
         }
