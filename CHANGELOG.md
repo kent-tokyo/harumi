@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Markdown layout: a narrow box of notes beside the text is read as its own
+  column instead of line by line into its neighbour, and list markers stay with
+  their text.
+- Markdown tables: chart labels, captions and source notes are kept out of
+  tables, borders filled as thin slivers and drawn as frames are read, and
+  contents pages stay text. On opendataloader-bench the overall score rises from
+  0.892 to 0.900 and the table score from 0.783 to 0.818.
+
 ## [1.34.0] — 2026-12-25
 
 ### Added

@@ -125,13 +125,14 @@ is better; 1.0 is exact.
 | Engine | Overall | Reading order | Tables | Headings | 200 files |
 |---|---:|---:|---:|---:|---:|
 | unpdf 0.59.0 | 0.905 | 0.930 | 0.878 | 0.844 | 1.9 s |
-| **harumi** | **0.892** | **0.925** | **0.783** | **0.836** | **0.8 s** |
+| **harumi** | **0.900** | **0.931** | **0.818** | **0.845** | **0.8 s** |
 | pdf_oxide 0.3.79 | 0.773 | 0.917 | 0.534 | 0.461 | 1.4 s |
 
 unpdf is ahead, mostly on tables. harumi's heuristics were first tuned on every other
-document, later on half of the rest; on the 50 never looked at it scores
-0.874 overall (tables 0.661), so expect
-less on unseen layouts than the figures above suggest. Times are one run on a
+document, later on five in eight; on the 25 never looked at it scores 0.881
+overall (tables 0.703), and on the 50 kept unseen until the latest round 0.889
+overall (tables 0.732), so expect less on unseen layouts than the figures above
+suggest. Times are one run on a
 4-core Linux VM.
 
 ## Structure editing comparison
