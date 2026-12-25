@@ -4,7 +4,7 @@ mod layout;
 mod table;
 mod text;
 
-use crate::{Document, Error, Result};
+use crate::{Document, Error, Result, TextChar};
 use layout::{Item, Word};
 
 pub(crate) fn page_markdown(doc: &Document, page: u32) -> Result<String> {
@@ -79,7 +79,28 @@ fn words(doc: &Document, page: u32) -> Result<(Vec<Word>, Vec<Word>)> {
             .count()
     };
     let scanned = count(true) > 2 * count(false);
-    for c in &chars {
+    // Some producers make the space between words with character spacing
+    // (`Tc`) on the last letter instead. Text tracked apart letter by letter
+    // is told by the run of letters that all carry it.
+    let glyph = |c: &TextChar| {
+        let [ax, ay, bx, by, ..] = c.quad;
+        (bx - ax).hypot(by - ay)
+    };
+    let spaced_out =
+        |c: &TextChar, em: f32| !c.vertical && c.advance - glyph(c) > em * c.font_size.abs();
+    let mut ends: Vec<f32> = chars.iter().map(|c| c.advance).collect();
+    let letters: Vec<usize> = (0..chars.len())
+        .filter(|&i| !chars[i].text.trim().is_empty())
+        .collect();
+    for run in letters.chunk_by(|&a, &b| spaced_out(&chars[a], 0.08) && spaced_out(&chars[b], 0.08))
+    {
+        if run.len() < 3 {
+            for &i in run.iter().filter(|&&i| spaced_out(&chars[i], 0.15)) {
+                ends[i] = glyph(&chars[i]);
+            }
+        }
+    }
+    for (c, &advance) in chars.iter().zip(&ends) {
         let hidden = c.invisible && !scanned;
         if hidden
             || c.text
@@ -124,14 +145,14 @@ fn words(doc: &Document, page: u32) -> Result<(Vec<Word>, Vec<Word>)> {
         match &mut word {
             Some(w) => {
                 w.text.push_str(&c.text);
-                w.x1 = w.x1.max(along + c.advance);
+                w.x1 = w.x1.max(along + advance);
                 w.size = w.size.max(size);
             }
             None => {
                 word = Some(Word {
                     text: c.text.clone(),
                     x0: along,
-                    x1: along + c.advance,
+                    x1: along + advance,
                     y: across,
                     size,
                     bold: bold.get(c.fragment).copied().unwrap_or(false),
