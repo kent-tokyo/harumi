@@ -348,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "harumi"
-version = "1.33.4"
+version = "1.34.0"
 dependencies = [
  "aes",
  "encoding_rs",
