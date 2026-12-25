@@ -51,7 +51,7 @@ hayro-jbig2 = { version = "0.4", default-features = false, features = ["simd"], 
 [features]
 default = []
 draw = []
-image = ["dep:png", "draw"]
+image = ["dep:png", "dep:jpeg-decoder", "dep:fax", "draw"]
 ocr = []
 flow = ["draw", "image"]
 html = ["flow"]

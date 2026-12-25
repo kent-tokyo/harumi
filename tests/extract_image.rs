@@ -122,3 +122,98 @@ fn extract_all_images_page_not_found() {
     let err = doc.extract_page_images(99).unwrap_err();
     assert!(matches!(err, harumi::Error::PageNotFound(99)));
 }
+
+/// A one-page PDF drawing `content`, with `image` as `/Im` inside a form
+/// `/Fm` (scaled by 2) that the page can draw.
+fn raw_page(image: lopdf::Stream, content: &str) -> Document {
+    use lopdf::{Object, Stream, dictionary};
+    let mut pdf = lopdf::Document::load_mem(
+        &Document::new((100.0, 100.0))
+            .unwrap()
+            .save_to_bytes()
+            .unwrap(),
+    )
+    .unwrap();
+    let image = pdf.add_object(image);
+    let form = pdf.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 50.into(), 50.into()],
+            "Matrix" => vec![2.into(), 0.into(), 0.into(), 2.into(), 0.into(), 0.into()],
+            "Resources" => dictionary! { "XObject" => dictionary! { "Im" => image } },
+        },
+        b"q 10 0 0 10 5 5 cm /Im Do Q".to_vec(),
+    ));
+    let content = pdf.add_object(Stream::new(dictionary! {}, content.as_bytes().to_vec()));
+    let page = *pdf.get_pages().get(&1).unwrap();
+    let page = pdf.get_object_mut(page).unwrap().as_dict_mut().unwrap();
+    page.set("Contents", content);
+    page.set(
+        "Resources",
+        Object::Dictionary(dictionary! {
+            "XObject" => dictionary! { "Fm" => form, "Im" => image },
+        }),
+    );
+    let mut bytes = Vec::new();
+    pdf.save_to(&mut bytes).unwrap();
+    Document::from_bytes(&bytes).unwrap()
+}
+
+fn indexed_image(width: i64, height: i64, data: &[u8]) -> lopdf::Stream {
+    use lopdf::{Object, Stream, dictionary};
+    Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Image",
+            "Width" => width, "Height" => height, "BitsPerComponent" => 1,
+            "ColorSpace" => vec![
+                "Indexed".into(),
+                "DeviceRGB".into(),
+                1.into(),
+                Object::string_literal(vec![255, 0, 0, 0, 0, 255]),
+            ],
+        },
+        data.to_vec(),
+    )
+}
+
+fn pixels(image: &PageImage) -> Vec<u8> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(&image.bytes))
+        .read_info()
+        .unwrap();
+    let mut out = vec![0; reader.output_buffer_size()];
+    reader.next_frame(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn image_inside_a_form_is_found_with_its_position() {
+    let doc = raw_page(indexed_image(2, 1, &[0b0100_0000]), "/Fm Do /Fm Do");
+    let images = doc.extract_page_images(1).unwrap();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].bbox, Some([10.0, 10.0, 20.0, 20.0]));
+    assert_eq!(pixels(&images[0]), [255, 0, 0, 0, 0, 255]);
+}
+
+#[test]
+fn inline_stencil_mask_is_extracted() {
+    let doc = raw_page(
+        indexed_image(1, 1, &[0]),
+        "q 8 0 0 1 0 0 cm BI /W 8 /H 1 /IM true /F /AHx ID 0F> EI Q",
+    );
+    let images = doc.extract_page_images(1).unwrap();
+    assert_eq!((images[0].width, images[0].height), (8, 1));
+    // Sample 0 paints (black).
+    assert_eq!(pixels(&images[0]), [0, 0, 0, 0, 255, 255, 255, 255]);
+}
+
+#[test]
+fn image_no_page_draws_is_not_reported() {
+    let doc = raw_page(indexed_image(1, 1, &[0]), "");
+    assert!(doc.extract_page_images(1).is_err());
+}
+
+#[test]
+fn huge_declared_size_is_refused() {
+    let doc = raw_page(indexed_image(100_000, 100_000, &[0]), "/Im Do");
+    assert!(doc.extract_page_image(1).is_err());
+}

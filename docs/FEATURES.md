@@ -48,7 +48,7 @@
 | Need open or closed path (polyline + polygon unified) | `add_path(points, closed, color, filled, stroke_width, opacity)` (`draw` feature) |
 | Need rotated text (watermarks, stamps at an angle) | `add_text_with_rotation(text, font, pos, size, color, opacity, degrees)` |
 | Need to replace text spanning multiple Tj operators or font runs | `replace_text` / `replace_text_preserve_font` — cross-operator **and** cross-Tf matching supported |
-| Need to extract an embedded image from a scanned PDF | `extract_page_image` returns JPEG or PNG bytes (`image` feature); scanned PDFs only |
+| Need to extract an embedded image from a scanned PDF | `extract_page_images` returns each image a page draws as JPEG or PNG bytes with its position (`image` feature; add `jbig2` / `jpx` for those codecs) |
 | Need clickable URL links in a PDF | `add_link_url([x, y, w, h], url)` — invisible URI annotation; click opens the URL in any viewer |
 | Need internal navigation links (TOC) | `add_link_internal([x, y, w, h], target_page)` — jumps to a page within the same document |
 | Need to read existing links | `doc.links(page)` returns `Link { rect, quad_points, target }` with `LinkTarget::Uri` or `LinkTarget::Page` |
