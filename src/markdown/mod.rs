@@ -70,14 +70,24 @@ fn words(doc: &Document, page: u32) -> Result<(Vec<Word>, Vec<Word>)> {
             }
         }
     };
+    // Recognised text lies unseen under the picture of a scanned page: it is
+    // the page's text where little else is drawn.
+    let count = |hidden: bool| {
+        chars
+            .iter()
+            .filter(|c| c.invisible == hidden && !c.text.trim().is_empty())
+            .count()
+    };
+    let scanned = count(true) > 2 * count(false);
     for c in &chars {
-        if c.invisible
+        let hidden = c.invisible && !scanned;
+        if hidden
             || c.text
                 .chars()
                 .all(|ch| ch.is_whitespace() || ch.is_control())
         {
             push(&mut word);
-            spaced |= !c.invisible && c.text.contains(' ');
+            spaced |= !hidden && c.text.contains(' ');
             continue;
         }
         let [x, y] = c.origin;
