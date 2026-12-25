@@ -239,7 +239,7 @@ impl Document {
             prune_unreachable(&mut self.inner);
         }
         if options.compress_streams {
-            self.inner.compress();
+            compress_streams(&mut self.inner);
         }
         self.apply_pending_encryption()?;
         if options.object_streams {
@@ -483,6 +483,39 @@ impl Document {
 
 /// Removes every object that is not reachable from the trailer.
 ///
+/// [`lopdf::Document::compress`], with the streams compressed on rayon's
+/// threads when there is enough to share out. Each stream is compressed on its
+/// own, so the bytes are the same.
+fn compress_streams(doc: &mut lopdf::Document) {
+    use rayon::prelude::*;
+    /// Waking other threads only pays off for this many bytes outside the
+    /// largest stream.
+    const PARALLEL_BYTES: usize = 64 * 1024;
+    let streams: Vec<&mut lopdf::Stream> = doc
+        .objects
+        .values_mut()
+        .filter_map(|object| match object {
+            lopdf::Object::Stream(stream)
+                if stream.allows_compression && !stream.dict.has(b"Filter") =>
+            {
+                Some(stream)
+            }
+            _ => None,
+        })
+        .collect();
+    let total: usize = streams.iter().map(|s| s.content.len()).sum();
+    let largest = streams.iter().map(|s| s.content.len()).max().unwrap_or(0);
+    // As in lopdf, a stream that fails to compress is left as it is.
+    let compress = |stream: &mut lopdf::Stream| {
+        let _ = stream.compress();
+    };
+    if total - largest >= PARALLEL_BYTES {
+        streams.into_par_iter().for_each(compress);
+    } else {
+        streams.into_iter().for_each(compress);
+    }
+}
+
 /// `lopdf::Document::prune_objects` scans a `Vec` for each reference, which
 /// is quadratic in the object count; this uses a hash set.
 pub(super) fn prune_unreachable(doc: &mut lopdf::Document) -> usize {
