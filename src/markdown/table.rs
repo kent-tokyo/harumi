@@ -316,6 +316,12 @@ fn grid(words: &[Word], xs: &[f32], ys: &[f32], h: &[Segment], v: &[Segment]) ->
     if rows < 2 || columns == 1 && rows < 4 {
         return None;
     }
+    // Rules framing one column: the columns are set apart by space only.
+    if columns == 1
+        && let Some(markdown) = aligned_grid(words, f32::MAX)
+    {
+        return Some(markdown);
+    }
     // Rows run top to bottom.
     let ys: Vec<f32> = ys.iter().rev().copied().collect();
     let mut taken = vec![false; columns * rows];
@@ -624,6 +630,18 @@ fn aligned_grid(words: &[Word], body_top: f32) -> Option<String> {
     }
     // Chart axes and gridlines leave the first column mostly empty.
     if grid.iter().filter(|r| !r[0].is_empty()).count() * 2 < grid.len() {
+        return None;
+    }
+    // Two columns of running text between page rules look like a table too.
+    let running = |column: usize| {
+        let cells = grid.iter().filter(|r| !r[column].is_empty()).count();
+        let long = grid
+            .iter()
+            .filter(|r| r[column].split_whitespace().count() >= 5)
+            .count();
+        long * 2 > cells
+    };
+    if columns == 2 && rows.len() >= 12 && running(0) && running(1) {
         return None;
     }
     let filled = grid.iter().flatten().filter(|c| !c.is_empty()).count();

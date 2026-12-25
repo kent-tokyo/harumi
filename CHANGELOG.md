@@ -19,6 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replacement and 10% lower for redaction.
 - `extract_text_chars` allocates less for each character.
 
+### Fixed
+
+- Inline image data is no longer read as content operators, which could lose
+  the graphics state and misplace all text that followed.
+- Markdown extraction reads the invisible text layer of scanned (OCRed) pages
+  instead of returning nothing.
+- Markdown extraction separates words that are spaced only by character
+  spacing.
+- Markdown extraction no longer reads two long columns of running text between
+  rules as a table, and splits a ruled one-column frame into columns by its
+  spacing.
+
 ## [1.35.0] — 2026-12-25
 
 ### Added
