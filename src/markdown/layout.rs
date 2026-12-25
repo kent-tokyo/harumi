@@ -244,6 +244,8 @@ fn split(mut items: Vec<Item>, body: f32, depth: u8, out: &mut Vec<Column>) {
         return;
     };
     let (mut left, mut right) = (Vec::new(), Vec::new());
+    // Whether the last column is a crossing item that nothing has followed.
+    let mut run = false;
     for item in items {
         if item.x1() <= x {
             left.push(item);
@@ -259,9 +261,16 @@ fn split(mut items: Vec<Item>, body: f32, depth: u8, out: &mut Vec<Column>) {
                 a
             };
             let (l, r) = (above(&mut left), above(&mut right));
+            let follows = run && l.is_empty() && r.is_empty();
             split(l, body, depth + 1, out);
             split(r, body, depth + 1, out);
-            out.push(Column { items: vec![item] });
+            // Lines that cross together, like a wide caption, stay one column
+            // so that they can form one paragraph.
+            match out.last_mut() {
+                Some(column) if follows => column.items.push(item),
+                _ => out.push(Column { items: vec![item] }),
+            }
+            run = true;
         }
     }
     split(left, body, depth + 1, out);
