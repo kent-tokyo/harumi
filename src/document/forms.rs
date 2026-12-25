@@ -3,39 +3,42 @@
 use crate::error::{Error, Result};
 use lopdf::{Dictionary, Object, StringFormat};
 
+use super::form_tree;
 use super::helpers::{
-    acroform_id, append_annotation_to_page, check_finite, collect_field_ids,
-    collect_fields_recursive, ensure_acroform, pdf_text_string,
+    self, append_annotation_to_page, check_finite, ensure_acroform, pdf_text_string,
 };
 use super::types::Document;
 use super::*;
+use crate::font::FontHandle;
 
 impl Document {
     /// Returns all interactive form fields present in the document.
     ///
-    /// Fields are collected recursively from the `/AcroForm` field tree.
-    /// Leaf fields carry a [`FieldType`] and their current string value.
-    /// Non-interactive documents (no `/AcroForm`) return an empty `Vec`.
+    /// Fields are collected recursively from the `/AcroForm` field tree,
+    /// plus page widgets that the tree does not list. A field with several
+    /// widgets (such as a radio group) is returned once per widget, each
+    /// with the field's [`FieldType`] and current string value.
+    /// Documents without form widgets return an empty `Vec`.
     ///
     /// # Errors
     /// Returns [`Error::Pdf`] only on structurally malformed AcroForm data.
     pub fn form_fields(&self) -> Result<Vec<FormField>> {
-        let Some(acroform) = helpers::acroform_dict(&self.inner) else {
-            return Ok(Vec::new());
-        };
-        let Ok(fields_obj) = acroform.get(b"Fields") else {
-            return Ok(Vec::new());
-        };
-        let field_refs: Vec<Object> = match fields_obj {
-            Object::Array(arr) => arr.clone(),
-            Object::Reference(id) => match self.inner.get_object(*id)? {
-                Object::Array(arr) => arr.clone(),
-                _ => return Ok(Vec::new()),
-            },
-            _ => return Ok(Vec::new()),
-        };
+        let doc = &self.inner;
         let mut out = Vec::new();
-        collect_fields_recursive(&self.inner, &field_refs, "", &mut out);
+        for f in form_tree::fields(doc) {
+            let value = form_tree::dict(doc, f.id)
+                .and_then(|d| form_tree::inherited(doc, d, b"V"))
+                .and_then(|v| match v {
+                    Object::Name(n) => Some(String::from_utf8_lossy(n).into_owned()),
+                    other => helpers::lopdf_string_to_rust(other),
+                })
+                .unwrap_or_default();
+            out.extend(f.widgets.iter().map(|_| FormField {
+                name: f.name.clone(),
+                field_type: f.kind.clone(),
+                value: value.clone(),
+            }));
+        }
         Ok(out)
     }
 
@@ -43,62 +46,58 @@ impl Document {
     ///
     /// `values` is a slice of `(field_name, value_string)` pairs.
     ///
-    /// For **text fields** the string is used as-is. For **checkboxes** the
-    /// strings `"true"`, `"yes"`, `"on"`, `"1"` (case-insensitive) set the field
-    /// to its `/Yes` state; everything else sets it to `/Off`.
+    /// - **Text fields** take the string as-is.
+    /// - **Check boxes and radio buttons** take the name of one of the
+    ///   field's states (or its `/Opt` export value). The strings `"true"`,
+    ///   `"yes"`, `"on"`, `"1"` (case-insensitive) pick the first state;
+    ///   anything else turns the field off.
+    /// - **Choice fields** take an export value or a displayed option.
     ///
-    /// The method sets `/NeedAppearances true` on the `/AcroForm` dictionary
-    /// so that PDF viewers regenerate the visual appearance.
+    /// An appearance stream is written for every filled widget, so the value
+    /// shows in viewers and printers. Text the field's own font cannot show
+    /// (such as Japanese) gets no appearance; `/NeedAppearances` is then set
+    /// so that the viewer builds one. Use
+    /// [`fill_form_with_font`](Document::fill_form_with_font) for such text.
+    ///
+    /// Widgets that sit on a page but are missing from `/AcroForm /Fields`
+    /// can be filled too, and are then listed there.
     ///
     /// Returns the number of fields that were updated.
     ///
     /// # Errors
     /// Returns [`Error::InvalidInput`] if called after [`save`](Document::save).
     pub fn fill_form(&mut self, values: &[(&str, &str)]) -> Result<usize> {
-        self.ensure_not_finalized("fill_form() called after save(); create a new Document")?;
-        if values.is_empty() {
-            return Ok(0);
-        }
-        let Some(acroform_id) = acroform_id(&mut self.inner) else {
-            return Ok(0);
-        };
+        self.fill_form_impl(values, None)
+    }
 
-        // Collect field IDs and their types so we can update them.
-        let field_ids = collect_field_ids(&self.inner, acroform_id);
-
-        let mut updated = 0usize;
-        for (name, value) in values {
-            for (id, ft, _partial_name) in &field_ids {
-                if _partial_name == name {
-                    if let Ok(dict) = self.inner.get_object_mut(*id)?.as_dict_mut() {
-                        match ft {
-                            FieldType::Checkbox | FieldType::Radio => {
-                                let on = matches!(
-                                    value.to_ascii_lowercase().as_str(),
-                                    "true" | "yes" | "on" | "1"
-                                );
-                                let state = if on { b"Yes".as_ref() } else { b"Off".as_ref() };
-                                dict.set("V", Object::Name(state.to_vec()));
-                                dict.set("AS", Object::Name(state.to_vec()));
-                            }
-                            _ => {
-                                dict.set("V", pdf_text_string(value));
-                            }
-                        }
-                        updated += 1;
-                    }
-                    break;
-                }
-            }
+    /// Like [`fill_form`](Document::fill_form), but draws text and choice
+    /// fields with a font from [`embed_font`](Document::embed_font), so that
+    /// any script the font covers shows. The characters used are subset and
+    /// embedded once per call.
+    ///
+    /// # Errors
+    /// Returns [`Error::InvalidInput`] if called after [`save`](Document::save)
+    /// and [`Error::InvalidFont`] if `font` is not from this document.
+    ///
+    /// # Example
+    /// ```no_run
+    /// # fn main() -> harumi::Result<()> {
+    /// let mut doc = harumi::Document::from_file("form.pdf")?;
+    /// let font = doc.embed_font(&std::fs::read("NotoSansJP-Regular.ttf")?)?;
+    /// doc.fill_form_with_font(&[("name", "山田 太郎")], font)?;
+    /// doc.save("filled.pdf")?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn fill_form_with_font(
+        &mut self,
+        values: &[(&str, &str)],
+        font: FontHandle,
+    ) -> Result<usize> {
+        if self.raw_fonts.get(font.0 as usize).is_none() {
+            return Err(Error::InvalidFont(font.0));
         }
-
-        // Signal viewers to regenerate appearances.
-        if updated > 0
-            && let Ok(d) = self.inner.get_object_mut(acroform_id)?.as_dict_mut()
-        {
-            d.set("NeedAppearances", Object::Boolean(true));
-        }
-        Ok(updated)
+        self.fill_form_impl(values, Some(font))
     }
 
     /// Creates a new text field on the specified page.

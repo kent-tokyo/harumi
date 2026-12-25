@@ -38,9 +38,10 @@ pub use table::{TableCell, extract_table_cells, merge_short_cjk_tails};
 pub use types::{ExtractionWarning, TextChar, TextFragment, WarningKind};
 pub use vector_rules::extract_vector_rules;
 
+pub(crate) use encoding::WIN_ANSI_ENCODING;
 pub(crate) use encoding::glyph_name_to_char;
 #[cfg(feature = "render")]
-pub(crate) use encoding::{MAC_ROMAN_ENCODING, STANDARD_ENCODING, WIN_ANSI_ENCODING};
+pub(crate) use encoding::{MAC_ROMAN_ENCODING, STANDARD_ENCODING};
 #[cfg(test)]
 pub(crate) use fonts::{DEFAULT_ASCENT, DEFAULT_DESCENT};
 pub(crate) use fonts::{

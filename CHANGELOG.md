@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Document::fill_form_with_font`: fill text and choice fields with an embedded
+  font, so that Japanese and other non-Latin values show.
+
+### Fixed
+
+- `fill_form` writes appearance streams for filled fields (auto size, multiline
+  wrapping, comb cells, alignment, `/MK` colours), so values show in viewers
+  and printers that do not rebuild them.
+- Check boxes and radio buttons use the field's own state names; a radio value
+  selects one button and turns the others off.
+- Choice fields accept a displayed option as well as its export value.
+- Widgets missing from `/AcroForm /Fields` (or in a document with no
+  `/AcroForm`) are found, filled and then listed.
+- `form_fields` reports the inherited type and value for every widget of a
+  field (radio buttons were `Unknown`).
+
 ## [1.33.4] — 2026-12-25
 
 ### Fixed

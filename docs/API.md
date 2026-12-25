@@ -137,6 +137,7 @@ doc.page(1)?.add_sticky_note([x, y], "comment text")?;
 // AcroForm
 let fields: Vec<FormField> = doc.form_fields()?;
 let n: usize = doc.fill_form(&[("field_name", "value")])?;
+let n: usize = doc.fill_form_with_font(&[("name", "山田 太郎")], font)?; // non-Latin text
 
 // Page boxes
 let cb: Option<[f32; 4]> = doc.page(1)?.crop_box()?;
