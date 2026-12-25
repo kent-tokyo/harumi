@@ -316,6 +316,12 @@ fn grid(words: &[Word], xs: &[f32], ys: &[f32], h: &[Segment], v: &[Segment]) ->
     if rows < 2 || columns == 1 && rows < 4 {
         return None;
     }
+    // Rules framing one column: the columns are set apart by space only.
+    if columns == 1
+        && let Some(markdown) = aligned_grid(words, f32::MAX)
+    {
+        return Some(markdown);
+    }
     // Rows run top to bottom.
     let ys: Vec<f32> = ys.iter().rev().copied().collect();
     let mut taken = vec![false; columns * rows];
