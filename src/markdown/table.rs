@@ -201,17 +201,18 @@ fn close_frame(h: &mut Vec<Segment>, v: &[Segment]) {
     let (from, to) = h.iter().fold((f32::MAX, f32::MIN), |(lo, hi), s| {
         (lo.min(s.from), hi.max(s.to))
     });
-    let agreed = |end: fn(&Segment) -> f32| {
-        let first = end(&v[0]);
-        v.iter()
-            .all(|s| (end(s) - first).abs() <= SNAP)
-            .then_some(first)
-    };
     let (lowest, highest) = h.iter().fold((f32::MAX, f32::MIN), |(lo, hi), s| {
         (lo.min(s.at), hi.max(s.at))
     });
-    let bottom = agreed(|s| s.from).filter(|&y| y < lowest - 8.0);
-    let top = agreed(|s| s.to).filter(|&y| y > highest + 8.0);
+    // Every column border runs well past the outermost rule.
+    let bottom = v
+        .iter()
+        .all(|s| s.from < lowest - 8.0)
+        .then(|| v.iter().map(|s| s.from).fold(f32::MAX, f32::min));
+    let top = v
+        .iter()
+        .all(|s| s.to > highest + 8.0)
+        .then(|| v.iter().map(|s| s.to).fold(f32::MIN, f32::max));
     // Rules far apart next to a short end row enclose many rows that only
     // the text tells apart.
     let added: Vec<f32> = bottom
