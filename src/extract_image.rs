@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use lopdf::content::Operation;
+use crate::codec::content::Operation;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 
 use crate::codec::color::ColorSpace;
@@ -132,15 +132,15 @@ impl<'a> Walk<'a> {
         }
         let mut saved = Vec::new();
         let (operations, _) = crate::codec::content::parse(data);
-        for op in operations {
+        for op in operations.iter() {
             if self.images.len() >= MAX_IMAGES {
                 return;
             }
-            match op.operator.as_str() {
+            match op.operator {
                 "q" if saved.len() < 512 => saved.push(ctm),
                 "Q" => ctm = saved.pop().unwrap_or(ctm),
                 "cm" => {
-                    if let Some(m) = matrix(&op.operands) {
+                    if let Some(m) = matrix(op.operands) {
                         ctm = concat(m, ctm);
                     }
                 }

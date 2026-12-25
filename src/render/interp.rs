@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use lopdf::content::Operation;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, MaskType, Paint, Path,
@@ -13,6 +12,7 @@ use tiny_skia::{
 };
 
 use super::color::ColorSpace;
+use super::content::{Operation, Operations};
 use super::font::LoadedFont;
 use super::obj::{Res, Resources, num, num_array, op_num};
 use super::shading;
@@ -139,6 +139,7 @@ pub(crate) struct Renderer<'a> {
     pub(crate) ops: usize,
     path: PathBuilder,
     pending_clip: Option<FillRule>,
+    spare_masks: SpareMasks,
     /// Marked-content stack: `true` for sections hidden by optional content.
     marked: Vec<bool>,
     hidden: usize,
@@ -179,7 +180,7 @@ const MAX_CACHED_SOFT_MASKS: usize = 8;
 pub(crate) const SYNTAX_ERROR: &str = "content stream syntax error; rest of stream skipped";
 
 /// Parse a content stream; the flag is set when parsing stopped at an error.
-pub(crate) fn parse_content(data: &[u8]) -> (Vec<Operation>, bool) {
+pub(crate) fn parse_content(data: &[u8]) -> (Operations, bool) {
     super::content::parse(data)
 }
 
@@ -313,16 +314,49 @@ fn device_rect(path: &Path, ctm: Transform) -> Option<[f32; 4]> {
         .then_some([l, t, r, b])
 }
 
-/// `Mask::intersect_path`, but only blending inside the path's device
-/// bounds (everything outside them is cleared): clipping to a small path
-/// on a large page then costs little more than the path itself.
-fn intersect_mask(mask: &Mask, path: &Path, rule: FillRule, aa: bool, ctm: Transform) -> Mask {
-    let (w, h) = (mask.width() as usize, mask.height() as usize);
-    // A fresh (zeroed) mask: only the path's bounds need writing.
-    let mut out = Mask::new(w as u32, h as u32).expect("same size as an existing mask");
-    let Some(b) = path.clone().transform(ctm).map(|p| p.bounds()) else {
-        return out;
-    };
+/// Page-sized clip masks kept for reuse. A page may set thousands of clips,
+/// and zeroing a whole new mask for each costs more than the clip itself.
+#[derive(Default)]
+struct SpareMasks(Vec<(Arc<Mask>, [usize; 4])>);
+
+/// How many masks to keep.
+const MAX_SPARE_MASKS: usize = 4;
+
+impl SpareMasks {
+    /// An all-zero `w` × `h` mask that nothing else holds.
+    fn take(&mut self, w: u32, h: u32) -> Option<Arc<Mask>> {
+        let free = self
+            .0
+            .iter()
+            .position(|(m, _)| Arc::strong_count(m) == 1 && m.width() == w && m.height() == h);
+        if let Some(i) = free {
+            let (mut mask, [x0, y0, x1, y1]) = self.0.swap_remove(i);
+            let data = Arc::get_mut(&mut mask)?.data_mut();
+            for y in y0..y1 {
+                data[y * w as usize + x0..y * w as usize + x1].fill(0);
+            }
+            return Some(mask);
+        }
+        Mask::new(w, h).map(Arc::new)
+    }
+
+    /// Remember `mask`, whose non-zero pixels lie within `touched`.
+    fn keep(&mut self, mask: &Arc<Mask>, touched: [usize; 4]) {
+        if self.0.len() >= MAX_SPARE_MASKS {
+            // Make room by dropping one that is free; else keep what there is.
+            let Some(i) = self.0.iter().position(|(m, _)| Arc::strong_count(m) == 1) else {
+                return;
+            };
+            self.0.swap_remove(i);
+        }
+        self.0.push((mask.clone(), touched));
+    }
+}
+
+/// The pixels (`x0`, `y0`, `x1`, `y1`) of a `w` × `h` mask that filling `path`
+/// may touch.
+fn touched_rect(path: &Path, ctm: Transform, w: usize, h: usize) -> Option<[usize; 4]> {
+    let b = path.clone().transform(ctm).map(|p| p.bounds())?;
     let clamp = |v: f32, hi: usize| (v.max(0.0) as usize).min(hi);
     let (x0, x1) = (
         clamp(b.left().floor() - 1.0, w),
@@ -332,13 +366,29 @@ fn intersect_mask(mask: &Mask, path: &Path, rule: FillRule, aa: bool, ctm: Trans
         clamp(b.top().floor() - 1.0, h),
         clamp(b.bottom().ceil() + 1.0, h),
     );
+    Some([x0, y0, x1.max(x0), y1.max(y0)])
+}
+
+/// `Mask::intersect_path`, but only blending inside the path's device
+/// bounds (everything outside them is cleared): clipping to a small path
+/// on a large page then costs little more than the path itself.
+fn intersect_mask(
+    out: &mut Mask,
+    mask: &Mask,
+    [x0, y0, x1, y1]: [usize; 4],
+    path: &Path,
+    rule: FillRule,
+    aa: bool,
+    ctm: Transform,
+) {
+    let w = mask.width() as usize;
     if x0 >= x1 || y0 >= y1 {
-        return out;
+        return;
     }
     // Rasterise the path into a mask of just its bounds.
     let sw = x1 - x0;
     let Some(mut sub) = Mask::new(sw as u32, (y1 - y0) as u32) else {
-        return out;
+        return;
     };
     sub.fill_path(
         path,
@@ -358,7 +408,6 @@ fn intersect_mask(mask: &Mask, path: &Path, rule: FillRule, aa: bool, ctm: Trans
             *a = ((p + (p >> 8)) >> 8) as u8;
         }
     }
-    out
 }
 
 fn rect_path(x0: f32, y0: f32, x1: f32, y1: f32) -> Option<Path> {
@@ -424,6 +473,7 @@ impl<'a> Renderer<'a> {
             ops: 0,
             path: PathBuilder::new(),
             pending_clip: None,
+            spare_masks: SpareMasks::default(),
             marked: Vec::new(),
             hidden: 0,
             ocg_off,
@@ -631,17 +681,31 @@ impl<'a> Renderer<'a> {
                 return;
             }
         }
-        let mask = match &self.gs.clip {
-            Some(existing) => intersect_mask(existing, path, rule, self.anti_alias, ctm),
-            None => {
-                let Some(mut m) = Mask::new(self.target.width(), self.target.height()) else {
-                    return;
-                };
-                m.fill_path(path, rule, self.anti_alias, ctm);
-                m
-            }
+        let existing = self.gs.clip.clone();
+        let (w, h) = match &existing {
+            Some(m) => (m.width(), m.height()),
+            None => (self.target.width(), self.target.height()),
         };
-        self.gs.clip = Some(Arc::new(mask));
+        let Some(mut mask) = self.spare_masks.take(w, h) else {
+            return;
+        };
+        let touched = touched_rect(path, ctm, w as usize, h as usize);
+        // A spare mask nobody else holds, so this cannot fail.
+        let Some(out) = Arc::get_mut(&mut mask) else {
+            return;
+        };
+        match &existing {
+            Some(existing) => {
+                if let Some(r) = touched {
+                    intersect_mask(out, existing, r, path, rule, self.anti_alias, ctm);
+                }
+            }
+            None => out.fill_path(path, rule, self.anti_alias, ctm),
+        }
+        // A path without bounds may have drawn anywhere.
+        let whole = [0, 0, w as usize, h as usize];
+        self.spare_masks.keep(&mask, touched.unwrap_or(whole));
+        self.gs.clip = Some(mask);
         if let Some(b) = path.clone().transform(ctm).map(|p| p.bounds()) {
             let new = [b.left(), b.top(), b.right(), b.bottom()];
             self.gs.clip_bounds = Some(match self.gs.clip_bounds {
@@ -697,17 +761,17 @@ impl<'a> Renderer<'a> {
         self.run_ops(&ops, frame);
     }
 
-    pub(crate) fn run_ops(&mut self, ops: &[Operation], frame: Frame<'a>) {
+    pub(crate) fn run_ops(&mut self, ops: &Operations, frame: Frame<'a>) {
         let stack_base = self.stack.len();
         let saved_floor = std::mem::replace(&mut self.stack_floor, stack_base);
         let marked_base = self.marked.len();
-        for op in ops {
+        for op in ops.iter() {
             self.ops += 1;
             if self.ops > MAX_OPS {
                 self.warn(None, "operation limit reached; page truncated");
                 break;
             }
-            self.exec(op, frame);
+            self.exec(&op, frame);
         }
         // Unbalanced q inside a stream must not leak into the caller.
         while self.stack.len() > stack_base {
@@ -728,7 +792,7 @@ impl<'a> Renderer<'a> {
     fn nums<const N: usize>(&mut self, op: &Operation) -> Option<[f32; N]> {
         let operands = &op.operands;
         if operands.len() < N {
-            self.warn(Some(&op.operator), "missing operands");
+            self.warn(Some(op.operator), "missing operands");
             return None;
         }
         let start = operands.len() - N;
@@ -737,7 +801,7 @@ impl<'a> Renderer<'a> {
             match op_num(o) {
                 Some(v) if v.is_finite() => out[i] = v,
                 _ => {
-                    self.warn(Some(&op.operator), "non-numeric operand");
+                    self.warn(Some(op.operator), "non-numeric operand");
                     return None;
                 }
             }
@@ -782,7 +846,7 @@ impl<'a> Renderer<'a> {
         };
         let src = if let ColorSpace::Pattern { base } = cs.as_ref() {
             let Some(name) = op.operands.last().and_then(|o| o.as_name().ok()) else {
-                self.warn(Some(&op.operator), "pattern colour without a pattern name");
+                self.warn(Some(op.operator), "pattern colour without a pattern name");
                 return;
             };
             let comps = Self::all_nums(op);
@@ -793,7 +857,7 @@ impl<'a> Renderer<'a> {
             match frame.resources.lookup(&self.res, b"Pattern", name) {
                 Some(obj) => self.pattern_paint(obj, frame, tint),
                 None => {
-                    self.warn(Some(&op.operator), "unknown pattern resource");
+                    self.warn(Some(op.operator), "unknown pattern resource");
                     PaintSrc::Solid(Some([0.5, 0.5, 0.5]))
                 }
             }
@@ -816,7 +880,7 @@ impl<'a> Renderer<'a> {
             Some(cs) => cs,
             None => {
                 self.warn(
-                    Some(&op.operator),
+                    Some(op.operator),
                     "unsupported colour space; using DeviceGray",
                 );
                 ColorSpace::Gray
@@ -850,7 +914,7 @@ impl<'a> Renderer<'a> {
     }
 
     fn exec(&mut self, op: &Operation, frame: Frame<'a>) {
-        let o = op.operator.as_str();
+        let o = op.operator;
         match o {
             // --- graphics state ---
             "q" => {

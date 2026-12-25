@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   JBIG2 and JPEG 2000 with the `jbig2` / `jpx` features). Images that are in
   `/Resources` but never drawn are no longer returned. The `image` feature now
   also depends on `jpeg-decoder` and `fax`.
+- Rendering is faster with unchanged pixels: content streams are parsed with
+  far fewer allocations, clip masks are reused, and large images are reduced
+  on several threads. On 705 real PDFs the total render time is about 7% lower.
+- Width tables for the standard 14 fonts are built one font at a time, on first
+  use. The first text extraction in a process is faster.
 
 ### Fixed
 
