@@ -2459,3 +2459,16 @@ fn repeated_cmap_entries_keep_the_last_value() {
     assert_eq!((text[&1].as_str(), chars[&1]), ("B", 'B'));
     assert_eq!((text[&2].as_str(), chars[&2]), ("X", 'X'));
 }
+
+#[test]
+fn inline_image_data_is_not_tokenized() {
+    let stream = b"q BI /W 2 /H 1 /CS /G /BPC 8 ID (< EI Q BT";
+    let keywords: Vec<&[u8]> = tokenize(stream)
+        .into_iter()
+        .filter_map(|(t, _)| match t {
+            Token::Keyword(k) => Some(k),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(keywords, [&b"q"[..], b"BI", b"ID", b"EI", b"Q", b"BT"]);
+}
