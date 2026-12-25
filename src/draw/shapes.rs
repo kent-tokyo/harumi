@@ -1,4 +1,4 @@
-use super::num::Fixed4;
+use super::num::{Fixed4, push_point};
 use crate::Color;
 
 /// Returns the fill color operator for a Color (rg for RGB, k for CMYK).
@@ -126,13 +126,9 @@ pub(crate) fn polygon_stream(
             Fixed4(stroke_width)
         ));
     }
-    s.push_str(&format!(
-        "{} {} m\n",
-        Fixed4(points[0][0]),
-        Fixed4(points[0][1])
-    ));
+    push_point(&mut s, points[0][0], points[0][1], 'm');
     for pt in &points[1..] {
-        s.push_str(&format!("{} {} l\n", Fixed4(pt[0]), Fixed4(pt[1])));
+        push_point(&mut s, pt[0], pt[1], 'l');
     }
     let paint_op = match (filled, stroke) {
         (true, true) => "B",
@@ -167,7 +163,7 @@ pub(crate) fn polyline_stream(
         y0 = Fixed4(points[0][1]),
     );
     for pt in &points[1..] {
-        s.push_str(&format!("{} {} l\n", Fixed4(pt[0]), Fixed4(pt[1])));
+        push_point(&mut s, pt[0], pt[1], 'l');
     }
     append_dash_operator(&mut s, dash);
     s.push_str("S\nQ\n");
@@ -290,13 +286,9 @@ pub(crate) fn path_stream(
             Fixed4(stroke_width)
         ));
     }
-    s.push_str(&format!(
-        "{} {} m\n",
-        Fixed4(points[0][0]),
-        Fixed4(points[0][1])
-    ));
+    push_point(&mut s, points[0][0], points[0][1], 'm');
     for pt in &points[1..] {
-        s.push_str(&format!("{} {} l\n", Fixed4(pt[0]), Fixed4(pt[1])));
+        push_point(&mut s, pt[0], pt[1], 'l');
     }
     if closed {
         s.push_str("h\n");

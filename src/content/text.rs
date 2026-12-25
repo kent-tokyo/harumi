@@ -143,11 +143,14 @@ pub fn invisible_text_stream(
 
 /// Converts chars to a hex string of 2-byte GID values for Identity-H encoding.
 fn chars_to_hex(chars: &[char], char_to_gid: &BTreeMap<char, u16>) -> String {
-    chars
-        .iter()
-        .filter_map(|ch| char_to_gid.get(ch).map(|gid| format!("{:04X}", gid)))
-        .collect::<Vec<_>>()
-        .join("")
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    let mut hex = String::with_capacity(chars.len() * 4);
+    for gid in chars.iter().filter_map(|ch| char_to_gid.get(ch)) {
+        for shift in [12, 8, 4, 0] {
+            hex.push(char::from(DIGITS[usize::from(gid >> shift & 0xF)]));
+        }
+    }
+    hex
 }
 
 #[cfg(test)]

@@ -5,11 +5,14 @@ use std::fmt::{self, Write as _};
 #[derive(Clone, Copy)]
 pub(crate) struct Fixed4(pub(crate) f32);
 
-impl fmt::Display for Fixed4 {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Fixed4 {
+    /// Appends the number to `out` without going through `fmt::Formatter`.
+    pub(crate) fn push_to(self, out: &mut String) {
         let v = self.0;
         if !v.is_finite() || v.abs() >= 1e9 {
-            return write!(f, "{v:.4}");
+            // Writing to a `String` cannot fail.
+            let _ = write!(out, "{v:.4}");
+            return;
         }
         // `f32 * 10_000` is exact in `f64` (24 + 10 mantissa bits), so this rounds the
         // exact value, ties to even, as `{:.4}` does.
@@ -28,10 +31,28 @@ impl fmt::Display for Fixed4 {
             digits += 1;
         }
         if v.is_sign_negative() {
-            f.write_char('-')?;
+            out.push('-');
         }
-        f.write_str(std::str::from_utf8(&buf[at..]).map_err(|_| fmt::Error)?)
+        out.extend(buf[at..].iter().map(|&b| char::from(b)));
     }
+}
+
+impl fmt::Display for Fixed4 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut text = String::with_capacity(24);
+        self.push_to(&mut text);
+        f.write_str(&text)
+    }
+}
+
+/// Appends `x y op`, a path operator taking one point, on its own line.
+pub(crate) fn push_point(out: &mut String, x: f32, y: f32, op: char) {
+    Fixed4(x).push_to(out);
+    out.push(' ');
+    Fixed4(y).push_to(out);
+    out.push(' ');
+    out.push(op);
+    out.push('\n');
 }
 
 #[cfg(test)]

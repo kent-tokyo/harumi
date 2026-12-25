@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Creating documents is faster with byte-identical output: font tables are
+  located once per parsed font instead of once per measured character, and
+  glyph ids and path points are written without temporary strings. On a 4-core
+  machine, laying out 1,500 paragraphs took about 80% less time, adding text to
+  50 pages 60% less, a 2,000-row HTML table 40% less and a large SVG 20% less.
 - Extracting a whole document (`extract_all_text_runs`,
   `extract_all_text_runs_verbose`, `extract_text_runs_verbose_page_range`,
   `extract_all_text_chunks`, `extract_all_as_markdown`) reads the pages in
