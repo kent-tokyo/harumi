@@ -1,7 +1,7 @@
 //! Font information gathered from `/Resources/Font`.
 
 use super::cmap::{normalize_cmap_lines, parse_normalized_cmap, parse_normalized_cmap_text};
-use super::encoding::build_encoding_map;
+use super::encoding::{build_encoding_map, ligature_texts};
 use super::page::{object_number, width_number};
 use super::types::{ExtractionWarning, WarningKind};
 use lopdf::{Dictionary, Object, ObjectId};
@@ -93,6 +93,13 @@ impl FontInfo {
                 .iter()
                 .find(|&(gid, text)| text == " " || self.to_unicode.get(gid) == Some(&' '))
                 .map(|(&gid, _)| gid)
+                .or_else(|| {
+                    // Ligature texts alone do not name the space.
+                    self.to_unicode
+                        .iter()
+                        .find(|&(_, &ch)| ch == ' ')
+                        .map(|(&gid, _)| gid)
+                })
         })
     }
 
@@ -718,7 +725,7 @@ pub(super) fn collect_simple_font(
     // string per character is built.
     let to_unicode_text = cmap
         .and_then(|c| non_empty(parse_normalized_cmap_text(c)))
-        .unwrap_or_default();
+        .unwrap_or_else(|| ligature_texts(fd, doc));
 
     let (mut w_runs, dw) = collect_simple_font_widths(fd, doc);
     if let Some(widths) = standard_font_widths(fd, doc) {

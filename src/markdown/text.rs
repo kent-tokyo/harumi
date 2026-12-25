@@ -45,8 +45,10 @@ pub(super) fn line_text(line: &Line) -> String {
     let mut out = String::new();
     let mut end = f32::MAX;
     for word in &line.words {
-        // Words split only by a font change are not separated by a space.
-        if word.x0 - end < 0.15 * word.size {
+        // Words split only by a font change are not separated by a space; a
+        // space character separates them however narrow it is set.
+        let tight = if word.spaced { 0.05 } else { 0.15 };
+        if word.x0 - end < tight * word.size {
             out.push_str(&word.text);
         } else {
             if !out.is_empty() {
@@ -228,24 +230,31 @@ fn render(p: Paragraph, body: f32, margin: f32) -> String {
     let bold = p.lines.iter().all(Line::bold);
     let number =
         |w: Option<&str>| w.is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()) && w.len() <= 4);
-    let running = p.lines.len() == 1
-        && p.lines[0].y > margin
-        && (number(text.split(' ').next()) || number(text.rsplit(' ').next()));
-    let heading = short
-        && !running
-        && letters >= 2
-        && letters * 2 > text.chars().filter(|c| !c.is_whitespace()).count()
-        && !starts_item(&text)
-        && !caption(&text)
-        && text.matches([',', '∗', '†']).count() < 3
-        && (ratio >= 1.15
-            || open && bold && p.lines.len() <= 2 && ratio > 0.95
-            || open
-                && p.lines.len() == 1
-                && ratio > 0.95
-                && numbered(&text)
-                && !text.ends_with(|c: char| c.is_ascii_digit())
-                && letters < 60);
+    // A course or report code, such as `BIO181`.
+    let code = text.rsplit(' ').next().is_some_and(|w| {
+        w.starts_with(|c: char| c.is_ascii_uppercase()) && w.ends_with(|c: char| c.is_ascii_digit())
+    });
+    let running = p.lines.iter().all(|l| l.y > margin)
+        && (number(text.split(' ').next()) || number(text.rsplit(' ').next()) || code);
+    // The label of a contents page is often set like body text, and its
+    // wording would otherwise pass for a table caption.
+    let contents = ["contents", "table of contents"].contains(&text.trim().to_lowercase().as_str());
+    let heading = contents
+        || short
+            && !running
+            && letters >= 2
+            && letters * 2 > text.chars().filter(|c| !c.is_whitespace()).count()
+            && !starts_item(&text)
+            && !caption(&text)
+            && text.matches([',', '∗', '†']).count() < 3
+            && (ratio >= 1.15
+                || open && bold && p.lines.len() <= 2 && ratio > 0.95
+                || open
+                    && p.lines.len() == 1
+                    && ratio > 0.95
+                    && numbered(&text)
+                    && !text.ends_with(|c: char| c.is_ascii_digit())
+                    && letters < 60);
     if !heading {
         return text;
     }

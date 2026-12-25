@@ -130,7 +130,7 @@ pub(super) struct StreamSource {
     pub(super) xobject: Option<(u32, u16)>,
 }
 
-type Operands<'a> = Vec<Token<'a>>;
+pub(super) type Operands<'a> = Vec<Token<'a>>;
 
 fn pop_number(operands: &mut Operands) -> Option<f32> {
     match operands.pop() {
@@ -159,8 +159,12 @@ fn pop_numbers<const N: usize>(operands: &mut Operands) -> Option<[f32; N]> {
     Some(numbers)
 }
 
-pub(super) fn parse_content_stream(
-    bytes: &[u8],
+#[allow(clippy::too_many_arguments)]
+pub(super) fn parse_content_stream<'a>(
+    bytes: &'a [u8],
+    // Operands an earlier stream of the same page left for this one: streams of
+    // a `/Contents` array may be split between any two tokens.
+    operands: &mut Operands<'a>,
     fonts: &FontMap,
     extgstates: &HashMap<Vec<u8>, f32>,
     state: &mut ParseCarryState,
@@ -172,11 +176,20 @@ pub(super) fn parse_content_stream(
         stream: stream_idx,
         xobject: xobj_id,
     };
-    let mut operands = Operands::new();
+    let mut carried = !operands.is_empty();
     for (token, position) in expand_quote_operators(tokenize(bytes)) {
         let Token::Keyword(keyword) = token else {
             operands.push(token);
             continue;
+        };
+        // Text whose string lies in an earlier stream cannot be edited in place.
+        let source = if std::mem::take(&mut carried) {
+            StreamSource {
+                stream: None,
+                xobject: None,
+            }
+        } else {
+            source
         };
         match keyword {
             b"Tj" if state.in_bt => {
@@ -190,8 +203,8 @@ pub(super) fn parse_content_stream(
                 }
             }
             operator => {
-                if !state.apply_text_operator(operator, &mut operands) {
-                    state.apply_graphics_operator(operator, &mut operands, extgstates);
+                if !state.apply_text_operator(operator, operands) {
+                    state.apply_graphics_operator(operator, operands, extgstates);
                 }
             }
         }
