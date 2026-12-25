@@ -45,8 +45,9 @@ pub(crate) use encoding::{MAC_ROMAN_ENCODING, STANDARD_ENCODING};
 #[cfg(test)]
 pub(crate) use fonts::{DEFAULT_ASCENT, DEFAULT_DESCENT};
 pub(crate) use fonts::{
-    FontInfo, FontMap, collect_fonts, collect_fonts_from_resources, collect_inherited_xobject_ids,
-    resolve_dict,
+    FontCache, FontInfo, FontMap, collect_fonts, collect_fonts_cached,
+    collect_fonts_from_resources, collect_fonts_from_resources_cached,
+    collect_inherited_xobject_ids, resolve_dict,
 };
 pub(crate) use glyphs::{push_expanding_ligatures, shown_glyphs};
 pub(crate) use images::extract_image_bboxes_from_page;
