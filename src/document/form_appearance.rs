@@ -25,6 +25,11 @@ const FF_COMB: i64 = 1 << 24;
 const MAX_CHARS: usize = 32_768;
 const MAX_LINES: usize = 1_000;
 const MAX_OPTIONS: usize = 10_000;
+/// Most bytes of option text read from one `/Opt`: every entry may refer to
+/// the same large string.
+const MAX_OPTION_BYTES: usize = 1 << 20;
+/// Longest `/DA` read.
+const MAX_DA: usize = 4096;
 const MIN_AUTO_SIZE: f32 = 4.0;
 const LINE_HEIGHT: f32 = 1.15;
 
@@ -90,20 +95,25 @@ pub(super) fn options(doc: &lopdf::Document, field: &Dictionary) -> Vec<(String,
     let Some(Object::Array(opt)) = inherited(doc, field, b"Opt") else {
         return Vec::new();
     };
-    let text = |o: &Object| resolve(doc, o).and_then(lopdf_string_to_rust);
-    opt.iter()
-        .take(MAX_OPTIONS)
-        .map(|o| match resolve(doc, o) {
-            Some(Object::Array(pair)) if pair.len() >= 2 => (
-                text(&pair[0]).unwrap_or_default(),
-                text(&pair[1]).unwrap_or_default(),
-            ),
-            _ => {
-                let t = text(o).unwrap_or_default();
-                (t.clone(), t)
-            }
-        })
-        .collect()
+    let mut left = MAX_OPTION_BYTES;
+    let mut text = |o: &Object| {
+        let o = resolve(doc, o)?;
+        left = left.checked_sub(o.as_str().ok()?.len())?;
+        lopdf_string_to_rust(o)
+    };
+    let mut out = Vec::new();
+    for o in opt.iter().take(MAX_OPTIONS) {
+        let entry = match resolve(doc, o) {
+            Some(Object::Array(pair)) if pair.len() >= 2 => text(&pair[0]).zip(text(&pair[1])),
+            _ => text(o).map(|t| (t.clone(), t)),
+        };
+        // Stop at the first unreadable entry, so that indices stay true.
+        let Some(entry) = entry else {
+            break;
+        };
+        out.push(entry);
+    }
+    out
 }
 
 /// What the field shows once `value` is its `/V`.
@@ -321,6 +331,7 @@ pub(super) fn default_appearance(
                 .and_then(|f| f.get(b"DA").ok())
                 .and_then(|o| resolve(doc, o))
         })
+        .filter(|o| o.as_str().is_ok_and(|s| s.len() <= MAX_DA))
         .and_then(lopdf_string_to_rust)
         .unwrap_or_default();
     let tokens: Vec<&str> = da.split_ascii_whitespace().take(64).collect();

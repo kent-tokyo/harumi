@@ -1,6 +1,7 @@
 //! `fill_form` states and appearance streams.
 
 use harumi::{Document, FieldType, TextFieldOptions};
+use lopdf::dictionary;
 
 fn reload(doc: &mut Document) -> (Document, lopdf::Document) {
     let bytes = doc.save_to_bytes().unwrap();
@@ -145,4 +146,50 @@ fn widget_missing_from_fields_is_found() {
     pdf.save_to(&mut bytes).unwrap();
     let mut doc = Document::from_bytes(&bytes).unwrap();
     assert_eq!(doc.fill_form(&[("name", "Bob")]).unwrap(), 1);
+}
+
+/// A one-page form whose single field is `field`, plus any `extra` objects.
+fn raw_form(
+    mut field: lopdf::Dictionary,
+    build: impl FnOnce(&mut lopdf::Document, &mut lopdf::Dictionary),
+) -> Vec<u8> {
+    let mut pdf = lopdf::Document::load_mem(&text_form()).unwrap();
+    build(&mut pdf, &mut field);
+    let id = pdf.add_object(field);
+    let form = pdf.catalog().unwrap().get(b"AcroForm").unwrap();
+    let form = form.as_reference().unwrap();
+    pdf.get_object_mut(form)
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
+        .set("Fields", vec![id.into()]);
+    let mut bytes = Vec::new();
+    pdf.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn hostile_repeated_options_and_long_names_are_bounded() {
+    let choice = dictionary! {
+        "Type" => "Annot", "Subtype" => "Widget", "FT" => "Ch",
+        "T" => lopdf::Object::string_literal("pick"),
+        "Rect" => vec![0.into(), 0.into(), 100.into(), 50.into()],
+    };
+    let bytes = raw_form(choice, |pdf, field| {
+        let big = pdf.add_object(lopdf::Object::string_literal("x".repeat(100_000)));
+        field.set("Opt", vec![lopdf::Object::Reference(big); 10_000]);
+    });
+    let mut doc = Document::from_bytes(&bytes).unwrap();
+    assert_eq!(doc.fill_form(&[("pick", "y")]).unwrap(), 1);
+    assert!(doc.save_to_bytes().unwrap().len() < 2_000_000);
+
+    let named = dictionary! { "T" => lopdf::Object::string_literal("n".repeat(100_000)) };
+    let bytes = raw_form(named, |_, _| {});
+    let doc = Document::from_bytes(&bytes).unwrap();
+    assert!(
+        doc.form_fields()
+            .unwrap()
+            .iter()
+            .all(|f| f.name.len() <= 4096)
+    );
 }

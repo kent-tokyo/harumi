@@ -8,6 +8,10 @@ use super::helpers::{acroform_dict, lopdf_string_to_rust};
 use super::types::FieldType;
 
 const MAX_FIELD_DEPTH: usize = 64;
+/// Longest `/T` read and longest fully qualified name kept, in bytes. Every
+/// descendant and widget repeats a name, so a huge one would be copied many
+/// times over.
+pub(super) const MAX_NAME: usize = 4096;
 
 /// Field flag: radio button (`/Ff` bit 16).
 pub(super) const FF_RADIO: i64 = 1 << 15;
@@ -61,6 +65,7 @@ fn partial_name(doc: &lopdf::Document, d: &Dictionary) -> String {
     d.get(b"T")
         .ok()
         .and_then(|o| resolve(doc, o))
+        .filter(|o| o.as_str().is_ok_and(|s| s.len() <= MAX_NAME))
         .and_then(lopdf_string_to_rust)
         .unwrap_or_default()
 }
@@ -119,6 +124,10 @@ fn walk(
             continue;
         };
         let name = join_name(parent, &partial_name(doc, d));
+        // Over-long names are dropped with everything below them.
+        if name.len() > MAX_NAME {
+            continue;
+        }
         let kids = d.get(b"Kids").ok().and_then(|o| array(doc, o));
         let widgets = match kids {
             // Kids with a name of their own are sub-fields; kids without one
@@ -141,7 +150,7 @@ fn walk(
                 .collect(),
             None => vec![id],
         };
-        if !name.is_empty() {
+        if !name.is_empty() && name.len() <= MAX_NAME {
             out.push(new_field(doc, id, name, widgets));
         }
     }
@@ -181,15 +190,22 @@ fn add_unlisted(doc: &lopdf::Document, out: &mut Vec<Field>, seen: &mut HashSet<
             }
             let mut parts = Vec::new();
             let mut node = dict(doc, field_id);
+            let mut length = 0;
             while let Some(n) = node
                 && parts.len() <= MAX_FIELD_DEPTH
+                && length <= MAX_NAME
             {
-                parts.push(partial_name(doc, n));
+                let part = partial_name(doc, n);
+                length += part.len();
+                parts.push(part);
                 node = n
                     .get(b"Parent")
                     .and_then(Object::as_reference)
                     .ok()
                     .and_then(|p| dict(doc, p));
+            }
+            if length > MAX_NAME {
+                continue;
             }
             let name = parts
                 .iter()

@@ -11,6 +11,32 @@ use super::types::{Document, FieldType};
 use crate::error::Result;
 use crate::font::{FontHandle, face::Face};
 
+/// Most "on" states read from one widget: many widgets may share a large
+/// `/AP /N` dictionary.
+const MAX_STATES: usize = 16;
+/// Longest state name kept (the PDF limit for names).
+const MAX_STATE_NAME: usize = 127;
+/// Most bytes of shown text and appearance content one call produces.
+const APPEARANCE_BUDGET: usize = 32 << 20;
+/// What a widget costs at least, which also bounds how many are drawn.
+const WIDGET_COST: usize = 4096;
+
+/// Whether a font written directly into `/DR` is small enough to copy.
+fn small_font(font: &Object) -> bool {
+    let plain = |o: &Object| match o {
+        Object::Name(n) => n.len() <= MAX_STATE_NAME,
+        Object::Integer(_) | Object::Real(_) | Object::Reference(_) => true,
+        _ => false,
+    };
+    font.as_dict().is_ok_and(|d| {
+        d.len() <= 16
+            && d.iter().all(|(_, v)| match v {
+                Object::Array(a) => a.len() <= 256 && a.iter().all(plain),
+                other => plain(other),
+            })
+    })
+}
+
 /// A text or choice field waiting for its appearances.
 struct Pending {
     field: Field,
@@ -29,8 +55,10 @@ fn on_states(doc: &lopdf::Document, widget: &Dictionary) -> Vec<Vec<u8>> {
     match normal {
         Some(Object::Dictionary(states)) => states
             .iter()
-            .map(|(name, _)| name.clone())
-            .filter(|name| name != b"Off")
+            .map(|(name, _)| name)
+            .filter(|name| name.as_slice() != b"Off" && name.len() <= MAX_STATE_NAME)
+            .take(MAX_STATES)
+            .cloned()
             .collect(),
         _ => Vec::new(),
     }
@@ -78,7 +106,8 @@ impl Document {
                 // harumi's radio buttons name their state in `/V`.
                 let own = (id != field.id)
                     .then(|| d.get(b"V").and_then(Object::as_name).ok())
-                    .flatten();
+                    .flatten()
+                    .filter(|n| n.len() <= MAX_STATE_NAME);
                 states.push(own.unwrap_or(b"Yes").to_vec());
             }
             widgets.push((id, states, bare));
@@ -127,15 +156,15 @@ impl Document {
         Ok(true)
     }
 
-    /// Sets `/V` and returns what the field's widgets should show.
-    fn set_text_value(&mut self, field: &Field, value: &str) -> Result<Option<Shown>> {
+    /// Sets `/V` and, if `draw`, returns what the field's widgets should show.
+    fn set_text_value(&mut self, field: &Field, value: &str, draw: bool) -> Result<Option<Shown>> {
         let choice = field.kind == FieldType::Choice;
         let Some(d) = dict(&self.inner, field.id) else {
             return Ok(None);
         };
         let mut stored = value.to_owned();
         let mut index = None;
-        if choice {
+        if choice && draw {
             let opts = ap::options(&self.inner, d);
             index = opts
                 .iter()
@@ -145,7 +174,7 @@ impl Document {
                 stored.clone_from(&opts[i].0);
             }
         }
-        let shown = ap::shown_value(&self.inner, d, choice, field.flags, &stored);
+        let shown = draw.then(|| ap::shown_value(&self.inner, d, choice, field.flags, &stored));
         let d = self.inner.get_object_mut(field.id)?.as_dict_mut()?;
         d.set("V", pdf_text_string(&stored));
         // A stale rich text value or selection would override the new one.
@@ -154,7 +183,7 @@ impl Document {
         if let Some(i) = index {
             d.set("I", Object::Array(vec![Object::Integer(i as i64)]));
         }
-        Ok(Some(shown))
+        Ok(shown)
     }
 
     /// Embeds the characters of `pending` that `font` has glyphs for.
@@ -233,7 +262,8 @@ impl Document {
                 glyphs,
                 two_byte: false,
             };
-            if covers(&font) {
+            let copyable = matches!(object, Object::Reference(_)) || small_font(&object);
+            if copyable && covers(&font) {
                 font.id = match object {
                     Object::Reference(id) => id,
                     direct => self.inner.add_object(direct),
@@ -295,6 +325,7 @@ impl Document {
         let mut pending = Vec::new();
         let mut fields: Vec<Option<Field>> = fields.into_iter().map(Some).collect();
         let mut incomplete = false;
+        let mut budget = APPEARANCE_BUDGET;
         for (i, value) in targets {
             let Some(field) = fields[i].take() else {
                 continue;
@@ -306,8 +337,22 @@ impl Document {
                     }
                 }
                 FieldType::Text | FieldType::Choice => {
-                    if let Some(shown) = self.set_text_value(&field, value)? {
+                    let shown = self.set_text_value(&field, value, budget > 0)?;
+                    if let Some(shown) = shown {
+                        let cost = shown.texts().iter().map(|t| t.len() + 32).sum::<usize>();
+                        match budget.checked_sub(cost) {
+                            Some(left) => budget = left,
+                            None => budget = 0,
+                        }
                         pending.push(Pending { field, shown });
+                    } else {
+                        // Over budget: the old appearance would be stale.
+                        for &widget in &field.widgets {
+                            if let Ok(d) = self.inner.get_object_mut(widget)?.as_dict_mut() {
+                                d.remove(b"AP");
+                            }
+                        }
+                        incomplete = true;
                     }
                 }
                 FieldType::Signature | FieldType::Unknown => {
@@ -325,6 +370,13 @@ impl Document {
         let mut helvetica = None;
         for Pending { field, shown } in &pending {
             for &widget in &field.widgets {
+                if budget == 0 {
+                    if let Ok(d) = self.inner.get_object_mut(widget)?.as_dict_mut() {
+                        d.remove(b"AP");
+                        incomplete = true;
+                    }
+                    continue;
+                }
                 let chosen;
                 let text_font = match (&font, &embedded) {
                     (Some(_), Some(f)) if shown.texts().iter().all(|t| f.covers(t)) => Some(f),
@@ -340,6 +392,8 @@ impl Document {
                 let stream = text_font.and_then(|f| {
                     ap::text_appearance(&self.inner, d, f, shown, field.flags, choice)
                 });
+                let cost = stream.as_ref().map_or(0, |s| s.content.len());
+                budget = budget.saturating_sub(cost.max(WIDGET_COST));
                 // A widget without an area shows nothing anyway.
                 incomplete |= text_font.is_none() && d.has(b"Rect");
                 let normal = stream.map(|s| self.inner.add_object(s));

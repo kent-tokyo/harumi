@@ -25,9 +25,20 @@ impl Document {
     pub fn form_fields(&self) -> Result<Vec<FormField>> {
         let doc = &self.inner;
         let mut out = Vec::new();
+        // Fields can inherit one huge `/V`, and widgets repeat it: bound the
+        // bytes copied out. Values past the budget come back empty.
+        let mut budget = 64_usize << 20;
         for f in form_tree::fields(doc) {
             let value = form_tree::dict(doc, f.id)
                 .and_then(|d| form_tree::inherited(doc, d, b"V"))
+                .filter(|v| {
+                    let len = match v {
+                        Object::Name(b) | Object::String(b, _) => b.len(),
+                        _ => 0,
+                    };
+                    let cost = len.saturating_mul(f.widgets.len());
+                    budget.checked_sub(cost).map(|left| budget = left).is_some()
+                })
                 .and_then(|v| match v {
                     Object::Name(n) => Some(String::from_utf8_lossy(n).into_owned()),
                     other => helpers::lopdf_string_to_rust(other),
