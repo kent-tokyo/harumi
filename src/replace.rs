@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::extract::{
-    FontInfo, collect_fonts, collect_fonts_from_resources, collect_inherited_xobject_ids,
-    decode_hex_bytes, is_pdf_delimiter, is_pdf_whitespace, page_content_streams,
-    parse_literal_string, resolve_dict,
+    FontCache, FontInfo, collect_fonts, collect_fonts_cached, collect_fonts_from_resources,
+    collect_fonts_from_resources_cached, collect_inherited_xobject_ids, decode_hex_bytes,
+    is_pdf_delimiter, is_pdf_whitespace, page_content_streams, parse_literal_string, resolve_dict,
 };
 use crate::font::FontHandle;
 
@@ -166,7 +166,8 @@ pub(crate) fn count_matches_in_page(
     if old_text.is_empty() {
         return Ok(0);
     }
-    let existing_fonts = collect_fonts(doc, page_id);
+    let mut fonts = FontCache::new();
+    let existing_fonts = collect_fonts_cached(doc, page_id, &mut fonts);
     let streams = page_content_streams(doc, page_id);
     let mut total = 0usize;
 
@@ -191,6 +192,7 @@ pub(crate) fn count_matches_in_page(
         new_text,
         &pattern_chars,
         plen,
+        &mut fonts,
     )?;
 
     Ok(total)
@@ -204,6 +206,7 @@ fn count_matches_in_inherited_xobjects(
     new_text: Option<&str>,
     pattern_chars: &[char],
     plen: usize,
+    fonts: &mut FontCache,
 ) -> crate::Result<usize> {
     use lopdf::Object;
     let mut total = 0usize;
@@ -239,7 +242,7 @@ fn count_matches_in_inherited_xobjects(
             .get(b"Resources")
             .ok()
             .and_then(|res_ref| resolve_dict(doc, res_ref))
-            .map(|res_dict| collect_fonts_from_resources(doc, res_dict))
+            .map(|res_dict| collect_fonts_from_resources_cached(doc, res_dict, fonts))
             .unwrap_or_default();
         if xobj_fonts.is_empty() {
             continue;
@@ -545,6 +548,7 @@ pub(crate) fn rewrite_form_xobject_streams_preserve_font(
 ) -> crate::Result<Vec<(lopdf::ObjectId, Vec<u8>)>> {
     use lopdf::Object;
     let mut results = Vec::new();
+    let mut fonts = FontCache::new();
     for xobj_id in collect_inherited_xobject_ids(doc, page_id) {
         let Ok(xobj_stream) = doc.get_object(xobj_id).and_then(|o| o.as_stream()) else {
             continue;
@@ -570,7 +574,7 @@ pub(crate) fn rewrite_form_xobject_streams_preserve_font(
             .get(b"Resources")
             .ok()
             .and_then(|res_ref| resolve_dict(doc, res_ref))
-            .map(|res_dict| collect_fonts_from_resources(doc, res_dict))
+            .map(|res_dict| collect_fonts_from_resources_cached(doc, res_dict, &mut fonts))
             .unwrap_or_default();
         if xobj_fonts.is_empty() {
             continue;
