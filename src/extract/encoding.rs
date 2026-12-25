@@ -42,6 +42,44 @@ pub(super) fn build_encoding_map(fd: &Dictionary, doc: &lopdf::Document) -> BTre
     apply_differences(enc_dict, base)
 }
 
+/// Text of the `/Differences` glyphs that stand for several characters,
+/// such as `f_i` or `T_h.liga`: AGL reads the underscores as joins.
+pub(super) fn ligature_texts(fd: &Dictionary, doc: &lopdf::Document) -> BTreeMap<u16, String> {
+    let mut texts = BTreeMap::new();
+    let Some(Object::Array(diffs)) = fd
+        .get(b"Encoding")
+        .ok()
+        .and_then(|o| resolve_dict(doc, o))
+        .and_then(|d| d.get(b"Differences").ok())
+    else {
+        return texts;
+    };
+    let mut code: u16 = 0;
+    for obj in diffs {
+        match obj {
+            Object::Integer(n) => code = *n as u16,
+            Object::Name(name) => {
+                if let Some(text) = joined_glyph_name(name) {
+                    texts.insert(code, text);
+                }
+                code = code.saturating_add(1);
+            }
+            _ => {}
+        }
+    }
+    texts
+}
+
+fn joined_glyph_name(name: &[u8]) -> Option<String> {
+    let base = name.split(|&b| b == b'.').next()?;
+    if !base.contains(&b'_') || glyph_name_to_char(name).is_some() {
+        return None;
+    }
+    base.split(|&b| b == b'_')
+        .map(glyph_name_to_char)
+        .collect()
+}
+
 /// The `/Encoding` array in the clear-text part of an embedded Type1 font
 /// program (`dup <code> /<name> put`). `None` when the font has no embedded
 /// Type1 program or declares `StandardEncoding`.
