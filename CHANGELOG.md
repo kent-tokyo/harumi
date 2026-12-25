@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.33.4] — 2026-12-25
+
 ### Fixed
 
 - Markdown tables: shaded tables with only column borders keep their columns and
