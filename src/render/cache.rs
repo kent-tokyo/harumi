@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use lopdf::ObjectId;
-use lopdf::content::Operation;
 use tiny_skia::Pixmap;
 
+use super::content::Operations;
 use super::font::LoadedFont;
 
 /// Default memory budget of a [`RenderCache`]: 256 MiB.
@@ -34,7 +34,7 @@ pub struct RenderCache {
 #[derive(Default)]
 struct Inner {
     /// Content stream operations (and whether parsing stopped at an error).
-    ops: HashMap<ObjectId, (Arc<Vec<Operation>>, bool)>,
+    ops: HashMap<ObjectId, (Arc<Operations>, bool)>,
     fonts: HashMap<ObjectId, Arc<LoadedFont>>,
     /// Decoded images by object and JPEG reduction factor.
     images: HashMap<(ObjectId, u32), Arc<Pixmap>>,
@@ -77,14 +77,14 @@ impl RenderCache {
         inner.bytes += bytes;
     }
 
-    pub(crate) fn ops(&self, id: ObjectId) -> Option<(Arc<Vec<Operation>>, bool)> {
+    pub(crate) fn ops(&self, id: ObjectId) -> Option<(Arc<Operations>, bool)> {
         self.lock().ops.get(&id).cloned()
     }
 
     pub(crate) fn insert_ops(
         &self,
         id: ObjectId,
-        ops: Arc<Vec<Operation>>,
+        ops: Arc<Operations>,
         error: bool,
         source_len: usize,
     ) {

@@ -136,27 +136,9 @@ impl StdFont {
     }
 
     fn lookups(self) -> &'static Lookups {
-        static ALL: OnceLock<Vec<Lookups>> = OnceLock::new();
-        &ALL.get_or_init(|| {
-            use Style::*;
-            let fonts = [
-                Self::Courier(Regular),
-                Self::Courier(Bold),
-                Self::Courier(Italic),
-                Self::Courier(BoldItalic),
-                Self::Helvetica(Regular),
-                Self::Helvetica(Bold),
-                Self::Helvetica(Italic),
-                Self::Helvetica(BoldItalic),
-                Self::Times(Regular),
-                Self::Times(Bold),
-                Self::Times(Italic),
-                Self::Times(BoldItalic),
-                Self::Symbol,
-                Self::ZapfDingbats,
-            ];
-            fonts.iter().map(|f| Lookups::new(f.metrics())).collect()
-        })[self.index()]
+        // One table per font, built when that font is first used.
+        static ALL: [OnceLock<Lookups>; 14] = [const { OnceLock::new() }; 14];
+        ALL[self.index()].get_or_init(|| Lookups::new(self.metrics()))
     }
 
     /// Advance (1/1000 em) for a code of a non-embedded font: by the

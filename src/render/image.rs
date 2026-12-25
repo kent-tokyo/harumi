@@ -1167,6 +1167,9 @@ fn add_blocks<const N: usize>(acc: &mut [[u32; 4]], row: &[u8]) {
     }
 }
 
+/// Images from this many pixels on are box-reduced on several threads.
+const PARALLEL_REDUCE_PIXELS: usize = 1 << 20;
+
 /// Average `kx` × `ky` blocks (premultiplied RGBA).
 fn box_reduce(src: &Pixmap, kx: u32, ky: u32) -> Pixmap {
     let (w, h) = (src.width() as usize, src.height() as usize);
@@ -1174,17 +1177,18 @@ fn box_reduce(src: &Pixmap, kx: u32, ky: u32) -> Pixmap {
     let nw = w.div_ceil(kx).max(1);
     let nh = h.div_ceil(ky).max(1);
     let mut out = Pixmap::new(nw as u32, nh as u32).expect("non-empty");
-    // Source rows are summed one at a time, in memory order.
-    let mut acc = vec![[0u32; 4]; nw];
-    let mut rows = src.data().chunks_exact(w * 4);
-    for (oy, out_row) in out.data_mut().chunks_exact_mut(nw * 4).enumerate() {
+    let data = src.data();
+    // Output row `oy` averages the `ky` source rows from `oy * ky`; `acc` is
+    // room for their sums.
+    let reduce_row = |acc: &mut Vec<[u32; 4]>, (oy, out_row): (usize, &mut [u8])| {
         acc.fill([0; 4]);
-        for row in rows.by_ref().take(ky) {
+        // Source rows are summed one at a time, in memory order.
+        for row in data.chunks_exact(w * 4).skip(oy * ky).take(ky) {
             // A block width known at compile time sums much faster.
             match kx {
-                2 => add_blocks::<8>(&mut acc, row),
-                3 => add_blocks::<12>(&mut acc, row),
-                4 => add_blocks::<16>(&mut acc, row),
+                2 => add_blocks::<8>(acc, row),
+                3 => add_blocks::<12>(acc, row),
+                4 => add_blocks::<16>(acc, row),
                 _ => {
                     for (sum, block) in acc.iter_mut().zip(row.chunks(kx * 4)) {
                         add_pixels(sum, block);
@@ -1197,13 +1201,25 @@ fn box_reduce(src: &Pixmap, kx: u32, ky: u32) -> Pixmap {
             .as_chunks_mut::<4>()
             .0
             .iter_mut()
-            .zip(&acc)
+            .zip(acc.iter())
             .enumerate()
         {
             let n = (kx.min(w - ox * kx) * height).max(1) as u32;
             for c in 0..4 {
                 px[c] = ((sum[c] + n / 2) / n) as u8;
             }
+        }
+    };
+    if w * h >= PARALLEL_REDUCE_PIXELS && rayon::current_num_threads() > 1 {
+        use rayon::prelude::*;
+        out.data_mut()
+            .par_chunks_exact_mut(nw * 4)
+            .enumerate()
+            .for_each_init(|| vec![[0u32; 4]; nw], reduce_row);
+    } else {
+        let mut acc = vec![[0u32; 4]; nw];
+        for row in out.data_mut().chunks_exact_mut(nw * 4).enumerate() {
+            reduce_row(&mut acc, row);
         }
     }
     out

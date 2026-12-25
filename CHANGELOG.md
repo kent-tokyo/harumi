@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Rendering is faster with unchanged pixels: content streams are parsed with
+  far fewer allocations, clip masks are reused, and large images are reduced
+  on several threads. On 705 real PDFs the total render time is about 7% lower.
+- Width tables for the standard 14 fonts are built one font at a time, on first
+  use. The first text extraction in a process is faster.
+
 ## [1.34.0] — 2026-12-25
 
 ### Added

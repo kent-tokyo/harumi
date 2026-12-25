@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
-use lopdf::{Object, content::Operation};
+use lopdf::Object;
 use tiny_skia::{FillRule, PathBuilder, Transform};
 
+use super::content::Operation;
 use super::font::{Glyph, LoadedFont};
 use super::interp::{Frame, Renderer};
 use super::obj::{Resources, op_num};
@@ -53,7 +54,7 @@ const MAX_TYPE3_DEPTH: u32 = 6;
 impl<'a> Renderer<'a> {
     pub(crate) fn text_op(&mut self, op: &Operation, frame: Frame<'a>) {
         let n = |i: usize| op.operands.get(i).and_then(op_num);
-        match op.operator.as_str() {
+        match op.operator {
             "BT" => {
                 self.text = TextObject::default();
             }

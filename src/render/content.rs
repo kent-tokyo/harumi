@@ -6,7 +6,8 @@
 //! page (and rejects filtered inline images), so the renderer parses
 //! operations, including inline images, here.
 
-use lopdf::content::Operation;
+use std::borrow::Cow;
+
 use lopdf::{Dictionary, Object, StringFormat};
 
 /// Deepest array / dictionary nesting accepted in an operand.
@@ -14,9 +15,54 @@ const MAX_DEPTH: usize = 32;
 /// Operands kept for one operator; extra ones are dropped (oldest first).
 const MAX_OPERANDS: usize = 4096;
 
+/// The operations of a content stream. All operands share one vector, so
+/// that parsing does not allocate for each operation.
+#[derive(Default)]
+pub(crate) struct Operations {
+    /// Operator and where its operands start and end in `operands`.
+    ops: Vec<(Cow<'static, str>, usize, usize)>,
+    operands: Vec<Object>,
+}
+
+/// One operator with its operands.
+pub(crate) struct Operation<'a> {
+    pub(crate) operator: &'a str,
+    pub(crate) operands: &'a [Object],
+}
+
+impl Operations {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Operation<'_>> {
+        self.ops.iter().map(|(operator, start, end)| Operation {
+            operator,
+            operands: &self.operands[*start..*end],
+        })
+    }
+}
+
+/// The operator `word`, borrowed for those the renderer knows.
+fn operator(word: &str) -> Cow<'static, str> {
+    macro_rules! known {
+        ($($op:literal)*) => {
+            match word {
+                $($op => Cow::Borrowed($op),)*
+                _ => Cow::Owned(word.to_owned()),
+            }
+        };
+    }
+    known!(
+        "q" "Q" "cm" "w" "J" "j" "M" "d" "ri" "i" "gs"
+        "m" "l" "c" "v" "y" "h" "re"
+        "S" "s" "f" "F" "f*" "B" "B*" "b" "b*" "n" "W" "W*"
+        "CS" "cs" "SC" "SCN" "sc" "scn" "G" "g" "RG" "rg" "K" "k"
+        "sh" "Do" "BI" "BT" "ET" "Tc" "Tw" "Tz" "TL" "Tf" "Tr" "Ts"
+        "Td" "TD" "Tm" "T*" "Tj" "TJ" "'" "\"" "d0" "d1"
+        "BMC" "BDC" "EMC" "MP" "DP" "BX" "EX"
+    )
+}
+
 /// Parse `data` into operations. The flag is true when something had to
 /// be skipped or repaired.
-pub(crate) fn parse(data: &[u8]) -> (Vec<Operation>, bool) {
+pub(crate) fn parse(data: &[u8]) -> (Operations, bool) {
     let mut p = Parser {
         data,
         pos: 0,
@@ -24,6 +70,8 @@ pub(crate) fn parse(data: &[u8]) -> (Vec<Operation>, bool) {
     };
     let mut ops = Vec::new();
     let mut operands: Vec<Object> = Vec::new();
+    // Where the operands of the next operator begin.
+    let mut start = 0;
     loop {
         p.skip_space();
         let Some(&b) = data.get(p.pos) else {
@@ -51,15 +99,20 @@ pub(crate) fn parse(data: &[u8]) -> (Vec<Operation>, bool) {
                 b"false" => operands.push(Object::Boolean(false)),
                 b"null" => operands.push(Object::Null),
                 b"BI" => {
-                    operands.clear();
-                    if let Some(op) = p.inline_image() {
-                        ops.push(op);
+                    operands.truncate(start);
+                    if let Some(image) = p.inline_image() {
+                        operands.push(image);
+                        ops.push((Cow::Borrowed("BI"), start, operands.len()));
+                        start = operands.len();
                     }
                 }
                 _ => match std::str::from_utf8(word) {
-                    Ok(op) => ops.push(Operation::new(op, std::mem::take(&mut operands))),
+                    Ok(op) => {
+                        ops.push((operator(op), start, operands.len()));
+                        start = operands.len();
+                    }
                     Err(_) => {
-                        operands.clear();
+                        operands.truncate(start);
                         p.repaired = true;
                     }
                 },
@@ -68,8 +121,8 @@ pub(crate) fn parse(data: &[u8]) -> (Vec<Operation>, bool) {
         }
         match p.object(0) {
             Some(obj) => {
-                if operands.len() >= MAX_OPERANDS {
-                    operands.remove(0);
+                if operands.len() - start >= MAX_OPERANDS {
+                    operands.remove(start);
                 }
                 operands.push(obj);
             }
@@ -80,7 +133,8 @@ pub(crate) fn parse(data: &[u8]) -> (Vec<Operation>, bool) {
             }
         }
     }
-    (ops, p.repaired)
+    operands.truncate(start);
+    (Operations { ops, operands }, p.repaired)
 }
 
 fn is_whitespace(b: u8) -> bool {
@@ -410,7 +464,7 @@ impl<'d> Parser<'d> {
     /// `BI` was read: parse the image dictionary up to `ID`, then the data
     /// up to `EI` (its exact length when unfiltered, otherwise the first
     /// `EI` that is followed by plausible content).
-    fn inline_image(&mut self) -> Option<Operation> {
+    fn inline_image(&mut self) -> Option<Object> {
         let mut dict = Dictionary::new();
         loop {
             self.skip_space();
@@ -539,7 +593,7 @@ impl<'d> Parser<'d> {
         };
         self.pos = ei + 2;
         let stream = lopdf::Stream::new(dict, data[start..data_end.max(start)].to_vec());
-        Some(Operation::new("BI", vec![Object::Stream(stream)]))
+        Some(Object::Stream(stream))
     }
 }
 
@@ -550,8 +604,8 @@ mod tests {
     fn ops(s: &str) -> Vec<(String, Vec<Object>)> {
         parse(s.as_bytes())
             .0
-            .into_iter()
-            .map(|o| (o.operator, o.operands))
+            .iter()
+            .map(|o| (o.operator.to_string(), o.operands.to_vec()))
             .collect()
     }
 
