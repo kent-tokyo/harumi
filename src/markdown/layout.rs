@@ -84,7 +84,7 @@ pub(super) fn column_starts(lines: &[Line]) -> Vec<f32> {
         let x = group[0];
         let aligned =
             margins.partition_point(|&m| m <= x + 1.5) - margins.partition_point(|&m| m < x - 1.5);
-        if group.len() >= 3 && group.len() + aligned >= 10 {
+        if group.len() >= 3 && group.len() + aligned >= 8 {
             out.push(x);
         }
     }
