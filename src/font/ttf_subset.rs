@@ -128,7 +128,7 @@ pub(super) fn subset(
     let mut gids_to_keep = BTreeSet::new();
     for &gid in &sorted_gids {
         gids_to_keep.insert(gid);
-        collect_composite_deps(glyf, &glyph_offsets, gid as usize, &mut gids_to_keep)?;
+        collect_composite_deps(glyf, &glyph_offsets, gid as usize, &mut gids_to_keep);
     }
 
     // Build new glyf and loca tables.
@@ -395,25 +395,40 @@ fn collect_composite_deps(
     glyph_offsets: &[u32],
     gid: usize,
     visited: &mut BTreeSet<u16>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if gid >= glyph_offsets.len() - 1 {
-        return Ok(());
+) {
+    let mut pending = vec![gid];
+    while let Some(gid) = pending.pop() {
+        components(glyf, glyph_offsets, gid, visited, &mut pending);
+    }
+}
+
+/// Adds the components of one glyph to `visited`, and the new ones to
+/// `pending`.
+fn components(
+    glyf: &[u8],
+    glyph_offsets: &[u32],
+    gid: usize,
+    visited: &mut BTreeSet<u16>,
+    pending: &mut Vec<usize>,
+) {
+    if gid >= glyph_offsets.len().saturating_sub(1) {
+        return;
     }
 
     let start = glyph_offsets[gid] as usize;
     let end = glyph_offsets[gid + 1] as usize;
-    if start >= glyf.len() || end > glyf.len() {
-        return Ok(()); // Invalid or empty glyph
+    if start >= glyf.len() || end > glyf.len() || start > end {
+        return; // Invalid or empty glyph
     }
 
     let glyph_data = &glyf[start..end];
     if glyph_data.len() < 2 {
-        return Ok(());
+        return;
     }
 
     let num_contours = i16::from_be_bytes([glyph_data[0], glyph_data[1]]);
     if num_contours >= 0 {
-        return Ok(()); // Simple glyph, no components
+        return; // Simple glyph, no components
     }
 
     // Composite glyph: parse component records.
@@ -427,7 +442,7 @@ fn collect_composite_deps(
         let comp_gid = u16::from_be_bytes([glyph_data[offset + 2], glyph_data[offset + 3]]);
 
         if visited.insert(comp_gid) {
-            collect_composite_deps(glyf, glyph_offsets, comp_gid as usize, visited)?;
+            pending.push(comp_gid as usize);
         }
 
         offset += 4;
@@ -452,8 +467,6 @@ fn collect_composite_deps(
             break; // No more components
         }
     }
-
-    Ok(())
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -474,7 +487,7 @@ fn build_glyf(
         }
         let start = glyph_offsets[gid_usize] as usize;
         let end = glyph_offsets[gid_usize + 1] as usize;
-        if start > glyf.len() || end > glyf.len() {
+        if start > end || end > glyf.len() {
             return Err("glyph offset out of bounds".into());
         }
         let glyph_data = &glyf[start..end];
@@ -707,4 +720,39 @@ fn assemble_font(
     }
 
     Ok(font)
+}
+
+#[cfg(test)]
+mod hostile_tests {
+    use super::*;
+
+    /// A composite glyph whose only component is `next`.
+    fn composite(next: u16) -> Vec<u8> {
+        let mut glyph = vec![0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        glyph.extend(next.to_be_bytes());
+        glyph.extend([0, 0]);
+        glyph
+    }
+
+    #[test]
+    fn long_composite_chain_does_not_overflow_the_stack() {
+        let mut glyf = Vec::new();
+        let mut offsets = vec![0];
+        for gid in 0..u16::MAX {
+            glyf.extend(composite(gid + 1));
+            offsets.push(glyf.len() as u32);
+        }
+        let mut visited = BTreeSet::new();
+        collect_composite_deps(&glyf, &offsets, 0, &mut visited);
+        assert_eq!(visited.len(), usize::from(u16::MAX));
+    }
+
+    #[test]
+    fn reversed_glyph_offsets_are_not_sliced() {
+        let glyf = [0u8; 16];
+        let offsets = [8, 2];
+        let mut visited = BTreeSet::from([0]);
+        collect_composite_deps(&glyf, &offsets, 0, &mut visited);
+        assert!(build_glyf(&offsets, &glyf, &visited, &BTreeMap::new()).is_err());
+    }
 }

@@ -134,6 +134,9 @@ impl Document {
     /// Invisible text (OCR search layers) is excluded. These are layout
     /// heuristics: complex or unruled tables may come out as paragraphs.
     ///
+    /// Page text is not escaped, so it can contain HTML. Sanitize the output
+    /// before rendering Markdown from an untrusted PDF in a web page.
+    ///
     /// # Errors
     /// Returns [`Error::PageNotFound`](crate::Error::PageNotFound) if `page`
     /// is out of range.

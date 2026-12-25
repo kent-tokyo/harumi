@@ -2444,3 +2444,16 @@ fn parse_to_unicode_cmap_several_entries_per_line() {
     let text = parse_to_unicode_cmap_text::<u16>(cmap);
     assert_eq!(text.get(&0x43).map(String::as_str), Some("c"));
 }
+
+#[test]
+fn repeated_cmap_entries_keep_the_last_value() {
+    // Enough repeats that the parsers drop overwritten entries on the way.
+    let mut cmap = String::from("1 beginbfchar\n<0002> <0058>\n");
+    cmap.push_str(&"<0001> <0041>\n".repeat(600_000));
+    cmap.push_str("<0001> <0042>\nendbfchar\n");
+    let text = parse_to_unicode_cmap_text::<u16>(cmap.as_bytes());
+    let chars = parse_to_unicode_cmap(cmap.as_bytes());
+    assert_eq!(text.len(), 2);
+    assert_eq!((text[&1].as_str(), chars[&1]), ("B", 'B'));
+    assert_eq!((text[&2].as_str(), chars[&2]), ("X", 'X'));
+}
