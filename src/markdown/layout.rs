@@ -173,7 +173,14 @@ pub(super) fn segments(line: Line, starts: &[f32]) -> Vec<Line> {
         let gap = word.x0 - end;
         let breaks = gap > 1.3 * word.size
             || gap > 0.8 * word.size && starts.iter().any(|s| (word.x0 - s).abs() <= 1.0);
-        if !current.is_empty() && breaks {
+        // The indent after a list marker is not a column gap.
+        let marker = current.len() == 1
+            && matches!(
+                current[0].text.as_str(),
+                "•" | "◦" | "▪" | "‣" | "●" | "○" | "■"
+            )
+            && gap < 3.0 * word.size;
+        if !current.is_empty() && breaks && !marker {
             out.push(Line::new(std::mem::take(&mut current)));
         }
         end = word.x1;

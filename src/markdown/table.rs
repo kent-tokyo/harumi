@@ -374,7 +374,21 @@ fn grid(words: &[Word], xs: &[f32], ys: &[f32], h: &[Segment], v: &[Segment]) ->
             .iter()
             .flatten()
             .all(|c| !c.text.chars().any(char::is_alphabetic));
-    (filled >= 3 && filled * 3 >= total && !chart).then(|| render(&table))
+    (filled >= 3 && filled * 3 >= total && !chart && !contents(&table)).then(|| render(&table))
+}
+
+/// A ruled contents page: entries beside page numbers that only rise.
+fn contents(table: &[Vec<Cell>]) -> bool {
+    if table.iter().any(|row| row.len() != 2) {
+        return false;
+    }
+    let pages: Vec<u32> = table
+        .iter()
+        .filter_map(|row| row[1].text.parse().ok())
+        .collect();
+    pages.len() >= 5
+        && pages.len() + 1 >= table.len()
+        && pages.windows(2).all(|w| w[0] < w[1])
 }
 
 fn render(table: &[Vec<Cell>]) -> String {
