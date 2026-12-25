@@ -906,6 +906,7 @@ fn ctm_transforms_coordinates_to_page_space() {
     let mut frags: Vec<TextFragment> = Vec::new();
     parse_content_stream(
         stream,
+        &mut Vec::new(),
         &fonts,
         &HashMap::new(),
         &mut state,
@@ -949,6 +950,7 @@ fn ctm_at_do_captured_in_state() {
     let mut frags: Vec<TextFragment> = Vec::new();
     parse_content_stream(
         stream,
+        &mut Vec::new(),
         &fonts,
         &HashMap::new(),
         &mut state,

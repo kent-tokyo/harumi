@@ -334,9 +334,11 @@ fn parse_page(
     warnings: &mut Vec<ExtractionWarning>,
 ) {
     let extgstates = collect_extgstates(doc, page_id);
+    let mut operands = Vec::new();
     for (stream_idx, stream_bytes) in streams.iter().enumerate() {
         parse_content_stream(
             stream_bytes,
+            &mut operands,
             fonts,
             &extgstates,
             carry,
