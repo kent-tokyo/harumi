@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A small PDF with a `/ToUnicode` CMap that repeats one entry millions of times
+  no longer takes over 1 GB of memory during text extraction (now about 0.4 GB
+  at the 256 MiB decompression limit).
+
 ### Changed
 
 - Saving with compression (`SaveOptions::compact`) compresses streams on
