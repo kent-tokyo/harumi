@@ -17,61 +17,65 @@ pub(super) fn normalize_cmap_lines(text: &str) -> String {
         Word(&'a str),
     }
     let bytes = text.as_bytes();
-    let mut toks = Vec::new();
     let mut i = 0;
-    while i < bytes.len() {
-        let c = bytes[i];
-        match c {
-            b'%' => {
-                while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b'\r' {
-                    i += 1;
+    // Read one at a time: a list of all of them takes several times the memory
+    // of the CMap itself.
+    let toks = std::iter::from_fn(move || {
+        while i < bytes.len() {
+            let c = bytes[i];
+            match c {
+                b'%' => {
+                    while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b'\r' {
+                        i += 1;
+                    }
                 }
-            }
-            b'<' if bytes.get(i + 1) == Some(&b'<') => {
-                toks.push(Tok::Word("<<"));
-                i += 2;
-            }
-            b'>' if bytes.get(i + 1) == Some(&b'>') => {
-                toks.push(Tok::Word(">>"));
-                i += 2;
-            }
-            b'<' => {
-                let start = i + 1;
-                let end = text[start..].find('>').map_or(bytes.len(), |e| start + e);
-                let raw = &text[start..end];
-                let hex = if raw.bytes().any(|b| b.is_ascii_whitespace()) {
-                    Cow::Owned(raw.chars().filter(|c| !c.is_ascii_whitespace()).collect())
-                } else {
-                    Cow::Borrowed(raw)
-                };
-                toks.push(Tok::Hex(hex));
-                i = end + 1;
-            }
-            b'[' => {
-                toks.push(Tok::Open);
-                i += 1;
-            }
-            b']' => {
-                toks.push(Tok::Close);
-                i += 1;
-            }
-            _ if c.is_ascii_whitespace() => i += 1,
-            _ => {
-                let start = i;
-                while i < bytes.len()
-                    && !bytes[i].is_ascii_whitespace()
-                    && !matches!(bytes[i], b'<' | b'>' | b'[' | b']' | b'%')
-                {
-                    i += 1;
+                b'<' if bytes.get(i + 1) == Some(&b'<') => {
+                    i += 2;
+                    return Some(Tok::Word("<<"));
                 }
-                if i == start {
-                    i += 1;
-                    continue;
+                b'>' if bytes.get(i + 1) == Some(&b'>') => {
+                    i += 2;
+                    return Some(Tok::Word(">>"));
                 }
-                toks.push(Tok::Word(&text[start..i]));
+                b'<' => {
+                    let start = i + 1;
+                    let end = text[start..].find('>').map_or(bytes.len(), |e| start + e);
+                    let raw = &text[start..end];
+                    let hex = if raw.bytes().any(|b| b.is_ascii_whitespace()) {
+                        Cow::Owned(raw.chars().filter(|c| !c.is_ascii_whitespace()).collect())
+                    } else {
+                        Cow::Borrowed(raw)
+                    };
+                    i = end + 1;
+                    return Some(Tok::Hex(hex));
+                }
+                b'[' => {
+                    i += 1;
+                    return Some(Tok::Open);
+                }
+                b']' => {
+                    i += 1;
+                    return Some(Tok::Close);
+                }
+                _ if c.is_ascii_whitespace() => i += 1,
+                _ => {
+                    let start = i;
+                    while i < bytes.len()
+                        && !bytes[i].is_ascii_whitespace()
+                        && !matches!(bytes[i], b'<' | b'>' | b'[' | b']' | b'%')
+                    {
+                        i += 1;
+                    }
+                    if i == start {
+                        i += 1;
+                        continue;
+                    }
+                    return Some(Tok::Word(&text[start..i]));
+                }
             }
         }
-    }
+        None
+    });
 
     let mut out = String::with_capacity(text.len());
     let mut section: Option<&str> = None;
@@ -187,6 +191,7 @@ pub(super) fn parse_normalized_cmap(text: &str) -> BTreeMap<u16, char> {
             Section::BfRange => parse_bfrange_line(line, &mut map, &mut budget),
             Section::None => {}
         }
+        drop_repeats(&mut map);
     }
     map.into_iter().collect()
 }
@@ -292,8 +297,18 @@ pub(super) fn parse_normalized_cmap_text<K: Ord + TryFrom<u32>>(text: &str) -> B
                 }
             }
         }
+        drop_repeats(&mut map);
     }
     map.into_iter().collect()
+}
+
+/// Drops overwritten entries once the list grows long, so that a CMap
+/// repeating the same codes cannot take memory out of proportion to them.
+fn drop_repeats<K: Ord, V>(map: &mut Vec<(K, V)>) {
+    if map.len() >= 2 * crate::limits::MAX_EXPANDED_ENTRIES {
+        let unique: BTreeMap<K, V> = std::mem::take(map).into_iter().collect();
+        map.extend(unique);
+    }
 }
 
 pub(super) fn parse_bfchar_line(line: &str, map: &mut Vec<(u16, char)>) {
