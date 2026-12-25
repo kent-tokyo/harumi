@@ -35,6 +35,7 @@
 | Need to split a PDF into separate files | `extract_pages` returns a new `Document` with the specified pages in any order |
 | Need to extract text positions from an existing PDF | `extract_text_runs` decodes CID fonts and standard simple fonts (Type1, TrueType, Type3, WinAnsi, etc.) |
 | Need per-glyph boxes (highlight, hit testing, redaction) | `doc.extract_text_chars(page)` returns one `TextChar` per glyph with `origin`, `advance`, and `bbox` |
+| Need to find a word or phrase and where it is | `doc.find_text(page, query, &SearchOptions::default())` returns each match with one box per line; also across line breaks, hyphenation, ligatures, full-width forms and right-to-left text; `find_text_all` searches every page, `text_page` reads a page once |
 | Need page text in reading order | `doc.extract_text_ordered(page)` returns lines with word spacing, multi-column blocks, vertical CJK columns (right to left), and RTL lines in logical order |
 | Need the displayed page size | `doc.page_size(page)` returns the CropBox size with `/Rotate` and `/UserUnit` applied |
 | Need to open a large or remote PDF without reading all of it | `LazyDocument::open(source)` + `load_page(n)` fetch only the objects a page uses; `ChunkedSource` reports the byte ranges still missing |

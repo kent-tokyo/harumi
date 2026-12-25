@@ -1,0 +1,889 @@
+{
+  "files": 369,
+  "engines": {
+    "harumi": {
+      "total": {
+        "matches": 4337,
+        "found": 3973,
+        "extra": 85
+      },
+      "kinds": {
+        "cjk": {
+          "matches": 124,
+          "found": 104,
+          "extra": 7
+        },
+        "line break": {
+          "matches": 300,
+          "found": 250,
+          "extra": 17
+        },
+        "phrase": {
+          "matches": 1016,
+          "found": 894,
+          "extra": 24
+        },
+        "word": {
+          "matches": 2897,
+          "found": 2725,
+          "extra": 37
+        }
+      },
+      "failed": {
+        "TAMReview.pdf": [
+          "p2 'OverviewoftheTechnologyAcceptanceModel' 0/1 +0",
+          "p2 'andCapabilities' 0/1 +0",
+          "p2 'UseSystem' 0/1 +0",
+          "p2 'Stimulusorganismresponse' 0/1 +0",
+          "p2 'SystemFeatures andCapabilities' 0/1 +0"
+        ],
+        "ThuluthFeatures.pdf": [
+          "p1 'һӍΉʽ' 2/3 +0",
+          "p1 'ϳĄƏɴt' 0/4 +0",
+          "p1 'RUPV' 2/3 +0",
+          "p1 'ȥҧܬɥ' 0/1 +0",
+          "p1 'ϐƚΣ' 0/1 +1"
+        ],
+        "bug1539074.1.pdf": [
+          "p1 'xxxxxxxxxxxxx' 0/1 +1",
+          "p1 'xxxxxx' 1/3 +2",
+          "p1 'xxxxxxxxxxxxx xxxxxx' 0/1 +1"
+        ],
+        "bug1947248_forms.pdf": [
+          "p1 'Hello' 0/1 +1",
+          "p1 'PDF' 0/1 +1",
+          "p1 'World' 0/1 +1",
+          "p1 'Hello PDF' 0/1 +1",
+          "p1 'js World' 0/1 +1"
+        ],
+        "bug864847.pdf": [
+          "p1 'Hello' 0/1 +0"
+        ],
+        "bug911034.pdf": [
+          "p1 '⁴⁵⁶' 0/1 +0"
+        ],
+        "bug920426.pdf": [
+          "p1 'Checkliste' 0/1 +0",
+          "p1 'Service' 0/1 +0",
+          "p1 'Checkliste Service' 0/1 +0"
+        ],
+        "bug946506.pdf": [
+          "p1 'risus' 1/2 +0",
+          "p1 'sed' 2/3 +0",
+          "p1 'Lorem ipsum' 0/1 +1",
+          "p1 'Proin ultricies' 0/1 +0",
+          "p1 'mi sed' 0/1 +0"
+        ],
+        "extgstate.pdf": [
+          "p1 'should' 0/1 +1",
+          "p1 'courier' 0/1 +1",
+          "p1 'should be' 0/1 +1"
+        ],
+        "issue10175.pdf": [
+          "p1 'hcb' 0/1 +0",
+          "p1 'UihcacV' 0/1 +0",
+          "p1 'YkYX' 0/1 +0",
+          "p1 'GUm' 0/1 +0",
+          "p1 'Ubm' 0/1 +0"
+        ],
+        "issue11150_reduced.pdf": [
+          "p1 'θθθ' 1/1 +1"
+        ],
+        "issue11549_reduced.pdf": [
+          "p1 'Flags' 0/1 +0",
+          "p1 'and' 0/1 +0",
+          "p1 'paving' 0/1 +0",
+          "p1 'Flags and' 0/1 +0"
+        ],
+        "issue11555.pdf": [
+          "p1 'abc' 0/2 +2"
+        ],
+        "issue12120_reduced.pdf": [
+          "p1 'DurÈe' 0/1 +0"
+        ],
+        "issue12963.pdf": [
+          "p1 'npVIMeHeHVIeM ynpo' 0/1 +0",
+          "p2 'Knn' 0/1 +0",
+          "p3 'Knn' 0/1 +0",
+          "p4 'Knn' 0/1 +0",
+          "p5 'Knn' 0/1 +0"
+        ],
+        "issue13211.pdf": [
+          "p1 'าน ij' 0/1 +0",
+          "p1 'ki kk' 0/1 +0"
+        ],
+        "issue1350.pdf": [
+          "p1 'Write' 3/5 +0",
+          "p1 'redemption' 1/2 +0",
+          "p1 'your ID' 3/5 +0",
+          "p1 'collected payment' 0/1 +0",
+          "p2 'Write' 3/5 +0"
+        ],
+        "issue13916.pdf": [
+          "p1 'ČãþĜåêitpċâýěäéÈËeċâýěäéÈËeČãþĜåêitpãWČSiQ' 0/1 +0"
+        ],
+        "issue14821.pdf": [
+          "p1 'text' 96/97 +0"
+        ],
+        "issue15443.pdf": [
+          "p1 'ĠğăžŞ' 0/1 +1"
+        ],
+        "issue16263.pdf": [
+          "p1 'OA OB' 0/40 +0"
+        ],
+        "issue18059.pdf": [
+          "p1 'DEFGHIJKLMNOPQRSTUVWXYZ' 0/1 +0"
+        ],
+        "issue18117.pdf": [
+          "p1 'abc' 0/2 +0",
+          "p1 'defghijklmno' 0/2 +0",
+          "p1 'pqrstuvw' 0/2 +0",
+          "p1 'xyz' 0/2 +0",
+          "p1 'abc defghijklmno' 0/2 +0"
+        ],
+        "issue1905.pdf": [
+          "p1 'TDF' 0/1 +0",
+          "p1 'TDF NUMBERS' 0/1 +0"
+        ],
+        "issue19182.pdf": [
+          "p1 'Name' 0/1 +0",
+          "p1 'Chinese' 0/1 +0",
+          "p1 'Name in' 0/1 +0"
+        ],
+        "issue19550.pdf": [
+          "p1 'ɎɅȺɇɐɕɂɉȿɊȿɏɈȾɕ' 0/1 +0"
+        ],
+        "issue19634.pdf": [
+          "p1 'guest' 2/2 +3",
+          "p1 'guestt' 0/1 +0",
+          "p1 'gguuesstt' 0/1 +0",
+          "p1 'gguueesstt' 0/2 +0",
+          "p1 'guest guestt' 0/1 +0"
+        ],
+        "issue19695.pdf": [
+          "p1 'άϭϰ' 0/1 +1"
+        ],
+        "issue19800.pdf": [
+          "p1 'Hello' 2/11 +0",
+          "p1 'world' 2/11 +0",
+          "p1 'Hello world' 2/11 +0"
+        ],
+        "issue2017r.pdf": [
+          "p1 'àâçéèêîïôüœ' 0/1 +0"
+        ],
+        "issue20232.pdf": [
+          "p1 '킜킰' 0/2 +0",
+          "p1 '킔킰' 0/1 +0",
+          "p1 '킣톂' 0/1 +0",
+          "p1 '킴톃' 0/1 +0"
+        ],
+        "issue20453.pdf": [
+          "p1 'ɍɝɥɨɜɚɹɲɥɢɮɨɜɚɥɶɧɚɹɦɚɲɢɧɚ' 0/1 +0"
+        ],
+        "issue20489.pdf": [
+          "p1 'RECORD SCALE' 0/1 +0",
+          "p1 'OF DRAWING' 0/1 +0",
+          "p1 '北斗' 0/1 +0"
+        ],
+        "issue20513.pdf": [
+          "p1 'PARTSSOLUTION' 0/1 +0",
+          "p1 'YOUROne' 0/1 +0",
+          "p1 'PARTSSOLUTION YOUROne' 0/1 +0"
+        ],
+        "issue2391-2.pdf": [
+          "p1 'non' 0/1 +1",
+          "p1 'existant' 0/1 +1",
+          "p1 'base' 0/1 +1",
+          "p1 'font' 0/1 +1",
+          "p1 'existant base' 0/1 +1"
+        ],
+        "issue2840.pdf": [
+          "p1 'Номер' 0/1 +1",
+          "p1 'полиса' 0/1 +1",
+          "p1 'Номер полиса' 0/1 +1"
+        ],
+        "issue2884_reduced.pdf": [
+          "p1 '䋴䋮' 0/1 +0"
+        ],
+        "issue2931.pdf": [
+          "p1 'ipsum' 0/1 +1"
+        ],
+        "issue3205r.pdf": [
+          "p1 'log log' 0/1 +0"
+        ],
+        "issue3323.pdf": [
+          "p1 'THAN' 0/1 +0"
+        ],
+        "issue4402_reduced.pdf": [
+          "p1 'KEY' 0/1 +0",
+          "p1 'INVESTOR' 0/1 +0",
+          "p1 'INFORMATION' 0/1 +0",
+          "p1 'KEY INVESTOR' 0/1 +0"
+        ],
+        "issue4875.pdf": [
+          "p1 'ABC' 0/1 +0"
+        ],
+        "issue5010.pdf": [
+          "p1 '인터' 0/1 +0",
+          "p1 '홍인' 0/1 +0"
+        ],
+        "issue5747.pdf": [
+          "p1 'Lorem ipsum' 5/6 +0"
+        ],
+        "issue5751.pdf": [
+          "p1 'ǡǼǱǺ' 0/1 +0",
+          "p1 'ǓǯǯǱǿǿ' 0/1 +0",
+          "p1 'ǡǼǱǺ ǓǯǯǱǿǿ' 0/1 +0"
+        ],
+        "issue5801.pdf": [
+          "p1 'JRVW' 0/1 +0"
+        ],
+        "issue5874.pdf": [
+          "p1 'ٱĴǎƶơǎƹŎķຊا' 0/1 +0",
+          "p1 'ƹƃơŃ' 0/1 +0",
+          "p1 'Ӓا㦇' 0/2 +0",
+          "p1 'ⰰẍو䆀' 0/1 +0",
+          "p1 '䫑د䗂پດح' 0/1 +0"
+        ],
+        "issue5954.pdf": [
+          "p1 'Issue' 0/1 +0"
+        ],
+        "issue6127.pdf": [
+          "p1 'NOM' 9/10 +1",
+          "p1 'HQGXIRUPXODLUH' 0/1 +0",
+          "p2 'sur' 10/12 +1",
+          "p3 'obligatoire de' 1/2 +0",
+          "p3 'de Les' 0/1 +0"
+        ],
+        "issue6132.pdf": [
+          "p1 'Efficient' 0/6 +0",
+          "p1 'Efficient Arithmetic' 0/1 +0"
+        ],
+        "issue6410.pdf": [
+          "p1 'XXXXXXX XXXXXXX' 1/1 +1",
+          "p1 'XXXXXXXX Policy' 0/2 +1"
+        ],
+        "issue6894.pdf": [
+          "p1 'Arial Bold' 0/1 +0",
+          "p1 'Arial Italic' 0/1 +0",
+          "p1 'Arial Regular' 0/1 +0"
+        ],
+        "issue7439.pdf": [
+          "p1 'Issue' 0/1 +1"
+        ],
+        "issue7901.pdf": [
+          "p1 'Free' 0/1 +0",
+          "p1 'Software' 0/1 +1",
+          "p1 'The Free' 0/1 +0"
+        ],
+        "issue840.pdf": [
+          "p2 'Tuborg Anvil' 0/1 +0"
+        ],
+        "issue8702.pdf": [
+          "p1 'TEST TEST' 18/27 +7",
+          "p1 'TEST TEST' 18/27 +7",
+          "p2 'TEST TEST' 18/27 +7",
+          "p2 'TEST TEST' 18/27 +7"
+        ],
+        "issue918.pdf": [
+          "p1 'Ideology' 4/4 +1"
+        ],
+        "issue9418.pdf": [
+          "p1 'Scale' 0/1 +0",
+          "p1 'Date' 0/3 +0",
+          "p1 'Revision' 0/2 +0",
+          "p1 'Name' 0/3 +0",
+          "p1 'Address' 0/3 +0"
+        ],
+        "issue9534_reduced.pdf": [
+          "p1 'Grande' 0/1 +1",
+          "p1 'il Grande' 0/1 +1"
+        ],
+        "issue9915_reduced.pdf": [
+          "p1 'ISSUE' 0/1 +0"
+        ],
+        "issue9949.pdf": [
+          "p1 'SVIQ' 0/3 +0",
+          "p1 'MTWYQ' 0/3 +0",
+          "p1 'HSPSV' 0/2 +0",
+          "p1 'WMX' 0/2 +0",
+          "p1 'EQIX' 0/2 +0"
+        ],
+        "knockout_groups_test.pdf": [
+          "p1 'alpha Isolated' 0/2 +0"
+        ],
+        "pr12564.pdf": [
+          "p1 'dilworth Email' 0/1 +0"
+        ],
+        "pr4922.pdf": [
+          "p1 'qxd' 0/1 +1",
+          "p1 'Page' 0/1 +1",
+          "p2 'qxd' 0/1 +1",
+          "p2 'Page' 0/1 +1"
+        ],
+        "prefilled_f1040.pdf": [
+          "p1 'Department of' 0/1 +0"
+        ],
+        "recursiveCompositGlyf.pdf": [
+          "p1 'hello' 0/1 +1",
+          "p1 'world' 0/1 +1",
+          "p1 'hello world' 0/1 +1"
+        ],
+        "standard_fonts.pdf": [
+          "p1 'org FONT' 0/1 +0",
+          "p2 'org FONT' 0/1 +0",
+          "p3 'org FONT' 0/1 +0",
+          "p4 'org FONT' 0/1 +0",
+          "p5 'org FONT' 0/1 +0"
+        ],
+        "type3_advance.pdf": [
+          "p1 'AAAAA' 3/4 +1",
+          "p1 'AAAAAA AAAAAAAAAAA' 0/1 +0"
+        ],
+        "vertical_rotated_fallback_glyphs.pdf": [
+          "p1 'ああ' 0/7 +7"
+        ]
+      }
+    },
+    "pdf_oxide": {
+      "total": {
+        "matches": 4337,
+        "found": 3696,
+        "extra": 215
+      },
+      "kinds": {
+        "cjk": {
+          "matches": 124,
+          "found": 66,
+          "extra": 28
+        },
+        "line break": {
+          "matches": 300,
+          "found": 214,
+          "extra": 12
+        },
+        "phrase": {
+          "matches": 1016,
+          "found": 824,
+          "extra": 45
+        },
+        "word": {
+          "matches": 2897,
+          "found": 2592,
+          "extra": 130
+        }
+      },
+      "failed": {
+        "TAMReview.pdf": [
+          "p2 'OverviewoftheTechnologyAcceptanceModel' 0/1 +0",
+          "p2 'andCapabilities' 0/1 +0",
+          "p2 'UseSystem' 0/1 +0",
+          "p2 'Stimulusorganismresponse' 0/1 +0",
+          "p2 'SystemFeatures andCapabilities' 0/1 +0"
+        ],
+        "ThuluthFeatures.pdf": [
+          "p1 'һӍΉʽ' 0/3 +0",
+          "p1 'ϳĄƏɴt' 0/4 +0",
+          "p1 'RUPV' 0/3 +0",
+          "p1 'ȥҧܬɥ' 0/1 +0",
+          "p1 'ϐƚΣ' 0/1 +0"
+        ],
+        "Type3WordSpacing.pdf": [
+          "p1 'abba' 0/6 +0",
+          "p1 'ab ba' 0/6 +0"
+        ],
+        "ZapfDingbats.pdf": [
+          "p1 'document' 2/2 +1",
+          "p2 'RenderX' 0/1 +0",
+          "p2 'XSL' 1/1 +2",
+          "p2 'Test' 1/1 +4",
+          "p2 'Suite' 1/1 +2"
+        ],
+        "annotation-border-styles.pdf": [
+          "p1 'Solid Solid' 0/1 +0",
+          "p1 'Dashed Underline' 0/1 +0"
+        ],
+        "annotation-button-widget.pdf": [
+          "p1 'selected Radio' 0/4 +4",
+          "p1 'checked Radio' 0/1 +0"
+        ],
+        "annotation-caret-ink.pdf": [
+          "p1 'this Ink' 0/1 +0"
+        ],
+        "annotation-freetext.pdf": [
+          "p1 'FreeText' 1/1 +1"
+        ],
+        "annotation-link-text-popup.pdf": [
+          "p1 'org Text' 0/1 +0"
+        ],
+        "annotation-polyline-polygon-without-appearance.pdf": [
+          "p1 'Polygon Polyline' 0/1 +0"
+        ],
+        "annotation-polyline-polygon.pdf": [
+          "p1 'Polygon Polyline' 0/1 +0"
+        ],
+        "annotation-square-circle.pdf": [
+          "p1 'Square Circle' 0/1 +0"
+        ],
+        "annotation-stamp.pdf": [
+          "p1 'Stamp' 1/1 +1"
+        ],
+        "annotation-text-without-popup.pdf": [
+          "p1 'only' 0/1 +0",
+          "p1 'with' 0/1 +0",
+          "p1 'style' 0/1 +0",
+          "p1 'option' 0/1 +0",
+          "p1 'dvipdfmx' 0/1 +0"
+        ],
+        "annotation-underline.pdf": [
+          "p1 'Underline Lorem' 0/1 +0"
+        ],
+        "boundingBox_invalid.pdf": [
+          "p1 'Empty' 0/1 +0",
+          "p1 'MediaBox' 0/1 +0"
+        ],
+        "bug1057544.pdf": [
+          "p1 'also' 0/1 +1",
+          "p1 'reflect' 0/1 +1",
+          "p1 'also an' 0/1 +1"
+        ],
+        "bug1157493.pdf": [
+          "p1 'net' 0/1 +0",
+          "p1 'host' 0/1 +0"
+        ],
+        "bug1539074.1.pdf": [
+          "p1 'xxxxxxxxxxxxx' 0/1 +0",
+          "p1 'xxxxxx' 1/3 +2",
+          "p1 'xxxxxxxxxxxxx xxxxxx' 0/1 +0"
+        ],
+        "bug1539074.pdf": [
+          "p1 'xxxxxxxxxxxxx' 0/1 +0",
+          "p1 'xxxxxxxxxxxxx xxxxxx' 0/1 +0"
+        ],
+        "bug1669099.pdf": [
+          "p1 'Antrag' 0/1 +1",
+          "p1 'der' 0/3 +3",
+          "p1 'für' 0/5 +5",
+          "p1 'erforderlich' 0/1 +1",
+          "p1 'SXXX' 0/1 +1"
+        ],
+        "bug1755507.pdf": [
+          "p1 'hsm' 0/2 +0",
+          "p1 'gmse' 0/2 +0"
+        ],
+        "bug1815476.pdf": [
+          "p1 'año' 1/2 +1",
+          "p1 'con número' 0/1 +1",
+          "p1 'de Idiomas' 0/1 +1",
+          "p1 'Fotocopia del' 1/2 +0"
+        ],
+        "bug2021583.pdf": [
+          "p1 'eYrr' 0/1 +1"
+        ],
+        "bug911034.pdf": [
+          "p1 '⁴⁵⁶' 0/1 +0"
+        ],
+        "bug920426.pdf": [
+          "p1 'Checkliste' 0/1 +1",
+          "p1 'Service' 0/1 +1"
+        ],
+        "bug946506.pdf": [
+          "p1 'Lorem' 0/1 +1",
+          "p1 'interdum' 0/2 +2",
+          "p1 'placerat' 0/1 +1",
+          "p1 'risus' 0/2 +1",
+          "p1 'sed' 0/3 +3"
+        ],
+        "extgstate.pdf": [
+          "p1 'should' 0/1 +1",
+          "p1 'courier' 0/1 +1",
+          "p1 'should be' 0/1 +1"
+        ],
+        "freeculture.pdf": [
+          "p3 'PASS' 0/1 +0",
+          "p3 'PAGES' 0/1 +0",
+          "p3 'xviii' 0/1 +0",
+          "p3 'qxd' 0/1 +0",
+          "p3 'PASS PAGES' 0/1 +0"
+        ],
+        "highlights.pdf": [
+          "p2 'would' 4/5 +1",
+          "p2 'Monitor Record' 0/1 +0",
+          "p3 'that primes' 0/1 +0",
+          "p3 'record st' 0/1 +0"
+        ],
+        "issue11144_reduced.pdf": [
+          "p1 'Group' 0/1 +0",
+          "p1 'and' 0/1 +0",
+          "p1 'weight' 0/2 +0",
+          "p1 'Arrow' 0/1 +0",
+          "p1 'Group it' 0/1 +0"
+        ],
+        "issue11150_reduced.pdf": [
+          "p1 'θθθ' 1/1 +1"
+        ],
+        "issue11549_reduced.pdf": [
+          "p1 'Flags' 0/1 +0",
+          "p1 'and' 0/1 +0",
+          "p1 'paving' 0/1 +0",
+          "p1 'Flags and' 0/1 +0"
+        ],
+        "issue11555.pdf": [
+          "p1 'abc' 0/2 +2",
+          "p1 'あい' 0/2 +2"
+        ],
+        "issue11651.pdf": [
+          "p1 'Hello world' 0/1 +0"
+        ],
+        "issue11718_reduced.pdf": [
+          "p1 'different' 0/1 +0",
+          "p1 'different method' 0/1 +0"
+        ],
+        "issue11915.pdf": [
+          "p1 'Arial Courier' 0/1 +0"
+        ],
+        "issue12120_reduced.pdf": [
+          "p1 'DurÈe' 0/1 +0"
+        ],
+        "issue12295.pdf": [
+          "p1 'rate' 3/4 +1",
+          "p1 'Heart rate' 3/4 +1",
+          "p1 'rate Time' 0/1 +0",
+          "p1 'AM Heart' 0/1 +0"
+        ],
+        "issue12705.pdf": [
+          "p1 'מחלקה' 0/1 +1",
+          "p1 'אגף' 0/1 +1",
+          "p1 'עובד' 0/1 +1"
+        ],
+        "issue12810.pdf": [
+          "p1 'PDFM' 0/1 +1",
+          "p1 'PDF' 0/2 +2",
+          "p1 'EDITOR' 0/1 +1",
+          "p1 'PDFM PDF' 0/1 +1"
+        ],
+        "issue12963.pdf": [
+          "p1 'Knn cw' 0/1 +0"
+        ],
+        "issue13211.pdf": [
+          "p1 'าว และต' 0/1 +0",
+          "p1 'าน ij' 0/1 +0",
+          "p1 'งหมด เท' 0/1 +0",
+          "p1 'ki kk' 0/1 +0",
+          "p1 'ผลบวกของความยาว เส' 0/1 +0"
+        ],
+        "issue1350.pdf": [
+          "p1 'memb' 4/6 +0",
+          "p1 'Fri' 0/1 +0",
+          "p1 'Write' 3/5 +0",
+          "p1 'redemption' 1/2 +0",
+          "p1 'What you' 0/1 +0"
+        ],
+        "issue13916.pdf": [
+          "p1 'ČãþĜåêitpċâýěäéÈËeċâýěäéÈËeČãþĜåêitpãWČSiQ' 0/1 +0",
+          "p1 'DSDODþ' 0/1 +0",
+          "p1 'ČãþĜåêitp' 0/3 +0"
+        ],
+        "issue14046.pdf": [
+          "p1 'כלבלב' 0/1 +1"
+        ],
+        "issue14297.pdf": [
+          "p1 'Consolidated' 2/4 +0",
+          "p1 'Income' 16/17 +0",
+          "p1 'Consolidated Statement' 2/4 +0",
+          "p1 'Total Non' 0/2 +0",
+          "p1 '三菱' 0/2 +0"
+        ],
+        "issue15441.pdf": [
+          "p1 'µDEF' 0/1 +0"
+        ],
+        "issue15443.pdf": [
+          "p1 'ĠğăžŞ' 0/1 +1"
+        ],
+        "issue16263.pdf": [
+          "p1 'OA OB' 0/40 +0"
+        ],
+        "issue16500.pdf": [
+          "p1 'Name Click' 0/1 +0"
+        ],
+        "issue17069.pdf": [
+          "p1 'Test' 1/2 +1",
+          "p1 'test' 1/2 +1",
+          "p1 'pdf' 0/1 +1",
+          "p1 'watermark' 0/1 +1",
+          "p1 'test pdf' 0/1 +1"
+        ],
+        "issue17808.pdf": [
+          "p1 'FAX REASON' 0/1 +0",
+          "p1 'Completion Date' 0/1 +0",
+          "p1 'REASON Completion' 0/1 +0"
+        ],
+        "issue19326.pdf": [
+          "p1 'JPX' 0/1 +0"
+        ],
+        "issue19550.pdf": [
+          "p1 'ɎɅȺɇɐɕɂɉȿɊȿɏɈȾɕ' 0/1 +0"
+        ],
+        "issue19634.pdf": [
+          "p1 'guest' 2/2 +3",
+          "p1 'guestt' 0/1 +0",
+          "p1 'gguuesstt' 0/1 +0",
+          "p1 'gguueesstt' 0/2 +0",
+          "p1 'guest guestt' 0/1 +0"
+        ],
+        "issue19695.pdf": [
+          "p1 'άϭϰ' 0/1 +1"
+        ],
+        "issue19800.pdf": [
+          "p1 'Hello' 7/11 +4",
+          "p1 'world' 7/11 +4",
+          "p1 'Hello world' 7/11 +4"
+        ],
+        "issue19802.pdf": [
+          "p1 'ÄOHFM' 0/1 +0",
+          "p1 'DBNJOï' 0/1 +0",
+          "p1 'FTU' 0/3 +0",
+          "p1 'oCMFHSrE' 0/1 +0",
+          "p1 'ĖPGJF' 0/1 +0"
+        ],
+        "issue19971.pdf": [
+          "p1 'Test' 0/2 +0",
+          "p1 'QA Test' 0/1 +0",
+          "p2 'Font' 7/8 +0",
+          "p2 'Font Name' 0/1 +0",
+          "p2 'Text Size' 0/1 +0"
+        ],
+        "issue20232.pdf": [
+          "p1 '킜킰' 0/2 +0",
+          "p1 '킔킰' 0/1 +0",
+          "p1 '킣톂' 0/1 +0",
+          "p1 '킴톃' 0/1 +0"
+        ],
+        "issue20453.pdf": [
+          "p1 'ɍɝɥɨɜɚɹɲɥɢɮɨɜɚɥɶɧɚɹɦɚɲɢɧɚ' 0/1 +0"
+        ],
+        "issue20489.pdf": [
+          "p1 'RECORD SCALE' 0/1 +0",
+          "p1 'OF DRAWING' 0/1 +0"
+        ],
+        "issue20513.pdf": [
+          "p1 'PARTSSOLUTION' 0/1 +0",
+          "p1 'YOUROne' 0/1 +0",
+          "p1 'Stop' 0/1 +0",
+          "p1 'PARTSSOLUTION YOUROne' 0/1 +0"
+        ],
+        "issue21126.pdf": [
+          "p1 'Reference' 0/1 +0",
+          "p1 'Red' 0/1 +0",
+          "p1 'Red rotated' 0/1 +0"
+        ],
+        "issue2391-2.pdf": [
+          "p1 'base' 0/1 +1",
+          "p1 'font' 0/1 +1"
+        ],
+        "issue269_2.pdf": [
+          "p1 'Name' 0/1 +0",
+          "p1 'Opponent' 0/1 +0",
+          "p1 'My Name' 0/1 +0",
+          "p1 'My Opponent' 0/1 +0"
+        ],
+        "issue2840.pdf": [
+          "p1 'Номер' 0/1 +1",
+          "p1 'полиса' 0/1 +1",
+          "p1 'Номер полиса' 0/1 +1"
+        ],
+        "issue2884_reduced.pdf": [
+          "p1 '䋴䋮' 0/1 +0"
+        ],
+        "issue2948.pdf": [
+          "p1 'This' 2/3 +1",
+          "p1 'div' 0/2 +2",
+          "p1 'haz rounded' 0/1 +0"
+        ],
+        "issue3025.pdf": [
+          "p1 'ã½ãá' 0/1 +1"
+        ],
+        "issue3205r.pdf": [
+          "p1 'log log' 0/1 +0"
+        ],
+        "issue4304.pdf": [
+          "p1 'have' 0/1 +1",
+          "p1 'spaces' 0/1 +1"
+        ],
+        "issue5501.pdf": [
+          "p1 'LEX' 0/1 +1"
+        ],
+        "issue5677.pdf": [
+          "p1 'عذرا' 0/1 +0",
+          "p1 'إشترى' 0/1 +0",
+          "p1 'ماذا' 0/1 +0",
+          "p1 'الس' 0/1 +0",
+          "p1 'إشترى ماذا' 0/1 +0"
+        ],
+        "issue5747.pdf": [
+          "p1 'Helvetica' 0/1 +1",
+          "p1 'elitr' 0/3 +3",
+          "p1 'dolore' 0/6 +6",
+          "p1 'aocusam' 0/1 +1",
+          "p1 'gubergre' 0/1 +1"
+        ],
+        "issue5751.pdf": [
+          "p1 'ǡǼǱǺ' 0/1 +0",
+          "p1 'ǓǯǯǱǿǿ' 0/1 +0",
+          "p1 'ǡǼǱǺ ǓǯǯǱǿǿ' 0/1 +0"
+        ],
+        "issue5801.pdf": [
+          "p1 'ZDUWHN SLĈWHN' 0/1 +0"
+        ],
+        "issue5874.pdf": [
+          "p1 'ٱĴǎƶơǎƹŎķຊا' 0/1 +0",
+          "p1 'ƹƃơŃ' 0/1 +0",
+          "p1 'Ӓا㦇' 0/2 +0",
+          "p1 'ⰰẍو䆀' 0/1 +0",
+          "p1 '䫑د䗂پດح' 0/1 +0"
+        ],
+        "issue6127.pdf": [
+          "p1 'HQGXIRUPXODLUH' 0/1 +0",
+          "p1 'Je vis' 1/2 +0",
+          "p1 'assurance maladie' 3/3 +1",
+          "p1 'naissance ou' 0/1 +0",
+          "p2 'GRAPHILABEL' 0/1 +1"
+        ],
+        "issue6132.pdf": [
+          "p1 'Efficient' 0/6 +0",
+          "p1 'are' 0/6 +6",
+          "p1 'Efficient Arithmetic' 0/1 +0",
+          "p1 'of ECCs' 0/1 +1",
+          "p1 'with Application' 0/1 +1"
+        ],
+        "issue6286.pdf": [
+          "p1 'Example text' 1/2 +0"
+        ],
+        "issue6387.pdf": [
+          "p1 'あの' 1/9 +6",
+          "p1 'あの' 1/9 +6",
+          "p1 'った' 0/9 +5",
+          "p1 'ーヴ' 1/9 +6"
+        ],
+        "issue6410.pdf": [
+          "p1 'XXXXXXX XXXXXXX' 1/1 +2",
+          "p1 'XXXXXXXX Policy' 0/2 +0",
+          "p1 'Address XXXXXXX' 0/1 +0"
+        ],
+        "issue6782.pdf": [
+          "p1 'Our some' 0/1 +0",
+          "p1 'text some' 0/4 +0",
+          "p1 'We some' 0/1 +0"
+        ],
+        "issue6931_reduced.pdf": [
+          "p1 'Geschäftsführender' 0/1 +0"
+        ],
+        "issue7014.pdf": [
+          "p1 'fluid' 0/1 +0"
+        ],
+        "issue7020.pdf": [
+          "p1 'ÀÁÂÃÄÅÆÈÉÊËÌ' 0/1 +1"
+        ],
+        "issue7454.pdf": [
+          "p1 'Signature' 0/2 +0",
+          "p1 'action' 0/1 +0",
+          "p1 'Aussi' 0/1 +0",
+          "p1 'échéances' 0/1 +0",
+          "p1 'tiers' 0/2 +0"
+        ],
+        "issue840.pdf": [
+          "p1 'Raze General' 0/1 +0",
+          "p2 'Friday Main' 0/1 +0",
+          "p2 'Tuborg Anvil' 0/1 +0"
+        ],
+        "issue918.pdf": [
+          "p1 'for' 1/3 +2",
+          "p1 'this the' 0/1 +1",
+          "p1 'er from' 0/1 +1"
+        ],
+        "issue9418.pdf": [
+          "p1 'Scale' 0/1 +0",
+          "p1 'Date' 0/3 +0",
+          "p1 'Revision' 0/2 +0",
+          "p1 'Name' 0/3 +0",
+          "p1 'Address' 0/3 +0"
+        ],
+        "issue9713.pdf": [
+          "p1 'pdf pg' 0/1 +0"
+        ],
+        "issue9940.pdf": [
+          "p1 'Doc Version' 0/1 +0"
+        ],
+        "issue9949.pdf": [
+          "p1 'SVIQ' 0/3 +0",
+          "p1 'MTWYQ' 0/3 +0",
+          "p1 'HSPSV' 0/2 +0",
+          "p1 'WMX' 0/2 +0",
+          "p1 'EQIX' 0/2 +0"
+        ],
+        "javauninstall-7r.pdf": [
+          "p1 'の削' 0/2 +2"
+        ],
+        "knockout_groups_test.pdf": [
+          "p1 'alpha Isolated' 0/2 +0",
+          "p3 'backdrop Nested' 0/2 +2"
+        ],
+        "pr12564.pdf": [
+          "p1 'dilworth Email' 0/1 +0",
+          "p1 'GLC Nov' 0/1 +0"
+        ],
+        "pr4922.pdf": [
+          "p1 'qxd' 0/1 +1",
+          "p1 'Page' 0/1 +1",
+          "p2 'qxd' 0/1 +1",
+          "p2 'Page' 0/1 +1"
+        ],
+        "prefilled_f1040.pdf": [
+          "p1 'Form' 12/13 +1",
+          "p1 'Department of' 0/1 +1",
+          "p1 'SSN See' 0/1 +0",
+          "p2 'No Designee' 0/1 +0",
+          "p2 'occupation Paid' 0/1 +0"
+        ],
+        "radial_gradients.pdf": [
+          "p1 'circles Intersecting' 0/1 +1",
+          "p3 'sides Extend' 0/1 +1",
+          "p3 'only Extend' 0/2 +2",
+          "p4 'true true' 0/2 +0",
+          "p4 'true false' 0/2 +0"
+        ],
+        "recursiveCompositGlyf.pdf": [
+          "p1 'hello' 0/1 +1",
+          "p1 'world' 0/1 +1",
+          "p1 'hello world' 0/1 +1"
+        ],
+        "rotation.pdf": [
+          "p2 'This' 0/1 +1",
+          "p2 'second' 0/2 +2",
+          "p2 'page' 0/1 +1",
+          "p2 'will' 0/1 +1",
+          "p2 'have' 0/1 +1"
+        ],
+        "simpletype3font.pdf": [
+          "p1 'ababab' 0/1 +0"
+        ],
+        "smaskdim.pdf": [
+          "p1 'One Bullet' 0/1 +0"
+        ],
+        "tracemonkey.pdf": [
+          "p2 'would' 4/5 +1",
+          "p2 'Monitor Record' 0/1 +0",
+          "p3 'that primes' 0/1 +0",
+          "p3 'record st' 0/1 +0"
+        ],
+        "type3_advance.pdf": [
+          "p1 'AAAAA' 2/4 +1",
+          "p1 'AAAAAA' 1/2 +1"
+        ],
+        "vertical_rotated_fallback_glyphs.pdf": [
+          "p1 'ああ' 0/7 +1"
+        ]
+      }
+    }
+  }
+}

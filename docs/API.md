@@ -34,6 +34,12 @@ doc.page(1)?.add_invisible_text_runs(&[
     TextRun { text: "line two".into(), font, x: 72.0, y: 685.0, font_size: 11.0, render_mode: 3, color: [0.0; 3] },
 ])?;
 
+// Search: one match per occurrence, one box per line it covers
+let options = SearchOptions::default();   // or .case_sensitive(true).whole_word(true)
+let hits: Vec<TextMatch> = doc.find_text(n, "annual report", &options)?;
+let hits = doc.find_text_all("annual report", &options)?;
+let page: TextPage = doc.text_page(n)?;   // read once, then page.find(query, &options)
+
 // Page structure (no feature gate)
 doc.page_count()                          // u32
 doc.rotate_page(n, degrees)?;             // multiple of 90; accumulates

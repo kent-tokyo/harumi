@@ -224,18 +224,24 @@ pub(crate) fn is_rtl_line(s: &str) -> bool {
 /// Reverse a visually ordered right-to-left line, then restore the order of
 /// embedded runs that are not right-to-left (numbers, Latin words).
 pub(crate) fn visual_to_logical(s: &str) -> String {
-    let reversed: Vec<char> = s.chars().rev().collect();
-    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    visual_to_logical_by(&chars, |&c| c).into_iter().collect()
+}
+
+/// [`visual_to_logical`] for items that carry a character.
+pub(crate) fn visual_to_logical_by<T: Copy>(items: &[T], ch: impl Fn(&T) -> char) -> Vec<T> {
+    let reversed: Vec<T> = items.iter().rev().copied().collect();
+    let mut out = Vec::with_capacity(items.len());
     let mut i = 0;
     while i < reversed.len() {
-        let c = reversed[i];
+        let c = ch(&reversed[i]);
         if is_rtl(c) || c.is_whitespace() {
-            out.push(c);
+            out.push(reversed[i]);
             i += 1;
             continue;
         }
         let start = i;
-        while i < reversed.len() && !is_rtl(reversed[i]) && !reversed[i].is_whitespace() {
+        while i < reversed.len() && !is_rtl(ch(&reversed[i])) && !ch(&reversed[i]).is_whitespace() {
             i += 1;
         }
         out.extend(reversed[start..i].iter().rev());

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Text search with positions: `Document::find_text` and `find_text_all` return
+  each match with its boxes, one per line; `Document::text_page` reads a page
+  once for several searches. Phrases are found across text operators and line
+  breaks (also hyphenated), ligatures and full-width forms match plain letters,
+  and right-to-left, rotated and vertical text are searched. Options:
+  `SearchOptions::case_sensitive` and `whole_word`.
+
 ### Changed
 
 - `extract_page_images` decodes the images of a page on several threads and
@@ -21,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text extraction ignored the `/FontMatrix` of Type3 fonts, so text from TeX
+  (dvips) and similar producers was placed wrongly.
 - Inline image data is no longer read as content operators, which could lose
   the graphics state and misplace all text that followed.
 - Markdown extraction reads the invisible text layer of scanned (OCRed) pages

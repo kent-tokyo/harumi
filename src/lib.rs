@@ -98,6 +98,7 @@ mod markdown;
 mod reading_text;
 mod replace;
 mod resubset;
+mod search;
 mod std_metrics;
 
 #[cfg(feature = "svg")]
@@ -161,6 +162,7 @@ pub use font::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use lazy::FileSource;
 pub use lazy::{ChunkedSource, LazyDocument, RangeSource};
+pub use search::{SearchOptions, TextMatch, TextPage};
 
 #[cfg(feature = "svg")]
 pub use svg::{SvgOptions, svg_to_pdf, svg_to_pdf_with_options};
