@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Saving with compression (`SaveOptions::compact`) compresses streams on
+  several threads when a document has enough of them, with byte-identical
+  output. On 705 real PDFs the total save time is about 14% lower.
+- Function-based (Type 1) shadings are rasterised on several threads, with
+  unchanged pixels. A page filled by one renders in less than half the time.
+- Both use rayon's global thread pool; set `RAYON_NUM_THREADS=1` to keep to one
+  thread.
+
 ### Fixed
 
 - Text extraction: ligature glyph names such as `f_i` and `T_h` are read instead

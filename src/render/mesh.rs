@@ -18,6 +18,8 @@ use super::obj::{Res, num_array};
 const MAX_PIXELS: f32 = 2_000_000.0;
 /// Largest raster side.
 const MAX_SIDE: f32 = 4096.0;
+/// Function-based shadings from this many pixels on are drawn on several threads.
+const PARALLEL_PIXELS: usize = 1 << 14;
 /// Most triangles drawn for one shading.
 const MAX_TRIANGLES: usize = 400_000;
 
@@ -485,9 +487,11 @@ fn function_based(
     };
     let mut canvas = Canvas::new(x0, y0, x1, y1, scale)?;
     let (w, h) = (canvas.w, canvas.h);
-    for py in 0..h {
-        for px in 0..w {
-            let (sx, sy) = canvas.to_space(px as f32 + 0.5, py as f32 + 0.5);
+    let (left, top, s) = (canvas.x0, canvas.y0, canvas.s);
+    // Each pixel depends only on its position, so the rows are independent.
+    let draw_row = |(py, row): (usize, &mut [u8])| {
+        for (px, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (sx, sy) = to_space(left, top, s, px as f32 + 0.5, py as f32 + 0.5);
             let mut p = [tiny_skia::Point::from_xy(sx, sy)];
             inv.map_points(&mut p);
             let (u, v) = (p[0].x, p[0].y);
@@ -499,11 +503,25 @@ fn function_based(
             for (slot, o) in c.iter_mut().zip(out) {
                 *slot = o;
             }
-            let rgba = ctx.rgba(&c);
-            canvas.put(px, py, rgba);
+            *pixel = ctx.rgba(&c);
         }
+    };
+    if w * h >= PARALLEL_PIXELS && rayon::current_num_threads() > 1 {
+        use rayon::prelude::*;
+        canvas
+            .data
+            .par_chunks_mut(w * 4)
+            .enumerate()
+            .for_each(draw_row);
+    } else {
+        canvas.data.chunks_mut(w * 4).enumerate().for_each(draw_row);
     }
     Some(canvas.finish())
+}
+
+/// The shading-space position of canvas pixel `(px, py)`.
+fn to_space(x0: f32, y0: f32, s: f32, px: f32, py: f32) -> (f32, f32) {
+    (x0 + px / s, y0 + py / s)
 }
 
 /// A premultiplied RGBA raster over a shading-space rectangle, with a
@@ -538,10 +556,6 @@ impl Canvas {
             y0: y0 - 1.0 / s,
             s,
         })
-    }
-
-    fn to_space(&self, px: f32, py: f32) -> (f32, f32) {
-        (self.x0 + px / self.s, self.y0 + py / self.s)
     }
 
     fn put(&mut self, x: usize, y: usize, rgba: [u8; 4]) {
