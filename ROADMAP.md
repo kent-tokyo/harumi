@@ -12,25 +12,25 @@ PDF viewer or pixel-identical rendering.
 
 ## Next priorities
 
-1. **Flow performance** — page-tree work is now linear per page (1,000 pages in
-   ~0.1 s release); next, reduce repeated font measurement without changing output.
-2. **CJK write-back evidence** — test varied real PDFs for glyph coverage,
-   replacement counts, resource preservation, extraction, and rendered output.
-3. **SVG visual coverage** — add multi-subpath, transform, baseline, and marker
-   fixtures with raster comparisons.
-4. **Unicode layout** — extend line breaking, vertical writing, and bidi support
+1. **Redaction completeness** — remove text inside `ExtGState` soft mask groups
+   (`issue22489.pdf` still leaves two letters extractable).
+2. **Markdown tables** — `unpdf` leads on opendataloader-bench, mostly on
+   tables; also narrow-column and rotated tables.
+3. **Text decoding** — embedded custom CMaps and fonts without `/ToUnicode`
+   account for most missed search matches.
+4. **CJK write-back evidence** — test varied real PDFs for glyph coverage,
+   replacement counts, resource preservation, extraction and rendered output.
+5. **Unicode layout** — extend line breaking, vertical writing and bidi support
    only with explicit fixtures and bounded claims.
-5. **Renderer compatibility** — keep the pinned Pdfium/Poppler comparison on the
-   705-file corpus (`scripts/check-real-pdf-render-compare.sh`) free of
-   regressions, close the remaining outlier pages, and add Chrome or Acrobat
-   evidence when runtimes are available.
+6. **Renderer compatibility** — keep the pinned Pdfium/Poppler comparison on the
+   705-file corpus free of regressions and close the remaining outlier pages.
 
 ## Evidence policy
 
 Performance, extraction accuracy, visual fidelity, and library fit are reported
 separately. A small fixed corpus is a correctness signal, not a general
-accuracy claim. See [`docs/PDF_ECOSYSTEM.md`](docs/PDF_ECOSYSTEM.md) for the
-comparison contract and evidence status.
+accuracy claim. Results are in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md), the
+comparison rules in [`docs/PDF_ECOSYSTEM.md`](docs/PDF_ECOSYSTEM.md).
 
 ## Completed foundations
 
@@ -40,6 +40,8 @@ comparison contract and evidence status.
 - Bulk extraction, JSON/Markdown handoff, structure audits, and WASM checks
 - Reading-order extraction (`extract_text_ordered`), per-glyph boxes, links,
   outlines, and lazy loading of large or remote files (`LazyDocument`)
+- Text search with positions, image extraction, form filling, redaction and
+  sanitizing
 - Layout-preserving text replacement (`ReplaceOptions::fit_to_original_width`)
 - Pure Rust page rendering (`render`, `render-full`) measured against Pdfium and
   Poppler on real PDFs

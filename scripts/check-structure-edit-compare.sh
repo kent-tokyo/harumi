@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Structure-editing comparison: harumi vs lopdf 0.48 vs pdf_oxide 0.3.78.
+# Structure-editing comparison: harumi vs lopdf 0.48 vs pdf_oxide 0.3.81.
 #
 # Each engine applies the same edits (save unchanged, delete the first page,
 # reverse the pages, append the document to itself, rotate page 1, compact

@@ -9,8 +9,7 @@ default-run = "harumi-real-pdf-extract-compare"
 
 [dependencies]
 harumi = { path = "../.." }
-# 0.3.79 is tagged upstream but was not published to crates.io.
-pdf_oxide = { git = "https://github.com/yfedoseev/pdf_oxide", tag = "v0.3.79", default-features = false }
-unpdf = { version = "=0.59.0", default-features = false }
+pdf_oxide = { version = "=0.3.81", default-features = false }
+unpdf = { version = "=0.64.1", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

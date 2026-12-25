@@ -4,9 +4,9 @@
  "failed_files": [
   "issue9105_other.pdf"
  ],
- "mean_word_f1": 0.8742,
+ "mean_word_f1": 0.8749,
  "scores": {
-  "160F-2019.pdf": 0.9652,
+  "160F-2019.pdf": 1.0,
   "S2.pdf": 1.0,
   "ShowText-ShadingPattern.pdf": 0.96,
   "SimFang-variant.pdf": 0.8333,
@@ -47,7 +47,7 @@
   "bug1675139.pdf": 0.9565,
   "bug1727053.pdf": 1.0,
   "bug1795263.pdf": 1.0,
-  "bug1815476.pdf": 0.9095,
+  "bug1815476.pdf": 0.9868,
   "bug1873345.pdf": 0.9718,
   "bug1974436.pdf": 0.8235,
   "bug847420.pdf": 1.0,
@@ -59,7 +59,7 @@
   "freeculture.pdf": 0.8902,
   "freetext_no_appearance.pdf": 0.0,
   "freetexts.pdf": 1.0,
-  "highlights.pdf": 0.9725,
+  "highlights.pdf": 0.9737,
   "issue1002.pdf": 1.0,
   "issue10175.pdf": 0.0613,
   "issue11045.pdf": 0.8293,
@@ -153,7 +153,7 @@
   "issue840.pdf": 1.0,
   "issue8424.pdf": 1.0,
   "issue8702.pdf": 1.0,
-  "issue918.pdf": 0.9004,
+  "issue918.pdf": 0.9205,
   "issue925.pdf": 1.0,
   "issue9278.pdf": 1.0,
   "issue9291.pdf": 1.0,

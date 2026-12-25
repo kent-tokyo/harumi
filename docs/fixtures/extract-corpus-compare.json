@@ -1,0 +1,44 @@
+{
+ "files": 705,
+ "scored_files": 182,
+ "engines": {
+  "harumi": {
+   "mean_word_f1": 0.8749,
+   "failed_files": [
+    "issue9105_other.pdf"
+   ]
+  },
+  "pdf_oxide": {
+   "mean_word_f1": 0.8705,
+   "failed_files": [
+    "bug1782186.pdf",
+    "bug1815476.pdf",
+    "issue15893_reduced.pdf",
+    "issue17069.pdf",
+    "issue17215.pdf",
+    "issue19484_1.pdf",
+    "issue19484_2.pdf",
+    "issue21579.pdf",
+    "issue3371.pdf",
+    "issue6010_1.pdf",
+    "issue6010_2.pdf",
+    "issue9105_other.pdf",
+    "issue9418.pdf",
+    "saslprep-r6.pdf"
+   ]
+  },
+  "unpdf": {
+   "mean_word_f1": 0.8547,
+   "failed_files": [
+    "bug1782186.pdf",
+    "issue15893_reduced.pdf",
+    "issue21579.pdf",
+    "issue3371.pdf",
+    "issue6010_1.pdf",
+    "issue6010_2.pdf",
+    "issue9105_other.pdf",
+    "saslprep-r6.pdf"
+   ]
+  }
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "files": 696,
+ "engines": {
+  "harumi": {
+   "redacted": 657,
+   "refused": 38,
+   "leaked": 1,
+   "crashed": 0,
+   "leaked_files": [
+    "issue22489.pdf"
+   ]
+  },
+  "pdf_oxide": {
+   "redacted": 313,
+   "refused": 383,
+   "leaked": 0,
+   "crashed": 0,
+   "leaked_files": []
+  }
+ }
+}

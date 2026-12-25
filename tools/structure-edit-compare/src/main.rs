@@ -301,7 +301,7 @@ fn main() {
         engines: BTreeMap::from([
             ("harumi", env!("CARGO_PKG_VERSION").to_string() + " (path)"),
             ("lopdf", "0.48.0".into()),
-            ("pdf_oxide", "0.3.78".into()),
+            ("pdf_oxide", "0.3.81".into()),
         ]),
         summary,
         totals,
@@ -742,6 +742,7 @@ fn run_oxide(op: Op, original: &[u8], tmp: &Path) -> Result<Option<Vec<u8>>, Str
         garbage_collect: false,
         linearize: false,
         encryption: None,
+        object_streams: false,
     };
     let out = match op {
         Op::Roundtrip => doc.save_to_bytes_with_options(plain).map_err(e)?,

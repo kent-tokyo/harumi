@@ -39,27 +39,27 @@
         "overall": 0.798,
         "reading_order": 0.912,
         "tables": 0.496,
-        "headings": 0.542
+        "headings": 0.543
       }
     },
     "unpdf": {
       "all": {
-        "overall": 0.905,
+        "overall": 0.906,
         "reading_order": 0.93,
         "tables": 0.878,
-        "headings": 0.844
+        "headings": 0.849
       },
       "tuned": {
-        "overall": 0.896,
-        "reading_order": 0.924,
+        "overall": 0.899,
+        "reading_order": 0.926,
         "tables": 0.936,
-        "headings": 0.821
+        "headings": 0.829
       },
       "held_out": {
-        "overall": 0.913,
+        "overall": 0.914,
         "reading_order": 0.935,
         "tables": 0.839,
-        "headings": 0.876
+        "headings": 0.878
       }
     }
   }

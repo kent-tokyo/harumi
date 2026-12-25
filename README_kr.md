@@ -49,12 +49,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | 작업 | API 또는 feature |
 |---|---|
 | 텍스트와 좌표 추출 | `extract_text_runs`, `extract_text_chars`, `extract_text_chunks` |
+| 텍스트 검색과 위치 | `find_text`, `find_text_all` |
+| LLM / RAG용 Markdown | `extract_as_markdown` |
 | 읽기 순서와 다단 | `extract_text_ordered`, `detect_text_columns`, `extract_table_cells` |
 | 기존 텍스트 교체 | `replace_text`, `replace_text_preserve_font`, `replace_text_resubset` |
 | 레이아웃을 유지한 교체 | `ReplaceOptions::fit_to_original_width`(같은 줄의 뒤 텍스트는 움직이지 않음) |
 | OCR 검색 레이어 | `add_invisible_text`, `add_invisible_text_runs` |
 | CJK 글꼴 | TrueType/TTC 임베드, 서브셋, ToUnicode |
 | 페이지 조작 | 병합, 분할, 회전, 순서 변경, 북마크, 폼, 메타데이터 |
+| 폼 입력(일본어 등 지원) | `fill_form`, `fill_form_with_font` |
+| 이미지 추출 | `extract_page_images`(`image` feature) |
+| 내용과 숨은 데이터 삭제 | `redact_content`, `sanitize` |
 | 도형·이미지 | `draw`, `image` feature |
 | 보고서·HTML | `flow`, `html` feature |
 | 일괄 추출 | JSON/Markdown, 페이지별 경고 |
@@ -91,6 +96,11 @@ harumi-mcp
 - OpenType CFF 서브셋은 지원하지 않습니다. TrueType 글꼴을 사용하세요.
 - `render` feature로 페이지를 래스터화할 수 있습니다(Pure Rust, WASM 지원). `render-full`은 JPEG 2000 / JBIG2 디코딩과 표준 14 글꼴 대체 글꼴을 추가합니다. Pdfium/Poppler와의 일치도는 실제 PDF 705개로 측정합니다([보고서](docs/fixtures/real-pdf-render-compare.json)). 완전히 같은 출력이 필요하면 Pdfium이나 Poppler를 사용하세요.
 - 복잡한 다단, 회전, 세로쓰기, 이미지 기반 문서는 저장 후 확인하세요.
+
+## 벤치마크
+
+다른 PDF 라이브러리와 비교한 속도와 정확도는 harumi가 뒤지는 항목까지
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md)(영어)에 정리했습니다.
 
 ## 문서와 개발
 

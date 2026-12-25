@@ -51,6 +51,8 @@ doc.save("searchable.pdf")?;
 
 - Position-aware extraction: `extract_text_runs`, per-glyph `extract_text_chars`,
   reading-order `extract_text_ordered`, column and table detection
+- Text search with positions (`find_text`) and Markdown extraction
+- Form filling (also in Japanese), image extraction, redaction and `sanitize`
 - Replacement that keeps the line layout (`ReplaceOptions::fit_to_original_width`)
 - CJK TrueType/TTC embedding with subsetting and ToUnicode maps
 - Optional Pure Rust page rendering (`render`, `render-full`)
@@ -58,6 +60,7 @@ doc.save("searchable.pdf")?;
 ## More Info
 
 - **Full documentation** — [docs.rs/harumi](https://docs.rs/harumi)
+- **Benchmarks** — [comparison with other libraries](https://github.com/kent-tokyo/harumi/blob/main/docs/BENCHMARKS.md)
 - **Live demo** — [Browser annotation editor](https://kent-tokyo.github.io/harumi/) (WASM)
 - **Source code** — [github.com/kent-tokyo/harumi](https://github.com/kent-tokyo/harumi)
 - **License** — MIT OR Apache-2.0
