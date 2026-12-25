@@ -286,6 +286,25 @@ pub(super) fn collect_fonts_verbose(
         .unwrap_or_default()
 }
 
+/// [`collect_fonts`] sharing `cache` with other calls on the same document.
+pub(crate) fn collect_fonts_cached(
+    doc: &lopdf::Document,
+    page_id: ObjectId,
+    cache: &mut FontCache,
+) -> FontMap {
+    collect_fonts_verbose(doc, page_id, &mut Vec::new(), cache)
+}
+
+/// [`collect_fonts_from_resources`] sharing `cache` with other calls on the same
+/// document.
+pub(crate) fn collect_fonts_from_resources_cached(
+    doc: &lopdf::Document,
+    resources_dict: &Dictionary,
+    cache: &mut FontCache,
+) -> FontMap {
+    collect_fonts_from_resources_verbose(doc, resources_dict, &mut Vec::new(), cache)
+}
+
 /// Collect fonts from a resources dictionary directly.
 /// Used by both page-level and Form-XObject font collection.
 pub(crate) fn collect_fonts_from_resources(

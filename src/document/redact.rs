@@ -10,8 +10,8 @@ use super::page::PageHandle;
 use super::structure::{read_annotations, remove_annotation_indices};
 use crate::error::{Error, Result};
 use crate::extract::{
-    collect_fonts_from_resources, page_content_streams, page_geometry, resolve_dict, shown_glyphs,
-    transform_page_point,
+    FontCache, collect_fonts_from_resources_cached, page_content_streams, page_geometry,
+    resolve_dict, shown_glyphs, transform_page_point,
 };
 
 /// How deeply Form XObjects are followed.
@@ -130,6 +130,8 @@ struct Redactor<'a> {
     report: RedactionReport,
     /// Form XObjects rewritten so far.
     forms: usize,
+    /// Fonts read so far; redaction only adds objects, so they stay valid.
+    fonts: FontCache,
 }
 
 /// The rewritten operations of one content stream.
@@ -152,8 +154,8 @@ fn sub_dict(doc: &lopdf::Document, res: &Dictionary, key: &[u8]) -> Option<Dicti
         .cloned()
 }
 
-fn load_fonts(doc: &lopdf::Document, res: &Dictionary) -> Fonts {
-    let info = collect_fonts_from_resources(doc, res);
+fn load_fonts(doc: &lopdf::Document, res: &Dictionary, cache: &mut FontCache) -> Fonts {
+    let info = collect_fonts_from_resources_cached(doc, res, cache);
     let mut unmeasurable = HashSet::new();
     if let Some(fonts) = sub_dict(doc, res, b"Font") {
         for (name, value) in fonts.iter() {
@@ -193,7 +195,7 @@ impl Redactor<'_> {
         let operations = Content::decode_strict(content)
             .map_err(|e| refuse(format!("unreadable content stream ({e})")))?
             .operations;
-        let fonts = load_fonts(self.doc, &resources);
+        let fonts = load_fonts(self.doc, &resources, &mut self.fonts);
         let mut xobjects = sub_dict(self.doc, &resources, b"XObject").unwrap_or_default();
         let extgstates = sub_dict(self.doc, &resources, b"ExtGState").unwrap_or_default();
         let mut stack: Vec<State> = Vec::new();
@@ -211,10 +213,10 @@ impl Redactor<'_> {
         let mut dropped_names: HashSet<Vec<u8>> = HashSet::new();
 
         for op in operations {
-            let name = op.operator.clone();
+            let name = op.operator.as_str();
             let args = &op.operands;
             let mut removed_here = false;
-            match name.as_str() {
+            match name {
                 "q" => stack.push(state.clone()),
                 "Q" => {
                     if let Some(s) = stack.pop() {
@@ -707,6 +709,7 @@ impl PageHandle<'_> {
             areas: areas.clone(),
             report: RedactionReport::default(),
             forms: 0,
+            fonts: FontCache::new(),
         };
         let result = redactor.rewrite(&content, resources, State::default(), 0);
         let mut report = redactor.report;

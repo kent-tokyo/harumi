@@ -33,7 +33,11 @@ pub(crate) fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> 
             .cloned()
             .or_else(|| fi.to_unicode.get(&code).map(|ch| ch.to_string()))
     };
+    // Most text has no ligature and is kept as it is.
     let expand = |mapped: String| {
+        if !mapped.chars().any(|c| ligature_expansion(c).is_some()) {
+            return mapped;
+        }
         let mut out = String::new();
         push_expanding_ligatures(&mut out, &mapped);
         out
@@ -168,7 +172,7 @@ impl GlyphPlacement {
         &self,
         out: &mut Vec<TextChar>,
         fragment: usize,
-        glyphs: &[ShownGlyph],
+        glyphs: &mut [ShownGlyph],
         origin: (f32, f32),
         fi: &FontInfo,
     ) {
@@ -177,7 +181,8 @@ impl GlyphPlacement {
         let (mut tx, mut ty) = (0.0f32, 0.0f32);
         for g in glyphs {
             let (dx, dy) = self.displacement(g, vertical);
-            if let Some(text) = &g.text {
+            // The text moves into the character; only advances are read later.
+            if let Some(text) = g.text.take() {
                 // Em box corners in text space, relative to the glyph origin:
                 // start-bottom, end-bottom, end-top, start-top.
                 let corners = if vertical {
@@ -208,7 +213,7 @@ impl GlyphPlacement {
                 let base = self.to_page(origin, 0.0, 0.0);
                 let font_size = size * ((up.0 - base.0).hypot(up.1 - base.1));
                 out.push(TextChar {
-                    text: text.clone(),
+                    text,
                     origin: [o.0, o.1],
                     advance: (next.0 - o.0).hypot(next.1 - o.1),
                     bbox: quad_bbox(&quad),
