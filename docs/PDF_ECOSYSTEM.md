@@ -6,7 +6,7 @@ jobs and must not be reduced to one ranking.
 
 ## Current position
 
-harumi **v1.34.0** extracts positioned text from existing PDFs and writes translated,
+harumi **v1.35.0** extracts positioned text from existing PDFs and writes translated,
 replaced, or OCR-searchable CJK text back using Pure Rust. The optional `render`
 feature adds a Pure Rust page rasterizer (`Document::render_page`, tiles, shared
 caches; WASM-ready). No build depends on a native PDF runtime.
@@ -298,7 +298,7 @@ pdf_oxide 0.3.81:
 
 | Engine | Stored | Shown | Japanese shown (533 text fields) |
 |---|---|---|---|
-| harumi (this release) | 613 | 613 | 512 (with `fill_form_with_font`) |
+| harumi 1.35.0 | 613 | 613 | 512 (with `fill_form_with_font`) |
 | harumi 1.33.4 | 452 | 38 | 0 |
 | pdf_oxide 0.3.81 | 470 | 468 | 0 (no font option) |
 
