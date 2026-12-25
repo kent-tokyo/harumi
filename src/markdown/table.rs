@@ -626,6 +626,18 @@ fn aligned_grid(words: &[Word], body_top: f32) -> Option<String> {
     if grid.iter().filter(|r| !r[0].is_empty()).count() * 2 < grid.len() {
         return None;
     }
+    // Two columns of running text between page rules look like a table too.
+    let running = |column: usize| {
+        let cells = grid.iter().filter(|r| !r[column].is_empty()).count();
+        let long = grid
+            .iter()
+            .filter(|r| r[column].split_whitespace().count() >= 5)
+            .count();
+        long * 2 > cells
+    };
+    if columns == 2 && rows.len() >= 12 && running(0) && running(1) {
+        return None;
+    }
     let filled = grid.iter().flatten().filter(|c| !c.is_empty()).count();
     let word_count: usize = words.len();
     if grid.len() < 2 || filled * 2 < grid.len() * columns || word_count > 6 * filled {
