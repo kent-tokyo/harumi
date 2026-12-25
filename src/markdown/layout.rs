@@ -321,13 +321,19 @@ fn gutter(items: &[Item], body: f32) -> Option<f32> {
             continue;
         }
         // Labels and numbers beside text are not a second column.
+        // A narrow box of notes beside the text has few words to a line, but
+        // many lines.
         let prose = |v: &[&Item]| {
-            v.iter()
-                .filter(|i| {
-                    matches!(i, Item::Table(_)) || matches!(i, Item::Text(l) if l.words.len() >= 4)
-                })
-                .count()
-                >= 3
+            let long = |least: usize| {
+                v.iter()
+                    .filter(|i| {
+                        matches!(i, Item::Table(_))
+                            || matches!(i, Item::Text(l) if l.words.len() >= least
+                                && l.words.iter().any(|w| w.text.chars().all(char::is_alphabetic)))
+                    })
+                    .count()
+            };
+            long(4) >= 3 || long(2) >= 10
         };
         if !prose(&left) || !prose(&right) {
             continue;
