@@ -632,6 +632,55 @@ fn column_edges(rows: &[Vec<Line>], gap: f32) -> Vec<f32> {
     edges
 }
 
+/// The heights of charts: five or more evenly spaced rules of one width are
+/// the gridlines behind a plot.
+fn plots(horizontal: &[Segment]) -> Vec<(f32, f32)> {
+    let mut rules: Vec<Segment> = horizontal
+        .iter()
+        .copied()
+        .filter(|s| s.to - s.from >= 100.0)
+        .collect();
+    rules.sort_by(|a, b| a.from.total_cmp(&b.from).then(a.at.total_cmp(&b.at)));
+    let mut out = Vec::new();
+    for width in rules.chunk_by(|a, b| {
+        (b.from - a.from).abs() <= SNAP && (b.to - a.to).abs() <= SNAP
+    }) {
+        let mut ys: Vec<f32> = width.iter().map(|s| s.at).collect();
+        ys.sort_by(f32::total_cmp);
+        if ys.len() < 5 {
+            continue;
+        }
+        let step = ys[1] - ys[0];
+        if step > SNAP && ys.windows(2).all(|w| (w[1] - w[0] - step).abs() <= 1.0) {
+            out.push((ys[0], ys[ys.len() - 1]));
+        }
+    }
+    out
+}
+
+/// Whether a line holds only the numbers of a chart.
+fn on_plot(plots: &[(f32, f32)], line: &Line) -> bool {
+    plots
+        .iter()
+        .any(|&(low, high)| line.y > low - line.size && line.y < high + line.size)
+        && !line
+            .words
+            .iter()
+            .any(|w| w.text.chars().any(char::is_alphabetic))
+}
+
+/// A caption or a source note stands between tables, not inside one.
+fn ends_table(line: &Line) -> bool {
+    let mut words = line.words.iter().map(|w| w.text.as_str());
+    match words.next() {
+        Some("Source:" | "Sources:") => true,
+        Some("Table" | "Figure") => words.next().is_some_and(|number| {
+            number.ends_with(['.', ':']) && number.starts_with(|c: char| c.is_ascii_digit())
+        }),
+        _ => false,
+    }
+}
+
 /// Tables with no vertical rules: runs of lines split into aligned columns.
 pub(super) fn aligned(
     all: Vec<Line>,
@@ -640,7 +689,17 @@ pub(super) fn aligned(
     tables: &mut Vec<Table>,
 ) -> Vec<Line> {
     let (horizontal, _) = split_rules(rules);
-    let split: Vec<Vec<Line>> = all.iter().cloned().map(|l| segments(l, starts)).collect();
+    let plots = plots(&horizontal);
+    // Lines of numbers on a chart are its labels: no table starts or runs on
+    // through them.
+    let split: Vec<Vec<Line>> = all
+        .iter()
+        .cloned()
+        .map(|l| {
+            let label = on_plot(&plots, &l);
+            if label { vec![l] } else { segments(l, starts) }
+        })
+        .collect();
     let mut out = Vec::new();
     let mut i = 0;
     while i < all.len() {
@@ -653,6 +712,9 @@ pub(super) fn aligned(
         let mut end = i + 1;
         let mut last_multi = i + 1;
         while end < all.len() && all[end - 1].y - all[end].y <= 2.8 * all[end].size {
+            if on_plot(&plots, &all[end]) || ends_table(&all[end]) {
+                break;
+            }
             if split[end].len() >= 2 {
                 last_multi = end + 1;
             } else if end - last_multi >= 2 {
