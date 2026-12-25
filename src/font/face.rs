@@ -1,27 +1,23 @@
 //! Private font metadata adapter.
 
-use std::{collections::HashMap, fmt, sync::Mutex};
+use std::fmt;
 
 use skrifa::{
     MetadataProvider,
+    charmap::Charmap,
     instance::{LocationRef, Size},
+    metrics::GlyphMetrics,
     raw::FontRef,
 };
 
+/// A parsed font. The character map and the advance table are located once, so
+/// that measuring text does not search the table directory for every glyph.
+#[derive(Clone)]
 pub struct Face<'a> {
     inner: FontRef<'a>,
-    glyph_cache: Mutex<HashMap<char, Option<GlyphId>>>,
-    advance_cache: Mutex<HashMap<u16, Option<u16>>>,
-}
-
-impl Clone for Face<'_> {
-    fn clone(&self) -> Self {
-        Self {
-            inner: self.inner.clone(),
-            glyph_cache: Mutex::new(self.glyph_cache.lock().unwrap().clone()),
-            advance_cache: Mutex::new(self.advance_cache.lock().unwrap().clone()),
-        }
-    }
+    charmap: Charmap<'a>,
+    glyph_metrics: GlyphMetrics<'a>,
+    units_per_em: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,46 +36,32 @@ impl fmt::Display for ParseError {
 
 impl Face<'_> {
     pub fn parse<'a>(data: &'a [u8], face_index: u32) -> Result<Face<'a>, ParseError> {
-        FontRef::from_index(data, face_index)
-            .map(|inner| Face {
-                inner,
-                glyph_cache: Mutex::new(HashMap::new()),
-                advance_cache: Mutex::new(HashMap::new()),
-            })
-            .map_err(|_| ParseError)
+        let inner = FontRef::from_index(data, face_index).map_err(|_| ParseError)?;
+        Ok(Face {
+            charmap: inner.charmap(),
+            glyph_metrics: inner.glyph_metrics(Size::unscaled(), LocationRef::default()),
+            units_per_em: inner
+                .metrics(Size::unscaled(), LocationRef::default())
+                .units_per_em,
+            inner,
+        })
     }
 
     pub fn glyph_index(&self, character: char) -> Option<GlyphId> {
-        if let Some(glyph) = self.glyph_cache.lock().unwrap().get(&character).copied() {
-            return glyph;
-        }
-        let glyph = self
-            .inner
-            .charmap()
+        self.charmap
             .map(character)
             .and_then(|gid| u16::try_from(gid.to_u32()).ok())
-            .map(GlyphId);
-        self.glyph_cache.lock().unwrap().insert(character, glyph);
-        glyph
+            .map(GlyphId)
     }
 
     pub fn units_per_em(&self) -> u16 {
-        self.inner
-            .metrics(Size::unscaled(), LocationRef::default())
-            .units_per_em
+        self.units_per_em
     }
 
     pub fn glyph_hor_advance(&self, glyph: GlyphId) -> Option<u16> {
-        if let Some(advance) = self.advance_cache.lock().unwrap().get(&glyph.0).copied() {
-            return advance;
-        }
-        let advance = self
-            .inner
-            .glyph_metrics(Size::unscaled(), LocationRef::default())
+        self.glyph_metrics
             .advance_width(skrifa::GlyphId::new(glyph.0 as u32))
-            .and_then(|width| u16::try_from(width.round() as i32).ok());
-        self.advance_cache.lock().unwrap().insert(glyph.0, advance);
-        advance
+            .and_then(|width| u16::try_from(width.round() as i32).ok())
     }
 
     pub fn ascender(&self) -> i16 {
