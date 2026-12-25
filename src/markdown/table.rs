@@ -732,10 +732,22 @@ fn table_of(rows: &[Vec<Line>], horizontal: &[Segment]) -> Option<Table> {
             return None;
         }
     }
+    // Where rows are padded apart, lines set solid belong to one cell.
+    let gaps: Vec<f32> = rows.windows(2).map(|w| w[0][0].y - w[1][0].y).collect();
+    let solid = gaps.iter().copied().fold(f32::MAX, f32::min);
+    let padded = solid <= 1.3 * size && gaps.iter().any(|&g| g > 1.45 * solid);
     let mut grid: Vec<Vec<String>> = Vec::new();
     let mut previous_y = f32::MAX;
     for row in rows {
         let close = previous_y - row[0].y <= 1.5 * size;
+        let wrapped = padded
+            && previous_y - row[0].y <= 1.15 * solid
+            && !row.iter().any(|segment| {
+                segment
+                    .words
+                    .iter()
+                    .any(|w| w.text.chars().any(|c| c.is_ascii_digit()))
+            });
         previous_y = row[0].y;
         let mut out = vec![String::new(); columns];
         for segment in row {
@@ -749,7 +761,7 @@ fn table_of(rows: &[Vec<Line>], horizontal: &[Segment]) -> Option<Table> {
         }
         match grid.last_mut() {
             // A wrapped cell: the label column is empty.
-            Some(previous) if out[0].is_empty() && close => {
+            Some(previous) if wrapped || out[0].is_empty() && close => {
                 for (cell, more) in previous.iter_mut().zip(out) {
                     if !more.is_empty() {
                         if !cell.is_empty() {
