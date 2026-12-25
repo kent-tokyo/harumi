@@ -159,7 +159,8 @@ pub(super) fn ruled(mut words: Vec<Word>, rules: &[VectorRule]) -> (Vec<Table>, 
             Some(j) => group.1.push(vertical[j]),
         }
     }
-    for (h, v) in groups.into_values() {
+    for (mut h, v) in groups.into_values() {
+        close_frame(&mut h, &v);
         let ys = snap(h.iter().map(|s| s.at).collect());
         let mut xs: Vec<f32> = v.iter().map(|s| s.at).collect();
         // Tables without side borders end where their rules do.
@@ -189,6 +190,48 @@ pub(super) fn ruled(mut words: Vec<Word>, rules: &[VectorRule]) -> (Vec<Table>, 
         }
     }
     (tables, words)
+}
+
+/// A top or bottom border drawn as part of a frame leaves no rule of its own:
+/// the column borders end where it is.
+fn close_frame(h: &mut Vec<Segment>, v: &[Segment]) {
+    if h.is_empty() || v.len() < 2 {
+        return;
+    }
+    let (from, to) = h.iter().fold((f32::MAX, f32::MIN), |(lo, hi), s| {
+        (lo.min(s.from), hi.max(s.to))
+    });
+    let (lowest, highest) = h.iter().fold((f32::MAX, f32::MIN), |(lo, hi), s| {
+        (lo.min(s.at), hi.max(s.at))
+    });
+    // Every column border runs well past the outermost rule.
+    let bottom = v
+        .iter()
+        .all(|s| s.from < lowest - 8.0)
+        .then(|| v.iter().map(|s| s.from).fold(f32::MAX, f32::min));
+    let top = v
+        .iter()
+        .all(|s| s.to > highest + 8.0)
+        .then(|| v.iter().map(|s| s.to).fold(f32::MIN, f32::max));
+    // Rules far apart next to a short end row enclose many rows that only
+    // the text tells apart.
+    let added: Vec<f32> = bottom
+        .map(|y| lowest - y)
+        .into_iter()
+        .chain(top.map(|y| y - highest))
+        .collect();
+    let mut ys: Vec<f32> = h.iter().map(|s| s.at).collect();
+    ys.sort_by(f32::total_cmp);
+    let widest = ys.windows(2).map(|w| w[1] - w[0]).fold(0.0, f32::max);
+    if added.iter().any(|&height| widest > 3.0 * height) {
+        return;
+    }
+    h.extend(
+        bottom
+            .into_iter()
+            .chain(top)
+            .map(|at| Segment { at, from, to }),
+    );
 }
 
 /// Adds row boundaries where rows are set apart by shading, not by rules:
@@ -336,7 +379,19 @@ fn grid(words: &[Word], xs: &[f32], ys: &[f32], h: &[Segment], v: &[Segment]) ->
             .iter()
             .flatten()
             .all(|c| !c.text.chars().any(char::is_alphabetic));
-    (filled >= 3 && filled * 3 >= total && !chart).then(|| render(&table))
+    (filled >= 3 && filled * 3 >= total && !chart && !contents(&table)).then(|| render(&table))
+}
+
+/// A ruled contents page: entries beside page numbers that only rise.
+fn contents(table: &[Vec<Cell>]) -> bool {
+    if table.iter().any(|row| row.len() != 2) {
+        return false;
+    }
+    let pages: Vec<u32> = table
+        .iter()
+        .filter_map(|row| row[1].text.parse().ok())
+        .collect();
+    pages.len() >= 5 && pages.len() + 1 >= table.len() && pages.windows(2).all(|w| w[0] < w[1])
 }
 
 fn render(table: &[Vec<Cell>]) -> String {
@@ -588,7 +643,7 @@ fn aligned_grid(words: &[Word], body_top: f32) -> Option<String> {
                 .collect()
         })
         .collect();
-    Some(render(&cells))
+    (!contents(&cells)).then(|| render(&cells))
 }
 
 /// Middles of the x ranges that no span covers, wider than `gap`.
@@ -632,6 +687,55 @@ fn column_edges(rows: &[Vec<Line>], gap: f32) -> Vec<f32> {
     edges
 }
 
+/// The heights of charts: five or more evenly spaced rules of one width are
+/// the gridlines behind a plot.
+fn plots(horizontal: &[Segment]) -> Vec<(f32, f32)> {
+    let mut rules: Vec<Segment> = horizontal
+        .iter()
+        .copied()
+        .filter(|s| s.to - s.from >= 100.0)
+        .collect();
+    rules.sort_by(|a, b| a.from.total_cmp(&b.from).then(a.at.total_cmp(&b.at)));
+    let mut out = Vec::new();
+    for width in
+        rules.chunk_by(|a, b| (b.from - a.from).abs() <= SNAP && (b.to - a.to).abs() <= SNAP)
+    {
+        let mut ys: Vec<f32> = width.iter().map(|s| s.at).collect();
+        ys.sort_by(f32::total_cmp);
+        if ys.len() < 5 {
+            continue;
+        }
+        let step = ys[1] - ys[0];
+        if step > SNAP && ys.windows(2).all(|w| (w[1] - w[0] - step).abs() <= 1.0) {
+            out.push((ys[0], ys[ys.len() - 1]));
+        }
+    }
+    out
+}
+
+/// Whether a line holds only the numbers of a chart.
+fn on_plot(plots: &[(f32, f32)], line: &Line) -> bool {
+    plots
+        .iter()
+        .any(|&(low, high)| line.y > low - line.size && line.y < high + line.size)
+        && !line
+            .words
+            .iter()
+            .any(|w| w.text.chars().any(char::is_alphabetic))
+}
+
+/// A caption or a source note stands between tables, not inside one.
+fn ends_table(line: &Line) -> bool {
+    let mut words = line.words.iter().map(|w| w.text.as_str());
+    match words.next() {
+        Some("Source:" | "Sources:") => true,
+        Some("Table" | "Figure") => words.next().is_some_and(|number| {
+            number.ends_with(['.', ':']) && number.starts_with(|c: char| c.is_ascii_digit())
+        }),
+        _ => false,
+    }
+}
+
 /// Tables with no vertical rules: runs of lines split into aligned columns.
 pub(super) fn aligned(
     all: Vec<Line>,
@@ -640,7 +744,17 @@ pub(super) fn aligned(
     tables: &mut Vec<Table>,
 ) -> Vec<Line> {
     let (horizontal, _) = split_rules(rules);
-    let split: Vec<Vec<Line>> = all.iter().cloned().map(|l| segments(l, starts)).collect();
+    let plots = plots(&horizontal);
+    // Lines of numbers on a chart are its labels: no table starts or runs on
+    // through them.
+    let split: Vec<Vec<Line>> = all
+        .iter()
+        .cloned()
+        .map(|l| {
+            let label = on_plot(&plots, &l);
+            if label { vec![l] } else { segments(l, starts) }
+        })
+        .collect();
     let mut out = Vec::new();
     let mut i = 0;
     while i < all.len() {
@@ -653,6 +767,9 @@ pub(super) fn aligned(
         let mut end = i + 1;
         let mut last_multi = i + 1;
         while end < all.len() && all[end - 1].y - all[end].y <= 2.8 * all[end].size {
+            if on_plot(&plots, &all[end]) || ends_table(&all[end]) {
+                break;
+            }
             if split[end].len() >= 2 {
                 last_multi = end + 1;
             } else if end - last_multi >= 2 {
@@ -800,6 +917,9 @@ fn table_of(rows: &[Vec<Line>], horizontal: &[Segment]) -> Option<Table> {
                 .collect()
         })
         .collect();
+    if contents(&cells) {
+        return None;
+    }
     Some(Table {
         x0: edges[0],
         x1: edges[columns],

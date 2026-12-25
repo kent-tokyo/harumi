@@ -4,22 +4,22 @@
   "engines": {
     "harumi": {
       "all": {
-        "overall": 0.892,
-        "reading_order": 0.925,
-        "tables": 0.783,
-        "headings": 0.836
+        "overall": 0.9,
+        "reading_order": 0.931,
+        "tables": 0.818,
+        "headings": 0.845
       },
       "tuned": {
-        "overall": 0.902,
-        "reading_order": 0.927,
+        "overall": 0.906,
+        "reading_order": 0.932,
         "tables": 0.925,
-        "headings": 0.84
+        "headings": 0.845
       },
       "held_out": {
-        "overall": 0.882,
-        "reading_order": 0.922,
-        "tables": 0.687,
-        "headings": 0.831
+        "overall": 0.895,
+        "reading_order": 0.931,
+        "tables": 0.746,
+        "headings": 0.845
       }
     },
     "pdf_oxide": {

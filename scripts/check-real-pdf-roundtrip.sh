@@ -22,13 +22,27 @@ if [[ -z "${CORPUS_DIR:-}" ]]; then
     CORPUS_DIR="${HARUMI_CORPUS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/harumi/real-pdf-corpus}"
     mkdir -p "$CORPUS_DIR"
     python3 - "$manifest" "$CORPUS_DIR" <<'PY'
-import hashlib, json, pathlib, sys, urllib.request
+import hashlib, json, pathlib, sys, time, urllib.error, urllib.request
+
+def fetch(url):
+    # The corpus host now and then answers 503 or 429 when it is busy.
+    for attempt in range(5):
+        try:
+            return urllib.request.urlopen(url, timeout=60).read()
+        except urllib.error.HTTPError as error:
+            if attempt == 4 or error.code != 429 and error.code < 500:
+                raise
+        except urllib.error.URLError:
+            if attempt == 4:
+                raise
+        time.sleep(10 * 2**attempt)
+
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
 out = pathlib.Path(sys.argv[2])
 for entry in manifest["files"]:
     path = out / entry["name"]
     if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
-        data = urllib.request.urlopen(manifest["source"] + entry["name"], timeout=60).read()
+        data = fetch(manifest["source"] + entry["name"])
         digest = hashlib.sha256(data).hexdigest()
         if digest != entry["sha256"]:
             sys.exit(f"checksum mismatch for {entry['name']}: {digest}")
