@@ -226,7 +226,12 @@ fn close_frame(h: &mut Vec<Segment>, v: &[Segment]) {
     if added.iter().any(|&height| widest > 3.0 * height) {
         return;
     }
-    h.extend(bottom.into_iter().chain(top).map(|at| Segment { at, from, to }));
+    h.extend(
+        bottom
+            .into_iter()
+            .chain(top)
+            .map(|at| Segment { at, from, to }),
+    );
 }
 
 /// Adds row boundaries where rows are set apart by shading, not by rules:
@@ -386,9 +391,7 @@ fn contents(table: &[Vec<Cell>]) -> bool {
         .iter()
         .filter_map(|row| row[1].text.parse().ok())
         .collect();
-    pages.len() >= 5
-        && pages.len() + 1 >= table.len()
-        && pages.windows(2).all(|w| w[0] < w[1])
+    pages.len() >= 5 && pages.len() + 1 >= table.len() && pages.windows(2).all(|w| w[0] < w[1])
 }
 
 fn render(table: &[Vec<Cell>]) -> String {
@@ -640,7 +643,7 @@ fn aligned_grid(words: &[Word], body_top: f32) -> Option<String> {
                 .collect()
         })
         .collect();
-    Some(render(&cells))
+    (!contents(&cells)).then(|| render(&cells))
 }
 
 /// Middles of the x ranges that no span covers, wider than `gap`.
@@ -694,9 +697,9 @@ fn plots(horizontal: &[Segment]) -> Vec<(f32, f32)> {
         .collect();
     rules.sort_by(|a, b| a.from.total_cmp(&b.from).then(a.at.total_cmp(&b.at)));
     let mut out = Vec::new();
-    for width in rules.chunk_by(|a, b| {
-        (b.from - a.from).abs() <= SNAP && (b.to - a.to).abs() <= SNAP
-    }) {
+    for width in
+        rules.chunk_by(|a, b| (b.from - a.from).abs() <= SNAP && (b.to - a.to).abs() <= SNAP)
+    {
         let mut ys: Vec<f32> = width.iter().map(|s| s.at).collect();
         ys.sort_by(f32::total_cmp);
         if ys.len() < 5 {
@@ -914,6 +917,9 @@ fn table_of(rows: &[Vec<Line>], horizontal: &[Segment]) -> Option<Table> {
                 .collect()
         })
         .collect();
+    if contents(&cells) {
+        return None;
+    }
     Some(Table {
         x0: edges[0],
         x1: edges[columns],
