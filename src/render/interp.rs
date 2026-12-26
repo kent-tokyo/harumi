@@ -159,6 +159,8 @@ pub(crate) struct Renderer<'a> {
     pub(crate) placeholder: bool,
     /// Rasterised glyph coverage, keyed by font, glyph, device matrix and
     /// quarter-pixel offset (see `text.rs`).
+    /// Parsed gradient shadings: pages may paint one thousands of times.
+    shadings: HashMap<ShadingKey, shading::ParsedShading>,
     /// Soft masks already rendered, keyed by mask dictionary, CTM and
     /// target size: documents often set the same `/SMask` many times.
     soft_masks: HashMap<(usize, [u32; 6], u32, u32), Arc<Mask>>,
@@ -166,6 +168,13 @@ pub(crate) struct Renderer<'a> {
     combined_mask: std::cell::RefCell<Option<CombinedMask>>,
     pub(crate) glyph_masks: HashMap<super::text::GlyphKey, Option<Arc<super::text::GlyphMask>>>,
 }
+
+/// A shading's object, the bits of its device scale and the resource
+/// dictionaries its colour space names are looked up in.
+type ShadingKey = (ObjectId, u32, usize, usize);
+
+/// Gradient shadings kept per render.
+const MAX_CACHED_SHADINGS: usize = 4096;
 
 fn to_ts(m: &[f32]) -> Transform {
     Transform::from_row(m[0], m[1], m[2], m[3], m[4], m[5])
@@ -487,6 +496,7 @@ impl<'a> Renderer<'a> {
             cache,
             jpeg_shrink: 1,
             placeholder: false,
+            shadings: HashMap::new(),
             soft_masks: HashMap::new(),
             combined_mask: Default::default(),
             glyph_masks: HashMap::new(),
@@ -1424,6 +1434,31 @@ impl<'a> Renderer<'a> {
         self.gs.soft_mask = Some(mask);
     }
 
+    /// [`shading::parse`] with the gradients of indirect objects kept.
+    fn shading(
+        &mut self,
+        obj: &Object,
+        resources: &Resources<'a>,
+        scale: f32,
+    ) -> Option<shading::ParsedShading> {
+        let address = |d: Option<&Dictionary>| d.map_or(0, |d| std::ptr::from_ref(d) as usize);
+        let key = obj.as_reference().ok().map(|id| {
+            let (dict, parent) = (address(resources.dict), address(resources.parent));
+            (id, scale.to_bits(), dict, parent)
+        });
+        if let Some(cached) = key.and_then(|k| self.shadings.get(&k)) {
+            return Some(cached.gradient_copy());
+        }
+        let parsed = shading::parse(&self.res, resources, obj, 1.0, scale)?;
+        if let Some(key) = key
+            && parsed.raster.is_none()
+            && self.shadings.len() < MAX_CACHED_SHADINGS
+        {
+            self.shadings.insert(key, parsed.gradient_copy());
+        }
+        Some(parsed)
+    }
+
     fn pattern_paint(&mut self, obj: &'a Object, frame: Frame<'a>, tint: [f32; 3]) -> PaintSrc {
         let res = self.res;
         let Some(dict) = res.dict(obj) else {
@@ -1436,13 +1471,7 @@ impl<'a> Renderer<'a> {
                 let Some(sh_obj) = dict.get(b"Shading").ok() else {
                     return PaintSrc::Solid(Some([0.5, 0.5, 0.5]));
                 };
-                match shading::parse(
-                    &res,
-                    &frame.resources,
-                    sh_obj,
-                    1.0,
-                    transform_scale(transform),
-                ) {
+                match self.shading(sh_obj, &frame.resources, transform_scale(transform)) {
                     Some(parsed) => {
                         if parsed.approximate {
                             self.warn(
@@ -1568,10 +1597,8 @@ impl<'a> Renderer<'a> {
         if self.is_hidden() {
             return;
         }
-        let res = self.res;
         let ctm = self.gs.ctm;
-        let Some(parsed) = shading::parse(&res, &frame.resources, obj, 1.0, transform_scale(ctm))
-        else {
+        let Some(parsed) = self.shading(obj, &frame.resources, transform_scale(ctm)) else {
             self.warn(Some("sh"), "unsupported shading");
             return;
         };

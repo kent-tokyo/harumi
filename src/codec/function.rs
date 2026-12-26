@@ -236,19 +236,29 @@ impl Function {
     /// Evaluate the function. The output length is the function's output
     /// dimension (it may be empty for a malformed function).
     pub(crate) fn eval(&self, input: &[f32]) -> Vec<f32> {
+        let mut out = Vec::new();
+        self.eval_into(input, &mut out);
+        out
+    }
+
+    /// [`Function::eval`], appending to `out` so that per-pixel callers can
+    /// reuse one buffer.
+    pub(crate) fn eval_into(&self, input: &[f32], out: &mut Vec<f32>) {
         match self {
-            Function::Array(fs) => fs.iter().flat_map(|f| f.eval(input)).collect(),
+            Function::Array(fs) => {
+                for f in fs {
+                    f.eval_into(input, out);
+                }
+            }
             Function::Exponential { domain, c0, c1, n } => {
                 let x = clamp(input.first().copied().unwrap_or(0.0), *domain);
                 let xn = x.powf(*n);
                 let len = c0.len().max(c1.len());
-                (0..len)
-                    .map(|i| {
-                        let a = c0.get(i).copied().unwrap_or(0.0);
-                        let b = c1.get(i).copied().unwrap_or(1.0);
-                        a + xn * (b - a)
-                    })
-                    .collect()
+                out.extend((0..len).map(|i| {
+                    let a = c0.get(i).copied().unwrap_or(0.0);
+                    let b = c1.get(i).copied().unwrap_or(1.0);
+                    a + xn * (b - a)
+                }));
             }
             Function::Stitching {
                 domain,
@@ -266,7 +276,7 @@ impl Function {
                     bounds[k]
                 };
                 let e = encode[k];
-                functions[k].eval(&[interp(x, lo, hi, e[0], e[1])])
+                functions[k].eval_into(&[interp(x, lo, hi, e[0], e[1])], out);
             }
             Function::Sampled {
                 domain,
@@ -293,38 +303,53 @@ impl Function {
                     let e = interp(x, domain[i][0], domain[i][1], encode[i][0], encode[i][1]);
                     *slot = e.clamp(0.0, (size[i] - 1) as f32);
                 }
-                let mut out = vec![0.0f32; n_out];
+                let start = out.len();
+                out.resize(start + n_out, 0.0);
+                let out = &mut out[start..];
+                // Each axis' lower grid point, its weights and the offsets of
+                // the two points, once for all corners.
+                let mut axes = [([0usize; 2], [0.0f32; 2]); 8];
+                let mut stride = 1usize;
+                for (axis, (&at, &len)) in axes.iter_mut().zip(idx.iter().zip(size)) {
+                    // `at` is not negative, so truncation is the floor.
+                    let lo = at as usize;
+                    let frac = at - lo as f32;
+                    *axis = (
+                        [lo * stride, (lo + 1).min(len - 1) * stride],
+                        [1.0 - frac, frac],
+                    );
+                    stride *= len;
+                }
                 // Multilinear interpolation over the 2^m surrounding corners.
                 for corner in 0..(1usize << m) {
                     let mut weight = 1.0f32;
                     let mut offset = 0usize;
-                    let mut stride = 1usize;
-                    for i in 0..m {
-                        let lo = idx[i].floor() as usize;
-                        let frac = idx[i] - lo as f32;
-                        let use_hi = (corner >> i) & 1 == 1;
-                        let pos = if use_hi {
-                            weight *= frac;
-                            (lo + 1).min(size[i] - 1)
-                        } else {
-                            weight *= 1.0 - frac;
-                            lo
-                        };
-                        offset += pos * stride;
-                        stride *= size[i];
+                    for (i, (offsets, weights)) in axes[..m].iter().enumerate() {
+                        let side = (corner >> i) & 1;
+                        weight *= weights[side];
+                        offset += offsets[side];
                     }
                     if weight == 0.0 {
                         continue;
                     }
-                    for (j, o) in out.iter_mut().enumerate() {
-                        *o += weight * samples.get(offset * n_out + j).copied().unwrap_or(0.0);
+                    let first = offset * n_out;
+                    match samples.get(first..first + n_out) {
+                        Some(values) => {
+                            for (o, &v) in out.iter_mut().zip(values) {
+                                *o += weight * v;
+                            }
+                        }
+                        None => {
+                            for (j, o) in out.iter_mut().enumerate() {
+                                *o += weight * samples.get(first + j).copied().unwrap_or(0.0);
+                            }
+                        }
                     }
                 }
                 for (j, v) in out.iter_mut().enumerate() {
                     let d = decode.get(j).copied().unwrap_or([0.0, 1.0]);
                     *v = clamp(d[0] + *v * (d[1] - d[0]), range[j]);
                 }
-                out
             }
             Function::PostScript { domain, range, ops } => {
                 // Room for a typical program: growing the stack reallocates,
@@ -334,18 +359,18 @@ impl Function {
                     PsVal::Num(clamp(x, domain.get(i).copied().unwrap_or([0.0, 1.0])) as f64)
                 }));
                 let mut budget = 100_000u32;
-                if run_ps(ops, &mut stack, &mut budget).is_none() {
-                    return vec![0.0; range.len()];
-                }
                 let n = range.len();
+                let at = out.len();
+                if run_ps(ops, &mut stack, &mut budget).is_none() {
+                    out.resize(at + n, 0.0);
+                    return;
+                }
                 let start = stack.len().saturating_sub(n);
-                let mut out = Vec::with_capacity(n);
                 out.extend(stack[start..].iter().map(|v| v.num() as f32));
-                out.resize(n, 0.0);
-                for (v, &r) in out.iter_mut().zip(range) {
+                out.resize(at + n, 0.0);
+                for (v, &r) in out[at..].iter_mut().zip(range) {
                     *v = clamp(*v, r);
                 }
-                out
             }
         }
     }

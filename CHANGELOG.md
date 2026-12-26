@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- Tiled JPEG 2000 images are decoded one tile per thread (about 55% faster to render or extract).
+- Large image masks and 1- to 8-bit images are converted on several threads (up to 50% faster on pages with very large masks).
+- A gradient shading painted many times on a page is parsed once (about 35% faster on such pages).
+- Faster sampled functions and CMYK conversion.
+
 ## [1.36.3] — 2026-12-26
 
 ### Security

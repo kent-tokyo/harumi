@@ -490,6 +490,7 @@ fn function_based(
     let (left, top, s) = (canvas.x0, canvas.y0, canvas.s);
     // Each pixel depends only on its position, so the rows are independent.
     let draw_row = |(py, row): (usize, &mut [u8])| {
+        let mut out = Vec::new();
         for (px, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (sx, sy) = to_space(left, top, s, px as f32 + 0.5, py as f32 + 0.5);
             let mut p = [tiny_skia::Point::from_xy(sx, sy)];
@@ -498,9 +499,10 @@ fn function_based(
             if u < domain[0] || u > domain[1] || v < domain[2] || v > domain[3] {
                 continue;
             }
-            let out = function.eval(&[u, v]);
+            out.clear();
+            function.eval_into(&[u, v], &mut out);
             let mut c = [0f32; 8];
-            for (slot, o) in c.iter_mut().zip(out) {
+            for (slot, &o) in c.iter_mut().zip(&out) {
                 *slot = o;
             }
             *pixel = ctx.rgba(&c);

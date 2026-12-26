@@ -26,6 +26,18 @@ pub(crate) struct ParsedShading {
     pub(crate) bbox: Option<[f32; 4]>,
 }
 
+impl ParsedShading {
+    /// A copy of a shading without a raster (a raster is not copied).
+    pub(crate) fn gradient_copy(&self) -> ParsedShading {
+        ParsedShading {
+            shader: self.shader.clone(),
+            raster: None,
+            approximate: self.approximate,
+            bbox: self.bbox,
+        }
+    }
+}
+
 fn rgba(cs: &ColorSpace, comps: &[f32], alpha: f32) -> Color {
     let [r, g, b] = cs.to_rgb(comps).unwrap_or([0.0, 0.0, 0.0]);
     Color::from_rgba(r, g, b, alpha).unwrap_or(Color::BLACK)
