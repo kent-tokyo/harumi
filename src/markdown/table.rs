@@ -178,6 +178,7 @@ pub(super) fn ruled(mut words: Vec<Word>, rules: &[VectorRule]) -> (Vec<Table>, 
         });
         words = rest;
         let (ys, h) = split_bands(&inside, &xs, ys, h);
+        let (xs, v) = split_figures(&inside, xs, v);
         match grid(&inside, &xs, &ys, &h, &v) {
             Some(markdown) => tables.push(Table {
                 x0,
@@ -294,6 +295,58 @@ fn split_bands(
     ys.extend(extra);
     ys.sort_by(f32::total_cmp);
     (ys, h)
+}
+
+/// Adds column borders inside a column that holds several columns of figures
+/// with no rule between them.
+fn split_figures(
+    words: &[Word],
+    mut xs: Vec<f32>,
+    mut v: Vec<Segment>,
+) -> (Vec<f32>, Vec<Segment>) {
+    let figure = |w: &Word| {
+        w.text.chars().any(|c| c.is_ascii_digit()) && !w.text.chars().any(char::is_alphabetic)
+    };
+    let mut extra = Vec::new();
+    for band in xs.windows(2) {
+        let column: Vec<Word> = words
+            .iter()
+            .filter(|w| {
+                let x = (w.x0 + w.x1) / 2.0;
+                x >= band[0] && x < band[1]
+            })
+            .cloned()
+            .collect();
+        let rows = lines(column);
+        let figures: Vec<&Line> = rows
+            .iter()
+            .filter(|l| l.words.len() > 1 && l.words.iter().all(figure))
+            .collect();
+        if figures.len() < 4 || figures.len() * 10 < rows.len() * 7 {
+            continue;
+        }
+        let top = figures
+            .iter()
+            .map(|l| l.y + l.size)
+            .fold(f32::MIN, f32::max);
+        let bottom = figures.iter().map(|l| l.y).fold(f32::MAX, f32::min);
+        extra.extend(
+            crossed_gaps(&figures, 0.6 * figures[0].size)
+                .into_iter()
+                .map(|at| Segment {
+                    at,
+                    from: bottom - 1.0,
+                    to: top,
+                }),
+        );
+    }
+    // Keep the grid small enough to fill cell by cell.
+    if (xs.len() + extra.len()) <= 64 {
+        xs.extend(extra.iter().map(|s| s.at));
+        xs.sort_by(f32::total_cmp);
+        v.extend(extra);
+    }
+    (xs, v)
 }
 
 /// A cell of the output table: its text and how far it spans.
@@ -682,9 +735,9 @@ fn column_gaps(sorted: &[(f32, f32)], gap: f32) -> Vec<f32> {
     edges
 }
 
-/// Column gaps that at most one line in eight reaches across.
+/// Column gaps that at most one line in six reaches across.
 fn crossed_gaps(lines: &[&Line], gap: f32) -> Vec<f32> {
-    let allowed = lines.len() / 8;
+    let allowed = lines.len() / 6;
     let mut ends: Vec<(f32, i32)> = Vec::new();
     for line in lines {
         let mut spans: Vec<(f32, f32)> = line.words.iter().map(|w| (w.x0, w.x1)).collect();
@@ -748,6 +801,22 @@ fn column_edges(rows: &[Vec<Line>], gap: f32) -> Vec<f32> {
         end = end.max(to);
     }
     edges.push(end);
+    let whole: Vec<Line> = rows
+        .iter()
+        .map(|r| Line::new(r.iter().flat_map(|l| l.words.clone()).collect()))
+        .collect();
+    let through = crossed_gaps(&whole.iter().collect::<Vec<_>>(), gap);
+    // Only among figures: beside prose such a gap is just the next column.
+    let words = whole.iter().map(|l| l.words.len()).sum::<usize>();
+    let figures = whole
+        .iter()
+        .flat_map(|l| &l.words)
+        .filter(|w| w.text.chars().any(|c| c.is_ascii_digit()))
+        .count();
+    if through.len() + 2 > edges.len() && figures * 4 >= words {
+        let first = edges[0];
+        edges = [vec![first], through, vec![end]].concat();
+    }
     edges
 }
 
