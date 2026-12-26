@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Markdown extraction keeps two columns apart when the gutter between them is
+  narrow, or when a wide block above or below hid it.
+- Markdown extraction separates words set closer together.
+
 ## [1.36.2] — 2026-12-26
 
 ### Changed

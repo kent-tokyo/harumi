@@ -1,6 +1,6 @@
 //! Tables drawn with ruled lines, or aligned in columns.
 
-use super::layout::{Line, Word, lines, segments};
+use super::layout::{Line, River, Word, lines, segments};
 use super::text::{join, line_text};
 use crate::VectorRule;
 
@@ -873,6 +873,7 @@ fn ends_table(line: &Line) -> bool {
 pub(super) fn aligned(
     all: Vec<Line>,
     starts: &[f32],
+    rivers: &[River],
     rules: &[VectorRule],
     tables: &mut Vec<Table>,
 ) -> Vec<Line> {
@@ -885,7 +886,11 @@ pub(super) fn aligned(
         .cloned()
         .map(|l| {
             let label = on_plot(&plots, &l);
-            if label { vec![l] } else { segments(l, starts) }
+            if label {
+                vec![l]
+            } else {
+                segments(l, starts, rivers)
+            }
         })
         .collect();
     let mut out = Vec::new();
