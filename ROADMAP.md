@@ -1,6 +1,6 @@
 # harumi roadmap
 
-Current release: **v1.36.0**. This file is the short public roadmap; release
+Current release: **v1.36.1**. This file is the short public roadmap; release
 history lives in [`CHANGELOG.md`](CHANGELOG.md), and implementation contracts
 live in the tests and fixture documents.
 
@@ -12,8 +12,8 @@ PDF viewer or pixel-identical rendering.
 
 ## Next priorities
 
-1. **Redaction completeness** — remove text inside `ExtGState` soft mask groups
-   (`issue22489.pdf` still leaves two letters extractable).
+1. **Redaction completeness** — remove text inside tiling patterns, which
+   `redact_content` does not look into.
 2. **Markdown tables** — `unpdf` leads on opendataloader-bench, mostly on
    tables; also narrow-column and rotated tables.
 3. **Text decoding** — embedded custom CMaps and fonts without `/ToUnicode`

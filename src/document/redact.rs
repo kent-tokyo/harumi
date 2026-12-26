@@ -1,7 +1,7 @@
 //! True redaction: removing text, images and annotations from the page, not
 //! only covering them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
@@ -33,6 +33,8 @@ pub struct RedactionReport {
 }
 
 type Matrix = [f32; 6];
+/// A graphics state name and the bits of the matrix it was set under.
+type MaskKey = (Vec<u8>, [u32; 6]);
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// `m` applied first, then `base`.
@@ -132,6 +134,9 @@ struct Redactor<'a> {
     forms: usize,
     /// Fonts read so far; redaction only adds objects, so they stay valid.
     fonts: FontCache,
+    /// Graphics states used by forms that have no resources of their own, so
+    /// they must stay in the page's resources.
+    inherited_states: HashSet<Vec<u8>>,
 }
 
 /// The rewritten operations of one content stream.
@@ -197,7 +202,10 @@ impl Redactor<'_> {
             .operations;
         let fonts = load_fonts(self.doc, &resources, &mut self.fonts);
         let mut xobjects = sub_dict(self.doc, &resources, b"XObject").unwrap_or_default();
-        let extgstates = sub_dict(self.doc, &resources, b"ExtGState").unwrap_or_default();
+        let mut extgstates = sub_dict(self.doc, &resources, b"ExtGState").unwrap_or_default();
+        // Soft masks already handled, by graphics state name and matrix.
+        let mut masks: HashMap<MaskKey, Option<Vec<u8>>> = HashMap::new();
+        let mut replaced_states: HashSet<Vec<u8>> = HashSet::new();
         let mut stack: Vec<State> = Vec::new();
         let (mut tm, mut tlm) = (IDENTITY, IDENTITY);
         let mut out: Vec<Operation> = Vec::with_capacity(operations.len());
@@ -242,10 +250,40 @@ impl Redactor<'_> {
                 }
                 "gs" => {
                     if let Some(Object::Name(gs)) = args.first()
-                        && let Ok(gs) = extgstates.get(gs)
-                        && resolve_dict(self.doc, gs).is_some_and(|d| d.has(b"Font"))
+                        && let Some(dict) = extgstates
+                            .get(gs)
+                            .ok()
+                            .and_then(|o| resolve_dict(self.doc, o))
+                            .cloned()
                     {
-                        return Err(refuse("a graphics state dictionary sets the font"));
+                        if dict.has(b"Font") {
+                            return Err(refuse("a graphics state dictionary sets the font"));
+                        }
+                        // The group of a soft mask is drawn where `gs` sets it.
+                        let key = (gs.clone(), state.ctm.map(f32::to_bits));
+                        let replacement = match masks.get(&key) {
+                            Some(known) => known.clone(),
+                            None => {
+                                let new_name = match self
+                                    .soft_mask(&dict, &resources, &state, depth)?
+                                {
+                                    Some(new) => {
+                                        let new_name = unused_name(&extgstates, "HrG");
+                                        extgstates.set(new_name.clone(), Object::Dictionary(new));
+                                        Some(new_name)
+                                    }
+                                    None => None,
+                                };
+                                masks.insert(key, new_name.clone());
+                                new_name
+                            }
+                        };
+                        if let Some(new_name) = replacement {
+                            replaced_states.insert(gs.clone());
+                            out.push(Operation::new("gs", vec![Object::Name(new_name)]));
+                            changed = true;
+                            continue;
+                        }
                     }
                 }
                 "Td" | "TD" => {
@@ -306,12 +344,7 @@ impl Redactor<'_> {
                                 dropped_names.insert(xname.clone());
                             }
                             Draw::Replace(id) => {
-                                let mut n = 0;
-                                let mut new_name = format!("HrR{n}").into_bytes();
-                                while xobjects.has(&new_name) {
-                                    n += 1;
-                                    new_name = format!("HrR{n}").into_bytes();
-                                }
+                                let new_name = unused_name(&xobjects, "HrR");
                                 xobjects.set(new_name.clone(), Object::Reference(id));
                                 dropped_names.insert(xname.clone());
                                 out.push(Operation::new("Do", vec![Object::Name(new_name)]));
@@ -417,7 +450,38 @@ impl Redactor<'_> {
             }
         }
 
+        let used_states: HashSet<Vec<u8>> = out
+            .iter()
+            .filter(|op| op.operator == "gs")
+            .filter_map(|op| op.operands.first()?.as_name().ok().map(<[u8]>::to_vec))
+            .collect();
+        // A soft mask the page never sets can still hold the removed text.
+        if depth == 0 {
+            let unused: Vec<Vec<u8>> = extgstates
+                .iter()
+                .filter(|(name, value)| {
+                    !used_states.contains(name.as_slice())
+                        && !self.inherited_states.contains(name.as_slice())
+                        && resolve_dict(self.doc, value)
+                            .is_some_and(|d| mask_of(self.doc, d).is_some())
+                })
+                .map(|(name, _)| name.clone())
+                .collect();
+            for name in unused {
+                extgstates.remove(&name);
+                changed = true;
+            }
+        }
+
         if changed {
+            for name in replaced_states.difference(&used_states) {
+                if !self.inherited_states.contains(name.as_slice()) {
+                    extgstates.remove(name);
+                }
+            }
+            if !extgstates.is_empty() || resources.has(b"ExtGState") {
+                resources.set("ExtGState", Object::Dictionary(extgstates));
+            }
             let still_drawn: HashSet<Vec<u8>> = out
                 .iter()
                 .filter(|op| op.operator == "Do")
@@ -555,6 +619,100 @@ impl Redactor<'_> {
         Ok((out, removed))
     }
 
+    /// Rewrites a form XObject drawn with `state`, and returns the new copy
+    /// if anything in it was removed.
+    fn form(
+        &mut self,
+        mut stream: Stream,
+        resources: &Dictionary,
+        state: &State,
+        depth: usize,
+    ) -> Result<Option<ObjectId>> {
+        if depth >= MAX_FORM_DEPTH {
+            return Err(refuse("form XObjects are nested too deeply"));
+        }
+        self.forms += 1;
+        if self.forms > crate::limits::MAX_FORM_INVOCATIONS {
+            return Err(refuse("too many form XObject invocations"));
+        }
+        if stream.dict.has(b"Filter") {
+            crate::limits::decompress(&mut stream)
+                .map_err(|e| refuse(format!("unreadable form XObject ({e})")))?;
+        }
+        let matrix = stream
+            .dict
+            .get(b"Matrix")
+            .and_then(Object::as_array)
+            .ok()
+            .and_then(|a| numbers::<6>(a))
+            .unwrap_or(IDENTITY);
+        let own = stream
+            .dict
+            .get(b"Resources")
+            .ok()
+            .and_then(|o| resolve_dict(self.doc, o))
+            .cloned();
+        if own.is_none()
+            && let Ok(content) = Content::decode_strict(&stream.content)
+        {
+            self.inherited_states.extend(
+                content
+                    .operations
+                    .iter()
+                    .filter(|op| op.operator == "gs")
+                    .filter_map(|op| op.operands.first()?.as_name().ok().map(<[u8]>::to_vec)),
+            );
+        }
+        let mut inner = state.clone();
+        inner.ctm = concat(state.ctm, matrix);
+        let result = self.rewrite(
+            &stream.content,
+            own.unwrap_or_else(|| resources.clone()),
+            inner,
+            depth + 1,
+        )?;
+        if !result.changed {
+            return Ok(None);
+        }
+        let mut dict = stream.dict.clone();
+        dict.remove(b"Filter");
+        dict.remove(b"DecodeParms");
+        dict.set("Resources", Object::Dictionary(result.resources));
+        let mut new = Stream::new(dict, result.content);
+        let _ = new.compress();
+        Ok(Some(self.doc.add_object(Object::Stream(new))))
+    }
+
+    /// Rewrites the group of the soft mask a graphics state dictionary sets,
+    /// and returns a copy of the dictionary if anything was removed.
+    fn soft_mask(
+        &mut self,
+        graphics_state: &Dictionary,
+        resources: &Dictionary,
+        state: &State,
+        depth: usize,
+    ) -> Result<Option<Dictionary>> {
+        let Some(mut mask) = mask_of(self.doc, graphics_state).cloned() else {
+            return Ok(None);
+        };
+        let Some(group) = mask
+            .get(b"G")
+            .and_then(Object::as_reference)
+            .ok()
+            .and_then(|id| self.doc.get_object(id).and_then(Object::as_stream).ok())
+            .cloned()
+        else {
+            return Ok(None);
+        };
+        let Some(new) = self.form(group, resources, state, depth)? else {
+            return Ok(None);
+        };
+        mask.set("G", Object::Reference(new));
+        let mut graphics_state = graphics_state.clone();
+        graphics_state.set("SMask", Object::Dictionary(mask));
+        Ok(Some(graphics_state))
+    }
+
     /// Decides what happens to a `Do` of `name`.
     fn draw(
         &mut self,
@@ -570,7 +728,7 @@ impl Redactor<'_> {
         let Ok(stream) = self.doc.get_object(id).and_then(Object::as_stream) else {
             return Ok(Draw::Keep);
         };
-        let mut stream = stream.clone();
+        let stream = stream.clone();
         match stream.dict.get(b"Subtype").and_then(Object::as_name) {
             Ok(b"Image") => {
                 let unit = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
@@ -580,52 +738,29 @@ impl Redactor<'_> {
                 }
                 Ok(Draw::Keep)
             }
-            Ok(b"Form") => {
-                if depth >= MAX_FORM_DEPTH {
-                    return Err(refuse("form XObjects are nested too deeply"));
-                }
-                self.forms += 1;
-                if self.forms > crate::limits::MAX_FORM_INVOCATIONS {
-                    return Err(refuse("too many form XObject invocations"));
-                }
-                if stream.dict.has(b"Filter") {
-                    crate::limits::decompress(&mut stream)
-                        .map_err(|e| refuse(format!("unreadable form XObject ({e})")))?;
-                }
-                let matrix = stream
-                    .dict
-                    .get(b"Matrix")
-                    .and_then(Object::as_array)
-                    .ok()
-                    .and_then(|a| numbers::<6>(a))
-                    .unwrap_or(IDENTITY);
-                let own = stream
-                    .dict
-                    .get(b"Resources")
-                    .ok()
-                    .and_then(|o| resolve_dict(self.doc, o))
-                    .cloned();
-                let mut inner = state.clone();
-                inner.ctm = concat(state.ctm, matrix);
-                let result = self.rewrite(
-                    &stream.content,
-                    own.unwrap_or_else(|| resources.clone()),
-                    inner,
-                    depth + 1,
-                )?;
-                if !result.changed {
-                    return Ok(Draw::Keep);
-                }
-                let mut dict = stream.dict.clone();
-                dict.remove(b"Filter");
-                dict.remove(b"DecodeParms");
-                dict.set("Resources", Object::Dictionary(result.resources));
-                let mut new = Stream::new(dict, result.content);
-                let _ = new.compress();
-                Ok(Draw::Replace(self.doc.add_object(Object::Stream(new))))
-            }
+            Ok(b"Form") => Ok(match self.form(stream, resources, state, depth)? {
+                Some(new) => Draw::Replace(new),
+                None => Draw::Keep,
+            }),
             _ => Ok(Draw::Keep),
         }
+    }
+}
+
+/// The soft mask dictionary a graphics state sets, unless it is `/None`.
+fn mask_of<'a>(doc: &'a lopdf::Document, graphics_state: &'a Dictionary) -> Option<&'a Dictionary> {
+    resolve_dict(doc, graphics_state.get(b"SMask").ok()?)
+}
+
+/// The first of `prefix0`, `prefix1`, … that `dict` does not use.
+fn unused_name(dict: &Dictionary, prefix: &str) -> Vec<u8> {
+    let mut n = 0;
+    loop {
+        let name = format!("{prefix}{n}").into_bytes();
+        if !dict.has(&name) {
+            return name;
+        }
+        n += 1;
     }
 }
 
@@ -662,7 +797,7 @@ impl PageHandle<'_> {
     /// a rectangle (the following text does not move), every image that touches
     /// one (the whole image), filled or stroked paths lying inside one,
     /// annotations and form fields overlapping one, and the same inside Form
-    /// XObjects. Marked-content replacement text around removed content, the
+    /// XObjects and the groups of soft masks. Marked-content replacement text around removed content, the
     /// document's structure tree and the page thumbnail are dropped too. The
     /// next [`save`](crate::Document::save) discards the old objects;
     /// [`save_incremental`](crate::Document::save_incremental) is refused,
@@ -710,6 +845,7 @@ impl PageHandle<'_> {
             report: RedactionReport::default(),
             forms: 0,
             fonts: FontCache::new(),
+            inherited_states: HashSet::new(),
         };
         let result = redactor.rewrite(&content, resources, State::default(), 0);
         let mut report = redactor.report;
