@@ -5,19 +5,19 @@
     "harumi": {
       "all": {
         "overall": 0.902,
-        "reading_order": 0.931,
-        "tables": 0.832,
+        "reading_order": 0.932,
+        "tables": 0.833,
         "headings": 0.845
       },
       "tuned": {
         "overall": 0.906,
         "reading_order": 0.932,
         "tables": 0.928,
-        "headings": 0.845
+        "headings": 0.846
       },
       "held_out": {
         "overall": 0.898,
-        "reading_order": 0.931,
+        "reading_order": 0.932,
         "tables": 0.768,
         "headings": 0.845
       }
