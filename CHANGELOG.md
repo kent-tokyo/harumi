@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.36.3] — 2026-12-26
+
 ### Security
 
 - Redacted forms and images no longer survive in resources shared with other
