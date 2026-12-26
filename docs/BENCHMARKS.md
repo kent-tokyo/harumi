@@ -13,7 +13,7 @@ speed. Times are wall-clock on a shared VM, so read them as ratios.
 |---|---|---|---|
 | [Text of 705 PDFs](#text-extraction) (word F1) | 0.875 | pdf_oxide 0.871 | harumi, narrowly |
 | [Reading order, 15 pages](#reading-order-word-spaces-and-line-breaks) (order / words / lines) | 1.000 / 0.998 / 0.991 | pdf_oxide 0.956 / 0.874 / 0.858 | harumi |
-| [Markdown, 200 PDFs](#markdown-extraction) (overall) | 0.900 | unpdf 0.906 | **unpdf** |
+| [Markdown, 200 PDFs](#markdown-extraction) (overall) | 0.902 | unpdf 0.906 | **unpdf** |
 | [Text search](#text-search) (found of 4,337 / extra) | 3,973 / 85 | pdf_oxide 3,696 / 215 | harumi |
 | [Image extraction](#image-extraction) (of 499) | 487 | pdf_oxide 482 | harumi |
 | [Form filling](#form-filling) (values shown, of 624) | 613 | pdf_oxide 468 | harumi |
@@ -67,12 +67,13 @@ Poppler, so it favours Poppler-like line handling.
 `scripts/check-markdown-bench.sh` converts the 200 PDFs of
 [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench)
 (pinned commit, mostly one-page English documents) and scores them with the
-benchmark's own evaluator ([report](fixtures/markdown-bench.json)).
+benchmark's own evaluator ([report](fixtures/markdown-bench.json)). The harumi row was re-run on the
+changes after 1.36.1.
 
 | Library | Overall | Reading order | Tables | Headings | Held out | 200 files |
 |---|---:|---:|---:|---:|---:|---:|
 | unpdf 0.64.1 | **0.906** | 0.930 | **0.878** | **0.849** | **0.914** | 1.6 s |
-| harumi 1.36.0 | 0.900 | **0.931** | 0.818 | 0.845 | 0.895 | **1.1 s** |
+| harumi main | 0.902 | **0.931** | 0.832 | 0.845 | 0.898 | **1.1 s** |
 | pdf_oxide 0.3.81 | 0.773 | 0.917 | 0.534 | 0.461 | 0.798 | 2.0 s |
 
 unpdf is ahead, mostly on tables. "Held out" is every other document, which

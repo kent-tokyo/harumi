@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time and compact saving about 35% less. The documents decode to the same
   content; the compressed bytes differ and are about 0.1% larger.
 
+### Fixed
+
+- Text in fonts whose glyphs are named after their character code (common in
+  Type 3 fonts) is now read.
+- Markdown extraction finds table columns across spanning subheadings, and
+  splits columns of figures that no rule or header gap separates.
+
 ## [1.36.1] — 2026-12-26
 
 ### Security
