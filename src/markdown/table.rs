@@ -573,6 +573,11 @@ fn aligned_grid(words: &[Word], body_top: f32) -> Option<String> {
     // A header alone may tell the columns apart when the body is empty.
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut edges = column_gaps(&spans, 0.6 * size);
+    // A subheading or a note across the table hides the gaps below it.
+    let through = crossed_gaps(&basis, 0.6 * size);
+    if through.len() > edges.len() {
+        edges = through;
+    }
     if edges.is_empty() {
         spans = rows
             .iter()
@@ -673,6 +678,47 @@ fn column_gaps(sorted: &[(f32, f32)], gap: f32) -> Vec<f32> {
             edges.push((from + end) / 2.0);
         }
         end = end.max(to);
+    }
+    edges
+}
+
+/// Column gaps that at most one line in eight reaches across.
+fn crossed_gaps(lines: &[&Line], gap: f32) -> Vec<f32> {
+    let allowed = lines.len() / 8;
+    let mut ends: Vec<(f32, i32)> = Vec::new();
+    for line in lines {
+        let mut spans: Vec<(f32, f32)> = line.words.iter().map(|w| (w.x0, w.x1)).collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Words of one cell cover the spaces between them.
+        let mut merged: Vec<(f32, f32)> = Vec::new();
+        for (from, to) in spans {
+            match merged.last_mut() {
+                Some(last) if from - last.1 <= gap => last.1 = last.1.max(to),
+                _ => merged.push((from, to)),
+            }
+        }
+        for (from, to) in merged {
+            ends.push((from, 1));
+            ends.push((to, -1));
+        }
+    }
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+    let mut edges = Vec::new();
+    let (mut covering, mut open, mut seen) = (0i32, None, false);
+    for (at, step) in ends {
+        covering += step;
+        if covering as usize <= allowed {
+            if seen {
+                open = open.or(Some(at));
+            }
+        } else {
+            seen = true;
+            if let Some(from) = open.take()
+                && at - from > gap
+            {
+                edges.push((from + at) / 2.0);
+            }
+        }
     }
     edges
 }
