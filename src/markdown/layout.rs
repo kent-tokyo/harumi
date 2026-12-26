@@ -164,15 +164,81 @@ pub(super) fn column_starts(lines: &[Line]) -> Vec<f32> {
     out
 }
 
+/// A blank strip that runs down between two columns of running text.
+pub(super) struct River {
+    x: f32,
+    low: f32,
+    high: f32,
+}
+
+/// Gutters too narrow to tell from a word space on any one line: blank strips
+/// with several words to a side on many lines in a row.
+pub(super) fn rivers(lines: &[Line]) -> Vec<River> {
+    let mut out: Vec<River> = Vec::new();
+    // Quadratic in the worst case; no real page has this many lines.
+    if lines.len() > 2000 {
+        return out;
+    }
+    for (i, first) in lines.iter().enumerate() {
+        for pair in first.words.windows(2) {
+            let (mut from, mut to) = (pair[0].x1, pair[1].x0);
+            let least = 0.5 * first.size;
+            if to - from < least || out.iter().any(|r| r.covers(from, to, first.y)) {
+                continue;
+            }
+            let (mut full, mut low) = (0, first.y);
+            for line in &lines[i..] {
+                if low - line.y > 3.0 * line.size {
+                    break;
+                }
+                // Narrow the strip to what this line leaves blank of it.
+                let mut free = (from, from);
+                let mut at = from;
+                for word in line.words.iter().filter(|w| w.x1 > from && w.x0 < to) {
+                    if word.x0 - at > free.1 - free.0 {
+                        free = (at, word.x0);
+                    }
+                    at = at.max(word.x1);
+                }
+                if to - at > free.1 - free.0 {
+                    free = (at, to);
+                }
+                if free.1 - free.0 < 0.8 * least {
+                    break;
+                }
+                (from, to) = free;
+                low = line.y;
+                let left = line.words.iter().filter(|w| w.x1 <= from + 0.1).count();
+                full += usize::from(left >= 3 && line.words.len() - left >= 3);
+            }
+            if full >= 8 {
+                out.push(River {
+                    x: (from + to) / 2.0,
+                    low,
+                    high: first.y,
+                });
+            }
+        }
+    }
+    out
+}
+
+impl River {
+    fn covers(&self, from: f32, to: f32, y: f32) -> bool {
+        self.x > from && self.x < to && y <= self.high && y >= self.low
+    }
+}
+
 /// Splits a line where the gap is too wide to be a word space.
-pub(super) fn segments(line: Line, starts: &[f32]) -> Vec<Line> {
+pub(super) fn segments(line: Line, starts: &[f32], rivers: &[River]) -> Vec<Line> {
     let mut out = Vec::new();
     let mut current: Vec<Word> = Vec::new();
     let mut end = 0.0_f32;
     for word in line.words {
         let gap = word.x0 - end;
         let breaks = gap > 1.3 * word.size
-            || gap > 0.8 * word.size && starts.iter().any(|s| (word.x0 - s).abs() <= 1.0);
+            || gap > 0.8 * word.size && starts.iter().any(|s| (word.x0 - s).abs() <= 1.0)
+            || rivers.iter().any(|r| r.covers(end, word.x0, line.y));
         // The indent after a list marker is not a column gap.
         let marker = current.len() == 1
             && matches!(
@@ -315,7 +381,7 @@ fn gutter(items: &[Item], body: f32) -> Option<f32> {
             continue;
         }
         let width = right.iter().map(|i| i.x0()).fold(f32::MAX, f32::min) - edge;
-        if width < 0.8 * body {
+        if width < 0.5 * body {
             continue;
         }
         let span = |v: &[&Item]| {

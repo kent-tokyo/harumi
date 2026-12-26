@@ -21,10 +21,11 @@ pub(crate) fn page_markdown(doc: &Document, page: u32) -> Result<String> {
     let rest = table::booktabs(rest, &rules, &mut tables);
     let lines = layout::lines(rest);
     let starts = layout::column_starts(&lines);
-    let lines = table::aligned(lines, &starts, &rules, &mut tables);
+    let rivers = layout::rivers(&lines);
+    let lines = table::aligned(lines, &starts, &rivers, &rules, &mut tables);
     let mut items: Vec<Item> = lines
         .into_iter()
-        .flat_map(|line| layout::segments(line, &starts))
+        .flat_map(|line| layout::segments(line, &starts, &rivers))
         .map(Item::Text)
         .collect();
     items.extend(tables.into_iter().map(Item::Table));
