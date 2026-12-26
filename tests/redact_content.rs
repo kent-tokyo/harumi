@@ -221,3 +221,60 @@ fn page_labels_round_trip() {
     bad.first_page = 9;
     assert!(doc.set_page_labels(&[bad]).is_err());
 }
+
+/// A page whose text is only inside the group of a soft mask.
+fn soft_mask_sample(content: &str) -> Vec<u8> {
+    let mut doc = lopdf::Document::load_mem(&sample(content)).unwrap();
+    let group = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 300.into(), 200.into()],
+            "Group" => dictionary! { "S" => "Transparency", "CS" => "DeviceGray" },
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font() } },
+        },
+        b"BT /F1 12 Tf 10 100 Td (MASKSECRET) Tj 0 -80 Td (outside) Tj ET".to_vec(),
+    ));
+    let state = doc.add_object(dictionary! {
+        "Type" => "ExtGState",
+        "SMask" => dictionary! { "S" => "Luminosity", "G" => group },
+    });
+    let page = doc.get_pages()[&1];
+    doc.get_object_mut(page)
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
+        .get_mut(b"Resources")
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
+        .set("ExtGState", dictionary! { "G0" => state });
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn removes_text_inside_soft_mask_groups() {
+    // Set twice, and once under a matrix that moves the group off the area.
+    let content = "q /G0 gs 0 0 300 200 re f Q q /G0 gs 0 0 5 5 re f Q";
+    let mut doc = Document::from_bytes(&soft_mask_sample(content)).unwrap();
+    let report = doc
+        .page(1)
+        .unwrap()
+        .redact_content(&[[0.0, 90.0, 300.0, 40.0]])
+        .unwrap();
+    assert_eq!(report.glyphs_removed, "MASKSECRET".len());
+    let bytes = all_bytes(&doc.save_to_bytes().unwrap());
+    assert!(!bytes.contains("MASKSECRET"), "{bytes}");
+    assert!(bytes.contains("outside"));
+}
+
+#[test]
+fn removes_soft_masks_the_page_never_sets() {
+    let mut doc = Document::from_bytes(&soft_mask_sample("0 0 5 5 re f")).unwrap();
+    doc.page(1)
+        .unwrap()
+        .redact_content(&[[0.0, 0.0, 300.0, 200.0]])
+        .unwrap();
+    assert!(!all_bytes(&doc.save_to_bytes().unwrap()).contains("MASKSECRET"));
+}

@@ -1,7 +1,7 @@
 # Benchmarks
 
 harumi **v1.36.0** next to other PDF libraries, measured 2026-12-26 on one 4-core
-Linux x86_64 VM, release builds, with Poppler 24.02. Compared with
+Linux x86_64 VM, release builds, with Poppler 24.02 (redaction re-run on 1.36.1). Compared with
 `pdf_oxide` 0.3.81, `unpdf` 0.64.1, `lopdf` 0.48.0 and Pdfium 8125.
 
 These are results on fixed public corpora, not general claims of accuracy or
@@ -17,7 +17,7 @@ speed. Times are wall-clock on a shared VM, so read them as ratios.
 | [Text search](#text-search) (found of 4,337 / extra) | 3,973 / 85 | pdf_oxide 3,696 / 215 | harumi |
 | [Image extraction](#image-extraction) (of 499) | 487 | pdf_oxide 482 | harumi |
 | [Form filling](#form-filling) (values shown, of 624) | 613 | pdf_oxide 468 | harumi |
-| [Redaction](#redaction) (files redacted / text left behind) | 657 / 1 | pdf_oxide 313 / 0 | harumi redacts more, **pdf_oxide leaves nothing** |
+| [Redaction](#redaction) (files redacted / text left behind) | 658 / 0 | pdf_oxide 313 / 0 | harumi |
 | [Rendering](#rendering) (outlier pages / total time) | 9 / 8.6 s | Pdfium 12 / 11.6 s | harumi |
 | [Structure editing](#structure-editing) (of 4,161 checks) | 4,088 | pdf_oxide 3,406 | harumi |
 
@@ -130,12 +130,13 @@ unencrypted.
 
 | Library | Redacted | Refused | Text left behind |
 |---|---:|---:|---:|
-| harumi 1.36.0 | 657 | 38 | **1** |
+| harumi 1.36.1 | 658 | 38 | 0 |
 | pdf_oxide 0.3.81 | 313 | 383 | 0 |
 
-**Known limitation:** `redact_content` does not yet remove text inside the soft
-mask groups of an `ExtGState`. In `issue22489.pdf` two letters stay extractable
-after redaction. Check redacted output with a text extractor before sharing.
+harumi 1.36.0 left two letters of `issue22489.pdf` extractable, inside the soft
+mask groups of an `ExtGState`; 1.36.1 removes them. Text in tiling patterns is
+still not removed, and this test does not show it, because `pdftotext` skips
+patterns.
 
 The libraries also make different choices: pdf_oxide blanks covered image pixels
 and clips paths where it can; harumi removes a touched image whole and keeps

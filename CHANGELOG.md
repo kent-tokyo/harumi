@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.36.1] — 2026-12-26
+
+### Security
+
+- `redact_content` left text inside the groups of soft masks (`/ExtGState
+  /SMask /G`) in the saved file, where it could still be extracted. The same
+  content as in form XObjects is now removed from them, and soft masks that the
+  page never sets are dropped. Files redacted with 1.36.0 or earlier should be
+  redacted again from the original.
+
 ## [1.36.0] — 2026-12-25
 
 ### Added
