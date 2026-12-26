@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Redaction and compact saving (`SaveOptions::compact`) are faster: streams are
+  compressed at zlib level 6 instead of 9, and redaction reads its output back
+  only when that could fail. On 705 real PDFs redaction takes about 40% less
+  time and compact saving about 35% less. The documents decode to the same
+  content; the compressed bytes differ and are about 0.1% larger.
+
 ### Fixed
 
 - Text in fonts whose glyphs are named after their character code (common in
