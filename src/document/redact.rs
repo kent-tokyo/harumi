@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
 
+use super::helpers::deflate;
 use super::page::PageHandle;
 use super::structure::{read_annotations, remove_annotation_indices};
 use crate::error::{Error, Result};
@@ -139,11 +140,25 @@ struct Redactor<'a> {
     inherited_states: HashSet<Vec<u8>>,
 }
 
+/// Whether every number in `object` is finite.
+fn is_finite(object: &Object) -> bool {
+    match object {
+        Object::Real(v) => v.is_finite(),
+        Object::Array(items) => items.iter().all(is_finite),
+        Object::Dictionary(dict) => dict.iter().all(|(_, v)| is_finite(v)),
+        _ => true,
+    }
+}
+
 /// The rewritten operations of one content stream.
 struct Rewritten {
     content: Vec<u8>,
     resources: Dictionary,
     changed: bool,
+    /// `q` operators left without a `Q`.
+    open_saves: usize,
+    /// Whether `content` must be read back to be sure it can be.
+    verify: bool,
 }
 
 /// Fonts of one resource dictionary that glyph positions can be computed for.
@@ -494,6 +509,18 @@ impl Redactor<'_> {
                 resources.set("XObject", Object::Dictionary(xobjects));
             }
         }
+        let open_saves = out
+            .iter()
+            .fold(0usize, |depth, op| match op.operator.as_str() {
+                "q" => depth + 1,
+                "Q" => depth.saturating_sub(1),
+                _ => depth,
+            });
+        // Operators and operands that were read once write back readably,
+        // except perhaps inline images and numbers that are not finite.
+        let verify = out
+            .iter()
+            .any(|op| op.operator == "BI" || !op.operands.iter().all(is_finite));
         let content = Content { operations: out }
             .encode()
             .map_err(|e| refuse(format!("could not re-encode content ({e})")))?;
@@ -501,6 +528,8 @@ impl Redactor<'_> {
             content,
             resources,
             changed,
+            open_saves,
+            verify,
         })
     }
 
@@ -679,7 +708,7 @@ impl Redactor<'_> {
         dict.remove(b"DecodeParms");
         dict.set("Resources", Object::Dictionary(result.resources));
         let mut new = Stream::new(dict, result.content);
-        let _ = new.compress();
+        deflate(&mut new);
         Ok(Some(self.doc.add_object(Object::Stream(new))))
     }
 
@@ -860,16 +889,11 @@ impl PageHandle<'_> {
         // Restore the initial graphics state, then paint the areas.
         let mut content = b"q\n".to_vec();
         content.extend_from_slice(&rewritten.content);
-        let ops = Content::decode_strict(&rewritten.content)
-            .map_err(|e| refuse(format!("unreadable content stream ({e})")))?
-            .operations;
-        let open = ops
-            .iter()
-            .fold(0usize, |depth, op| match op.operator.as_str() {
-                "q" => depth + 1,
-                "Q" => depth.saturating_sub(1),
-                _ => depth,
-            });
+        if rewritten.verify {
+            Content::decode_strict(&rewritten.content)
+                .map_err(|e| refuse(format!("unreadable content stream ({e})")))?;
+        }
+        let open = rewritten.open_saves;
         content.extend_from_slice("\nQ".repeat(open + 1).as_bytes());
         content.extend_from_slice(b"\nq 0 g\n");
         for r in rects {
@@ -880,7 +904,7 @@ impl PageHandle<'_> {
         content.extend_from_slice(b"Q\n");
 
         let mut stream = Stream::new(Dictionary::new(), content);
-        let _ = stream.compress();
+        deflate(&mut stream);
         let content_id = self.doc.inner.add_object(Object::Stream(stream));
 
         // Annotation rectangles are reported in page-local coordinates.
