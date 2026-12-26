@@ -366,3 +366,33 @@ fn content_smuggled_into_the_unsigned_gap_fails_verification() {
     let revisions = doc.verify_signature_revisions(&forged).expect("Verify");
     assert!(!revisions[0].signed_revision_valid);
 }
+
+#[test]
+fn nested_and_broken_signatures_are_reported() {
+    use harumi::lopdf::{self, Dictionary, Object};
+    let mut pdf = lopdf::Document::load_mem(&sign_simple("Sig1")).unwrap();
+    let form = pdf.catalog().unwrap().get(b"AcroForm").unwrap().clone();
+    let form_id = form.as_reference().unwrap();
+    let fields = pdf.get_dictionary(form_id).unwrap().get(b"Fields").unwrap();
+    let field = fields.as_array().unwrap()[0].as_reference().unwrap();
+    let value = pdf.get_dictionary(field).unwrap().get(b"V").unwrap();
+    let value = value.as_reference().unwrap();
+    pdf.get_dictionary_mut(value)
+        .unwrap()
+        .set("ByteRange", Object::Null);
+    let mut parent = Dictionary::new();
+    parent.set("T", Object::string_literal("p"));
+    parent.set("Kids", vec![Object::Reference(field)]);
+    let parent = pdf.add_object(parent);
+    pdf.get_dictionary_mut(form_id)
+        .unwrap()
+        .set("Fields", vec![Object::Reference(parent)]);
+    let mut bytes = Vec::new();
+    pdf.save_to(&mut bytes).unwrap();
+
+    let doc = Document::from_bytes(&bytes).unwrap();
+    let signatures = doc.verify_signatures(&bytes).unwrap();
+    assert_eq!(signatures.len(), 1);
+    assert_eq!(signatures[0].field_name, "p.Sig1");
+    assert!(!signatures[0].is_valid);
+}

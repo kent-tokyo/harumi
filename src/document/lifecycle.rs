@@ -26,6 +26,8 @@ impl Document {
             pending_bookmarks: Vec::new(),
             finalized: false,
             redacted: false,
+            redacted_originals: Default::default(),
+            redacted_texts: Default::default(),
             pending_encryption: None,
             page_id_cache: None,
         }
@@ -84,7 +86,8 @@ impl Document {
     /// old reader must open the file.
     ///
     /// Pass an empty `user_password` to allow anyone to open the file while still
-    /// restricting editing with the owner password.
+    /// setting an owner password. Note that all permissions are granted, so this
+    /// does not restrict editing.
     ///
     /// # Errors
     /// Returns [`Error::InvalidInput`] if called after [`save`](Document::save).
@@ -105,7 +108,8 @@ impl Document {
     /// via the OS-level RNG (`getrandom`); the key is never derived from the password alone.
     ///
     /// Pass an empty `user_password` to allow anyone to open the file while still
-    /// restricting editing with the owner password.
+    /// setting an owner password. Note that all permissions are granted, so this
+    /// does not restrict editing.
     ///
     /// # Compatibility
     /// AES-256 (V5/R6) requires PDF 2.0 and is supported by Acrobat X+, Chrome, Firefox,

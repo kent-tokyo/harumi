@@ -169,18 +169,41 @@ impl Document {
             _ => return Ok(signatures),
         };
 
-        // Process each field, looking for signature fields
-        for field_obj in fields_array {
-            if let Object::Reference(field_id) = field_obj
-                && let Ok(field_obj) = self.inner.get_object(*field_id)
-                && let Ok(field) = field_obj.as_dict()
-                && let Ok(Object::Name(name)) = field.get(b"FT")
-                && name == b"Sig"
+        // Process each field and its kids, looking for signature fields
+        let mut pending: Vec<(&Object, String, bool)> = fields_array
+            .iter()
+            .rev()
+            .map(|f| (f, String::new(), false))
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        while let Some((field_obj, parent, inherited_sig)) = pending.pop() {
+            let Object::Reference(field_id) = field_obj else {
+                continue;
+            };
+            if !seen.insert(*field_id) {
+                continue;
+            }
+            let Ok(field) = self.inner.get_object(*field_id).and_then(Object::as_dict) else {
+                continue;
+            };
+            let partial = dict_string(field, b"T");
+            let name = match &partial {
+                Some(t) if parent.is_empty() => t.clone(),
+                // A very deep tree must not build ever longer names.
+                Some(t) if parent.len() < 4096 => format!("{parent}.{t}"),
+                _ => parent.clone(),
+            };
+            let is_sig = match field.get(b"FT").and_then(Object::as_name) {
+                Ok(kind) => kind == b"Sig",
+                Err(_) => inherited_sig,
+            };
+            if let Ok((_, Object::Array(kids))) =
+                field.get(b"Kids").and_then(|k| self.inner.dereference(k))
             {
-                // This is a signature field
-                if let Some(sig_info) = self.extract_signature_info(field, pdf_bytes) {
-                    signatures.push(sig_info);
-                }
+                pending.extend(kids.iter().rev().map(|k| (k, name.clone(), is_sig)));
+            }
+            if is_sig && let Some(sig_info) = self.extract_signature_info(field, name, pdf_bytes) {
+                signatures.push(sig_info);
             }
         }
 
@@ -191,35 +214,42 @@ impl Document {
     fn extract_signature_info(
         &self,
         field: &Dictionary,
+        field_name: String,
         pdf_bytes: &[u8],
     ) -> Option<(SignatureInfo, Option<CmsVerification>, usize)> {
-        let field_name = dict_string(field, b"T").unwrap_or_else(|| "unknown".to_string());
+        let field_name = if field_name.is_empty() {
+            "unknown".to_string()
+        } else {
+            field_name
+        };
 
-        // Resolve the signature dictionary referenced by /V.
-        let sig_dict_ref = field.get(b"V").ok()?.as_reference().ok()?;
-        let sig_dict = self.inner.get_object(sig_dict_ref).ok()?.as_dict().ok()?;
+        // Resolve the signature dictionary in /V. A field without one is
+        // unsigned; a broken one is reported as an invalid signature.
+        let value = field.get(b"V").ok()?;
+        let sig_dict = self.inner.dereference(value).ok()?.1.as_dict().ok()?;
 
         let reason = dict_string(sig_dict, b"Reason").or_else(|| dict_string(field, b"Reason"));
         let signing_time = dict_string(sig_dict, b"M");
 
         // lopdf has already decoded the hex string into raw DER bytes.
         let contents = match sig_dict.get(b"Contents") {
-            Ok(Object::String(bytes, _)) => bytes.as_slice(),
-            _ => return None,
+            Ok(Object::String(bytes, _)) => Some(bytes.as_slice()),
+            _ => None,
         };
-
         let byte_range = match sig_dict.get(b"ByteRange") {
             Ok(Object::Array(arr)) if arr.len() == 4 => {
+                let mut values = arr.iter().map(|o| usize::try_from(o.as_i64().ok()?).ok());
                 let mut out = [0usize; 4];
-                for (slot, obj) in out.iter_mut().zip(arr) {
-                    *slot = usize::try_from(obj.as_i64().ok()?).ok()?;
-                }
-                out
+                out.iter_mut()
+                    .all(|slot| values.next().flatten().map(|v| *slot = v).is_some())
+                    .then_some(out)
             }
-            _ => return None,
+            _ => None,
         };
 
-        let verification = verify_cms(contents, byte_range, pdf_bytes);
+        let verification = contents
+            .zip(byte_range)
+            .and_then(|(c, r)| verify_cms(c, r, pdf_bytes));
         let signer_name = dict_string(sig_dict, b"Name")
             .or_else(|| verification.as_ref().and_then(|v| v.signer_name.clone()));
 
@@ -232,7 +262,7 @@ impl Document {
                 .is_some_and(|v| v.is_valid && v.covers_whole_file),
             reason,
         };
-        let end = byte_range[2].saturating_add(byte_range[3]);
+        let end = byte_range.map_or(0, |r| r[2].saturating_add(r[3]));
         Some((info, verification, end))
     }
 }

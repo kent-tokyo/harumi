@@ -633,6 +633,12 @@ pub struct Document {
     /// Content was removed: saving must discard unreferenced objects, and
     /// incremental saves are refused.
     pub(super) redacted: bool,
+    /// XObjects that redaction replaced or dropped. They are blanked on save
+    /// unless something still draws them.
+    pub(super) redacted_originals: std::collections::HashSet<lopdf::ObjectId>,
+    /// Replacement text of removed content, to be erased wherever it is
+    /// repeated (shared property lists).
+    pub(super) redacted_texts: std::collections::HashSet<Vec<u8>>,
 }
 
 /// Internal encryption algorithm selector for `pending_encryption`.

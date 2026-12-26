@@ -99,7 +99,7 @@ impl Document {
         }
         if self.redacted {
             // Drop the content that redaction replaced.
-            super::structure::prune_unreachable(&mut self.inner);
+            self.scrub_redacted();
         }
         if self.pending.is_empty() && self.pending_bookmarks.is_empty() {
             return Ok(());
