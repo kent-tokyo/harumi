@@ -259,32 +259,40 @@ impl ColorSpace {
 /// profile, so 100 % black is a rich dark grey rather than pure black.
 pub(crate) fn cmyk_to_rgb(c: f32, m: f32, y: f32, k: f32) -> [f32; 3] {
     let (c1, m1, y1, k1) = (1.0 - c, 1.0 - m, 1.0 - y, 1.0 - k);
-    // (weight, r, g, b) for each corner C M Y K.
-    let corners: [(f32, [f32; 3]); 16] = [
-        (c1 * m1 * y1 * k1, [1.0, 1.0, 1.0]),
-        (c1 * m1 * y1 * k, [0.1373, 0.1216, 0.1255]),
-        (c1 * m1 * y * k1, [1.0, 0.9490, 0.0]),
-        (c1 * m1 * y * k, [0.1098, 0.1020, 0.0]),
-        (c1 * m * y1 * k1, [0.9255, 0.0, 0.5490]),
-        (c1 * m * y1 * k, [0.1412, 0.0, 0.0]),
-        (c1 * m * y * k1, [0.9294, 0.1098, 0.1412]),
-        (c1 * m * y * k, [0.1333, 0.0, 0.0]),
-        (c * m1 * y1 * k1, [0.0, 0.6784, 0.9373]),
-        (c * m1 * y1 * k, [0.0, 0.0588, 0.1412]),
-        (c * m1 * y * k1, [0.0, 0.6510, 0.3137]),
-        (c * m1 * y * k, [0.0, 0.0745, 0.0]),
-        (c * m * y1 * k1, [0.1804, 0.1922, 0.5725]),
-        (c * m * y1 * k, [0.0, 0.0, 0.0078]),
-        (c * m * y * k1, [0.2118, 0.2119, 0.2235]),
-        (c * m * y * k, [0.0, 0.0, 0.0]),
+    // RGB (and a zero fourth lane, so the sums vectorise) of each corner of
+    // C M Y K, K varying fastest.
+    const CORNERS: [[f32; 4]; 16] = [
+        [1.0, 1.0, 1.0, 0.0],
+        [0.1373, 0.1216, 0.1255, 0.0],
+        [1.0, 0.9490, 0.0, 0.0],
+        [0.1098, 0.1020, 0.0, 0.0],
+        [0.9255, 0.0, 0.5490, 0.0],
+        [0.1412, 0.0, 0.0, 0.0],
+        [0.9294, 0.1098, 0.1412, 0.0],
+        [0.1333, 0.0, 0.0, 0.0],
+        [0.0, 0.6784, 0.9373, 0.0],
+        [0.0, 0.0588, 0.1412, 0.0],
+        [0.0, 0.6510, 0.3137, 0.0],
+        [0.0, 0.0745, 0.0, 0.0],
+        [0.1804, 0.1922, 0.5725, 0.0],
+        [0.0, 0.0, 0.0078, 0.0],
+        [0.2118, 0.2119, 0.2235, 0.0],
+        [0.0, 0.0, 0.0, 0.0],
     ];
-    let mut rgb = [0.0f32; 3];
-    for (w, corner) in corners {
-        for i in 0..3 {
-            rgb[i] += w * corner[i];
+    let cm = [c1 * m1, c1 * m, c * m1, c * m];
+    let mut rgb = [0.0f32; 4];
+    for (i, &cm) in cm.iter().enumerate() {
+        let cmy = [cm * y1, cm * y];
+        for (j, &cmy) in cmy.iter().enumerate() {
+            for (l, w) in [cmy * k1, cmy * k].into_iter().enumerate() {
+                let corner = &CORNERS[i * 4 + j * 2 + l];
+                for (sum, v) in rgb.iter_mut().zip(corner) {
+                    *sum += w * v;
+                }
+            }
         }
     }
-    rgb.map(|v| v.clamp(0.0, 1.0))
+    [rgb[0], rgb[1], rgb[2]].map(|v| v.clamp(0.0, 1.0))
 }
 
 /// CalRGB parameters; one that is plain sRGB-like stays a device space.

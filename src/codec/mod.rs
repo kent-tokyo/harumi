@@ -5,5 +5,7 @@
 pub(crate) mod color;
 pub(crate) mod content;
 pub(crate) mod function;
+#[cfg(feature = "jpx")]
+mod jpx_tiles;
 pub(crate) mod obj;
 pub(crate) mod samples;

@@ -239,8 +239,12 @@ fn decode_jpx(
     if ncomp == 0 {
         return None;
     }
-    let mut ctx = DecoderContext::default();
-    let mut bitmap = image.decode(&mut ctx).ok()?.data_u8();
+    let decode_whole = || {
+        let mut ctx = DecoderContext::default();
+        Some(image.decode(&mut ctx).ok()?.data_u8())
+    };
+    let mut bitmap =
+        decode_jpx_tiles(data, &settings, width, height, total).or_else(decode_whole)?;
     // Samples are scaled to 8 bits; palette indices must keep their value.
     let depth = image.original_bit_depth();
     if indexed && (1..8).contains(&depth) {
@@ -265,6 +269,46 @@ fn decode_jpx(
         (bitmap[..px * total].to_vec(), None)
     };
     Some((DecodedImage::new(width, height, ncomp, data), alpha))
+}
+
+/// The interleaved 8-bit samples of a tiled image, its tiles decoded on
+/// several threads. `None` leaves the image to be decoded as a whole.
+#[cfg(feature = "jpx")]
+fn decode_jpx_tiles(
+    data: &[u8],
+    settings: &hayro_jpeg2000::DecodeSettings,
+    width: u32,
+    height: u32,
+    channels: usize,
+) -> Option<Vec<u8>> {
+    use hayro_jpeg2000::{DecoderContext, Image};
+    use rayon::prelude::*;
+    if rayon::current_num_threads() < 2 {
+        return None;
+    }
+    let tiles = super::jpx_tiles::split(data)?;
+    let decoded: Vec<Vec<u8>> = tiles
+        .par_iter()
+        .map(|tile| {
+            let image = Image::new(&tile.data, settings).ok()?;
+            if (image.width() as usize, image.height() as usize) != (tile.width, tile.height) {
+                return None;
+            }
+            let mut ctx = DecoderContext::default();
+            let samples = image.decode(&mut ctx).ok()?.data_u8();
+            (samples.len() == tile.width * tile.height * channels).then_some(samples)
+        })
+        .collect::<Option<_>>()?;
+    let width = width as usize;
+    let mut out = vec![0u8; width * height as usize * channels];
+    for (tile, samples) in tiles.iter().zip(decoded) {
+        let row = tile.width * channels;
+        for (y, source) in samples.chunks_exact(row).enumerate() {
+            let at = ((tile.y + y) * width + tile.x) * channels;
+            out.get_mut(at..at + row)?.copy_from_slice(source);
+        }
+    }
+    Some(out)
 }
 
 /// Built-in JBIG2 decode (`jbig2` feature): 8-bit grey, 0 is black.
