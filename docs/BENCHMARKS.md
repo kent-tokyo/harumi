@@ -68,12 +68,12 @@ Poppler, so it favours Poppler-like line handling.
 [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench)
 (pinned commit, mostly one-page English documents) and scores them with the
 benchmark's own evaluator ([report](fixtures/markdown-bench.json)). The harumi row was re-run on the
-changes after 1.36.2.
+changes released in 1.36.3.
 
 | Library | Overall | Reading order | Tables | Headings | Held out | 200 files |
 |---|---:|---:|---:|---:|---:|---:|
 | unpdf 0.64.1 | **0.906** | 0.930 | **0.878** | **0.849** | **0.914** | 1.6 s |
-| harumi main | 0.902 | **0.932** | 0.833 | 0.845 | 0.898 | **1.1 s** |
+| harumi 1.36.3 | 0.902 | **0.932** | 0.833 | 0.845 | 0.898 | **1.1 s** |
 | pdf_oxide 0.3.81 | 0.773 | 0.917 | 0.534 | 0.461 | 0.798 | 2.0 s |
 
 unpdf is ahead, mostly on tables. "Held out" is every other document, which
