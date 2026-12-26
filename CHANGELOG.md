@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.36.4] — 2026-12-26
+
 ### Performance
 
 - Tiled JPEG 2000 images are decoded one tile per thread (about 55% faster to render or extract).
