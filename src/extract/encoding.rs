@@ -140,6 +140,12 @@ pub(super) fn apply_differences(
     let Ok(Object::Array(diffs)) = enc_dict.get(b"Differences") else {
         return map;
     };
+    // Some producers (Type3 fonts above all) name each glyph after the decimal
+    // code of its character.
+    let coded = diffs
+        .iter()
+        .filter_map(|o| o.as_name().ok())
+        .all(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit));
     let mut current_code: u16 = 0;
     for obj in diffs {
         match obj {
@@ -147,7 +153,13 @@ pub(super) fn apply_differences(
                 current_code = *n as u16;
             }
             Object::Name(glyph_name) => {
-                if let Some(ch) = glyph_name_to_char(glyph_name) {
+                let numbered = || {
+                    let code: u8 = std::str::from_utf8(glyph_name).ok()?.parse().ok()?;
+                    matches!(code, 32..=126 | 160..=255).then_some(char::from(code))
+                };
+                if let Some(ch) =
+                    glyph_name_to_char(glyph_name).or_else(|| coded.then(numbered).flatten())
+                {
                     map.insert(current_code, ch);
                 }
                 current_code = current_code.saturating_add(1);
@@ -776,3 +788,25 @@ pub(super) static AGL_TABLE: &[(&str, char)] = &[
     ("zdotaccent", 'ż'),
     ("zero", '0'),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbered_glyph_names_are_character_codes() {
+        let names = |names: &[&str]| {
+            let mut diffs = vec![Object::Integer(0)];
+            diffs.extend(names.iter().map(|n| Object::Name(n.as_bytes().to_vec())));
+            let mut dict = Dictionary::new();
+            dict.set("Differences", diffs);
+            apply_differences(&dict, BTreeMap::new())
+        };
+        assert_eq!(
+            names(&["76", "111", "46"]).values().collect::<String>(),
+            "Lo."
+        );
+        // Mixed with real names, the numbers mean nothing.
+        assert_eq!(names(&["A", "111"]).values().collect::<String>(), "A");
+    }
+}
