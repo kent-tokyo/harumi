@@ -12,7 +12,8 @@ use crate::error::{Error, Result};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SanitizeReport {
-    /// Scripts and launch actions (document, page, annotation and field).
+    /// Scripts and launch actions (document, page, annotation and field), and
+    /// XFA forms.
     pub actions: usize,
     /// Embedded files, including file attachment annotations.
     pub attachments: usize,
@@ -62,10 +63,13 @@ fn resolve<'a>(doc: &'a lopdf::Document, object: &'a Object) -> Option<&'a Objec
 /// Whether an action dictionary, or one it chains to, runs code or programs.
 fn is_active_action(doc: &lopdf::Document, action: &Object) -> bool {
     let mut pending = vec![action];
-    for _ in 0..64 {
-        let Some(object) = pending.pop() else {
-            break;
-        };
+    let mut seen = HashSet::new();
+    while let Some(object) = pending.pop() {
+        if let Object::Reference(id) = object
+            && !seen.insert(*id)
+        {
+            continue;
+        }
         match resolve(doc, object) {
             Some(Object::Array(a)) => pending.extend(a.iter()),
             Some(Object::Dictionary(d)) => {
@@ -98,6 +102,51 @@ fn strip_actions(doc: &lopdf::Document, dict: &mut Dictionary) -> usize {
     // Additional actions fire on their own; all of them go.
     if dict.remove(b"AA").is_some() {
         removed += 1;
+    }
+    removed
+}
+
+/// Strips actions from the direct dictionaries nested inside `object`
+/// (outline items, fields and annotations written in place).
+fn strip_nested(doc: &lopdf::Document, object: &mut Object, depth: usize) -> usize {
+    if depth > 100 {
+        return 0;
+    }
+    let mut removed = 0;
+    match object {
+        Object::Array(items) => {
+            for item in items {
+                removed += strip_nested(doc, item, depth + 1);
+            }
+        }
+        Object::Dictionary(dict) => removed += strip_dict(doc, dict, depth + 1),
+        _ => {}
+    }
+    removed
+}
+
+/// [`strip_nested`] for the values of `dict`, which is not itself at the top.
+fn strip_dict(doc: &lopdf::Document, dict: &mut Dictionary, depth: usize) -> usize {
+    let mut removed = 0;
+    for key in [b"A".as_slice(), b"OpenAction"] {
+        if dict.get(key).is_ok_and(|a| is_active_action(doc, a)) {
+            dict.remove(key);
+            removed += 1;
+        }
+    }
+    // A resource may be named `AA`, so look for an action before removing.
+    let active = dict
+        .get(b"AA")
+        .ok()
+        .and_then(|o| resolve(doc, o))
+        .and_then(|o| o.as_dict().ok())
+        .is_some_and(|aa| aa.iter().any(|(_, a)| is_active_action(doc, a)));
+    if active {
+        dict.remove(b"AA");
+        removed += 1;
+    }
+    for (_, value) in dict.iter_mut() {
+        removed += strip_nested(doc, value, depth);
     }
     removed
 }
@@ -174,6 +223,11 @@ impl Document {
                 self.remove_annotations(number, |a| a.subtype == "FileAttachment")?;
         }
 
+        // XFA forms carry their own scripts.
+        if super::redact::remove_xfa(&mut self.inner) {
+            report.actions += 1;
+        }
+
         let ids: Vec<ObjectId> = self.inner.objects.keys().copied().collect();
         for id in ids {
             let Some(mut object) = self.inner.objects.get(&id).cloned() else {
@@ -186,13 +240,10 @@ impl Document {
             };
             let before = dict.clone();
             report.actions += strip_actions(&self.inner, dict);
-            // Annotations are often direct dictionaries in the page's array.
-            if let Ok(Object::Array(annots)) = dict.get_mut(b"Annots") {
-                for annot in annots {
-                    if let Object::Dictionary(d) = annot {
-                        report.actions += strip_actions(&self.inner, d);
-                    }
-                }
+            // Annotations, outline items and fields are often direct
+            // dictionaries.
+            for (_, value) in dict.iter_mut() {
+                report.actions += strip_nested(&self.inner, value, 0);
             }
             if dict.remove(b"Metadata").is_some() {
                 report.metadata += 1;

@@ -9,6 +9,7 @@ use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
 use super::helpers::deflate;
 use super::page::PageHandle;
 use super::structure::{read_annotations, remove_annotation_indices};
+use super::types::Document;
 use crate::error::{Error, Result};
 use crate::extract::{
     FontCache, collect_fonts_from_resources_cached, page_content_streams, page_geometry,
@@ -138,6 +139,10 @@ struct Redactor<'a> {
     /// Graphics states used by forms that have no resources of their own, so
     /// they must stay in the page's resources.
     inherited_states: HashSet<Vec<u8>>,
+    /// XObjects replaced or dropped.
+    originals: HashSet<ObjectId>,
+    /// Replacement text of removed content.
+    texts: HashSet<Vec<u8>>,
 }
 
 /// Whether every number in `object` is finite.
@@ -430,13 +435,44 @@ impl Redactor<'_> {
 
         // Marked content around removed text may repeat it as replacement or
         // alternate text: keep the tag, drop its properties.
+        let properties = sub_dict(self.doc, &resources, b"Properties");
+        let mut dropped_properties: HashSet<Vec<u8>> = HashSet::new();
         for index in tainted {
             if let Some(op) = out.get_mut(index)
                 && op.operator == "BDC"
             {
+                match op.operands.get(1) {
+                    Some(Object::Name(n)) => {
+                        dropped_properties.insert(n.clone());
+                        if let Some(list) = properties
+                            .as_ref()
+                            .and_then(|p| p.get(n).ok())
+                            .and_then(|o| resolve_dict(self.doc, o))
+                        {
+                            self.texts.extend(replacement_texts(list));
+                        }
+                    }
+                    Some(Object::Dictionary(list)) => self.texts.extend(replacement_texts(list)),
+                    _ => {}
+                }
                 op.operator = "BMC".into();
                 op.operands.truncate(1);
             }
+        }
+        if let Some(mut properties) = properties
+            && !dropped_properties.is_empty()
+        {
+            for op in &out {
+                if let ("BDC" | "DP", Some(Object::Name(n))) =
+                    (op.operator.as_str(), op.operands.get(1))
+                {
+                    dropped_properties.remove(n);
+                }
+            }
+            for name in &dropped_properties {
+                properties.remove(name);
+            }
+            resources.set("Properties", Object::Dictionary(properties));
         }
 
         // A form the page never draws can still hold the removed text.
@@ -460,7 +496,9 @@ impl Redactor<'_> {
                 .map(|(name, _)| name.clone())
                 .collect();
             for name in unused {
-                xobjects.remove(&name);
+                if let Some(Ok(id)) = xobjects.remove(&name).map(|o| o.as_reference()) {
+                    self.originals.insert(id);
+                }
                 changed = true;
             }
         }
@@ -483,7 +521,13 @@ impl Redactor<'_> {
                 .map(|(name, _)| name.clone())
                 .collect();
             for name in unused {
-                extgstates.remove(&name);
+                if let Some(state) = extgstates.remove(&name)
+                    && let Some(mask) =
+                        resolve_dict(self.doc, &state).and_then(|d| mask_of(self.doc, d))
+                    && let Ok(id) = mask.get(b"G").and_then(Object::as_reference)
+                {
+                    self.originals.insert(id);
+                }
                 changed = true;
             }
         }
@@ -724,18 +768,16 @@ impl Redactor<'_> {
         let Some(mut mask) = mask_of(self.doc, graphics_state).cloned() else {
             return Ok(None);
         };
-        let Some(group) = mask
-            .get(b"G")
-            .and_then(Object::as_reference)
-            .ok()
-            .and_then(|id| self.doc.get_object(id).and_then(Object::as_stream).ok())
-            .cloned()
-        else {
+        let Ok(id) = mask.get(b"G").and_then(Object::as_reference) else {
+            return Ok(None);
+        };
+        let Ok(group) = self.doc.get_object(id).and_then(Object::as_stream).cloned() else {
             return Ok(None);
         };
         let Some(new) = self.form(group, resources, state, depth)? else {
             return Ok(None);
         };
+        self.originals.insert(id);
         mask.set("G", Object::Reference(new));
         let mut graphics_state = graphics_state.clone();
         graphics_state.set("SMask", Object::Dictionary(mask));
@@ -763,16 +805,249 @@ impl Redactor<'_> {
                 let unit = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
                 if overlaps(&self.areas, bounds_of(state.ctm, &unit)) {
                     self.report.images_removed += 1;
+                    self.originals.insert(id);
                     return Ok(Draw::Drop);
                 }
                 Ok(Draw::Keep)
             }
             Ok(b"Form") => Ok(match self.form(stream, resources, state, depth)? {
-                Some(new) => Draw::Replace(new),
+                Some(new) => {
+                    self.originals.insert(id);
+                    Draw::Replace(new)
+                }
                 None => Draw::Keep,
             }),
             _ => Ok(Draw::Keep),
         }
+    }
+}
+
+/// The replacement, alternate and expansion text of a property list.
+fn replacement_texts(list: &Dictionary) -> impl Iterator<Item = Vec<u8>> + '_ {
+    [b"ActualText".as_slice(), b"Alt", b"E"]
+        .into_iter()
+        .filter_map(|key| list.get(key).and_then(Object::as_str).ok())
+        .filter(|text| !text.is_empty())
+        .map(<[u8]>::to_vec)
+}
+
+/// Removes XFA form data from the AcroForm.
+pub(super) fn remove_xfa(doc: &mut lopdf::Document) -> bool {
+    let Some(id) = super::helpers::acroform_id(doc) else {
+        return false;
+    };
+    let Ok(form) = doc.get_object_mut(id).and_then(Object::as_dict_mut) else {
+        return false;
+    };
+    form.remove(b"NeedsRendering");
+    form.remove(b"XFA").is_some()
+}
+
+/// Which XObjects the pages, their annotations, patterns and Type3 glyphs can
+/// draw.
+#[derive(Default)]
+struct Uses {
+    used: HashSet<ObjectId>,
+    /// Forms walked; `None` when they bring their own resources.
+    seen: HashSet<(ObjectId, Option<usize>)>,
+    budget: usize,
+}
+
+impl Uses {
+    fn walk(
+        &mut self,
+        doc: &lopdf::Document,
+        content: &[u8],
+        resources: &Dictionary,
+        page: usize,
+        depth: usize,
+    ) {
+        if depth > MAX_FORM_DEPTH || self.budget == 0 {
+            return;
+        }
+        self.budget -= 1;
+        let xobjects = sub_dict(doc, resources, b"XObject").unwrap_or_default();
+        let states = sub_dict(doc, resources, b"ExtGState").unwrap_or_default();
+        match Content::decode(content) {
+            Ok(content) => {
+                for op in &content.operations {
+                    let Some(Object::Name(name)) = op.operands.first() else {
+                        continue;
+                    };
+                    let target = match op.operator.as_str() {
+                        "Do" => xobjects.get(name).and_then(Object::as_reference).ok(),
+                        "gs" => states
+                            .get(name)
+                            .ok()
+                            .and_then(|o| resolve_dict(doc, o))
+                            .and_then(|d| mask_of(doc, d))
+                            .and_then(|m| m.get(b"G").and_then(Object::as_reference).ok()),
+                        _ => None,
+                    };
+                    if let Some(id) = target {
+                        self.object(doc, id, resources, page, depth);
+                    }
+                }
+            }
+            // Unreadable: anything it names may be drawn.
+            Err(_) => {
+                for (_, value) in xobjects.iter() {
+                    if let Ok(id) = value.as_reference() {
+                        self.object(doc, id, resources, page, depth);
+                    }
+                }
+            }
+        }
+        for (_, pattern) in sub_dict(doc, resources, b"Pattern")
+            .unwrap_or_default()
+            .iter()
+        {
+            if let Ok(id) = pattern.as_reference() {
+                self.object(doc, id, resources, page, depth);
+            }
+        }
+        for (_, font) in sub_dict(doc, resources, b"Font").unwrap_or_default().iter() {
+            let Some(font) = resolve_dict(doc, font) else {
+                continue;
+            };
+            let Some(procs) = sub_dict(doc, font, b"CharProcs") else {
+                continue;
+            };
+            let own = sub_dict(doc, font, b"Resources").unwrap_or_else(|| resources.clone());
+            for (_, proc) in procs.iter() {
+                if let Ok(id) = proc.as_reference() {
+                    self.object(doc, id, &own, page, depth);
+                }
+            }
+        }
+    }
+
+    /// Marks the stream `id` drawn and walks what it draws itself.
+    fn object(
+        &mut self,
+        doc: &lopdf::Document,
+        id: ObjectId,
+        resources: &Dictionary,
+        page: usize,
+        depth: usize,
+    ) {
+        self.used.insert(id);
+        let Ok(stream) = doc.get_object(id).and_then(Object::as_stream) else {
+            return;
+        };
+        if matches!(
+            stream.dict.get(b"Subtype").and_then(Object::as_name),
+            Ok(b"Image")
+        ) {
+            return;
+        }
+        let own = sub_dict(doc, &stream.dict, b"Resources");
+        let key = (id, own.is_none().then_some(page));
+        if !self.seen.insert(key) {
+            return;
+        }
+        let content = if stream.dict.has(b"Filter") {
+            crate::limits::decompressed(stream).unwrap_or_default()
+        } else {
+            stream.content.clone()
+        };
+        let resources = own.unwrap_or_else(|| resources.clone());
+        self.walk(doc, &content, &resources, page, depth + 1);
+    }
+}
+
+fn used_xobjects(doc: &lopdf::Document) -> HashSet<ObjectId> {
+    let mut uses = Uses {
+        budget: 100_000,
+        ..Uses::default()
+    };
+    for (page, page_id) in doc.get_pages().into_values().enumerate() {
+        let content = page_content_streams(doc, page_id).join(&b'\n');
+        let resources = page_resources(doc, page_id);
+        uses.walk(doc, &content, &resources, page, 0);
+        let annots = doc
+            .get_dictionary(page_id)
+            .ok()
+            .and_then(|p| p.get(b"Annots").ok())
+            .and_then(|o| doc.dereference(o).ok())
+            .and_then(|(_, o)| o.as_array().ok());
+        for annot in annots.into_iter().flatten() {
+            let Some(ap) = resolve_dict(doc, annot).and_then(|d| sub_dict(doc, d, b"AP")) else {
+                continue;
+            };
+            for (_, entry) in ap.iter() {
+                match entry {
+                    Object::Reference(id)
+                        if doc.get_object(*id).and_then(Object::as_stream).is_ok() =>
+                    {
+                        uses.object(doc, *id, &resources, page, 0);
+                    }
+                    other => {
+                        for (_, state) in
+                            resolve_dict(doc, other).into_iter().flat_map(|d| d.iter())
+                        {
+                            if let Ok(id) = state.as_reference() {
+                                uses.object(doc, id, &resources, page, 0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    uses.used
+}
+
+/// Removes entries repeating removed replacement text.
+fn erase_texts(object: &mut Object, texts: &HashSet<Vec<u8>>) {
+    let dict = match object {
+        Object::Dictionary(d) => d,
+        Object::Stream(s) => &mut s.dict,
+        Object::Array(a) => {
+            a.iter_mut().for_each(|o| erase_texts(o, texts));
+            return;
+        }
+        _ => return,
+    };
+    for key in [b"ActualText".as_slice(), b"Alt", b"E"] {
+        if dict
+            .get(key)
+            .and_then(Object::as_str)
+            .is_ok_and(|t| texts.contains(t))
+        {
+            dict.remove(key);
+        }
+    }
+    dict.iter_mut().for_each(|(_, o)| erase_texts(o, texts));
+}
+
+/// Blanks the XObjects of `originals` that nothing draws any more, erases
+/// `texts`, and drops what became unreachable.
+pub(super) fn scrub(
+    doc: &mut lopdf::Document,
+    originals: &HashSet<ObjectId>,
+    texts: &HashSet<Vec<u8>>,
+) {
+    if !originals.is_empty() {
+        let used = used_xobjects(doc);
+        for id in originals.difference(&used) {
+            if let Some(object) = doc.objects.get_mut(id) {
+                *object = Object::Null;
+            }
+        }
+    }
+    if !texts.is_empty() {
+        doc.objects.values_mut().for_each(|o| erase_texts(o, texts));
+    }
+    super::structure::prune_unreachable(doc);
+}
+
+impl Document {
+    /// [`scrub`] with what redaction recorded.
+    pub(super) fn scrub_redacted(&mut self) {
+        let originals = std::mem::take(&mut self.redacted_originals);
+        let texts = std::mem::take(&mut self.redacted_texts);
+        scrub(&mut self.inner, &originals, &texts);
     }
 }
 
@@ -875,9 +1150,12 @@ impl PageHandle<'_> {
             forms: 0,
             fonts: FontCache::new(),
             inherited_states: HashSet::new(),
+            originals: HashSet::new(),
+            texts: HashSet::new(),
         };
         let result = redactor.rewrite(&content, resources, State::default(), 0);
         let mut report = redactor.report;
+        let (originals, texts) = (redactor.originals, redactor.texts);
         let rewritten = match result {
             Ok(r) => r,
             Err(e) => {
@@ -948,7 +1226,13 @@ impl PageHandle<'_> {
             catalog.remove(b"StructTreeRoot");
             catalog.remove(b"MarkInfo");
         }
+        if report != RedactionReport::default() {
+            // XFA forms repeat field values.
+            remove_xfa(&mut self.doc.inner);
+        }
         self.doc.redacted = true;
+        self.doc.redacted_originals.extend(originals);
+        self.doc.redacted_texts.extend(texts);
         Ok(report)
     }
 }
