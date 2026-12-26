@@ -2056,3 +2056,26 @@ mod tests {
         assert_eq!(diagnostics[1].resolution, GlyphResolution::Missing);
     }
 }
+
+/// Like [`lopdf::Stream::compress`], at zlib's default level (6) rather than
+/// the highest: several times faster, for a fraction of a percent in size.
+pub(super) fn deflate(stream: &mut lopdf::Stream) {
+    use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write;
+    if stream.dict.has(b"Filter") {
+        return;
+    }
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    // As in lopdf, a stream that fails to compress is left as it is.
+    let Ok(data) = encoder
+        .write_all(&stream.content)
+        .and_then(|()| encoder.finish())
+    else {
+        return;
+    };
+    // Worth it only if the data shrinks by more than the /Filter entry adds.
+    if data.len() + 19 < stream.content.len() {
+        stream.dict.set("Filter", "FlateDecode");
+        stream.set_content(data);
+    }
+}

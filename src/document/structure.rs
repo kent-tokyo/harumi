@@ -7,7 +7,9 @@ use std::collections::{HashMap, HashSet};
 use lopdf::{Dictionary, LoadOptions, Object, ObjectId, Stream};
 
 use super::dest::{deref, deref_dict};
-use super::helpers::{append_to_contents, lopdf_string_to_rust, realize_page_inherited_attrs};
+use super::helpers::{
+    append_to_contents, deflate, lopdf_string_to_rust, realize_page_inherited_attrs,
+};
 use super::types::Document;
 use crate::error::{Error, Result};
 use crate::extract::{PageGeometry, page_geometry, transform_page_point};
@@ -483,9 +485,8 @@ impl Document {
 
 /// Removes every object that is not reachable from the trailer.
 ///
-/// [`lopdf::Document::compress`], with the streams compressed on rayon's
-/// threads when there is enough to share out. Each stream is compressed on its
-/// own, so the bytes are the same.
+/// [`lopdf::Document::compress`] with [`deflate`], on rayon's threads when
+/// there is enough to share out.
 fn compress_streams(doc: &mut lopdf::Document) {
     use rayon::prelude::*;
     /// Waking other threads only pays off for this many bytes outside the
@@ -505,14 +506,10 @@ fn compress_streams(doc: &mut lopdf::Document) {
         .collect();
     let total: usize = streams.iter().map(|s| s.content.len()).sum();
     let largest = streams.iter().map(|s| s.content.len()).max().unwrap_or(0);
-    // As in lopdf, a stream that fails to compress is left as it is.
-    let compress = |stream: &mut lopdf::Stream| {
-        let _ = stream.compress();
-    };
     if total - largest >= PARALLEL_BYTES {
-        streams.into_par_iter().for_each(compress);
+        streams.into_par_iter().for_each(deflate);
     } else {
-        streams.into_iter().for_each(compress);
+        streams.into_iter().for_each(deflate);
     }
 }
 
