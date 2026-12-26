@@ -313,7 +313,12 @@ fn split(mut items: Vec<Item>, body: f32, depth: u8, out: &mut Vec<Column>) {
             .then_with(|| a.x0().total_cmp(&b.x0()))
     });
     let Some(x) = (depth < 4).then(|| gutter(&items, body)).flatten() else {
-        if !items.is_empty() {
+        // A wide block above or below two columns hides their gutter.
+        if let Some(at) = (depth < 4).then(|| band(&items, body)).flatten() {
+            let below = items.split_off(at);
+            split(items, body, depth + 1, out);
+            split(below, body, depth + 1, out);
+        } else if !items.is_empty() {
             out.push(Column { items });
         }
         return;
@@ -350,6 +355,26 @@ fn split(mut items: Vec<Item>, body: f32, depth: u8, out: &mut Vec<Column>) {
     }
     split(left, body, depth + 1, out);
     split(right, body, depth + 1, out);
+}
+
+/// Where to cut items, sorted from the top, at a blank band that leaves a
+/// part with a gutter.
+fn band(items: &[Item], body: f32) -> Option<usize> {
+    let mut low = f32::MAX;
+    let mut bands: Vec<(f32, usize)> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let gap = low - item.top();
+        if i > 0 && gap > 2.0 * body {
+            bands.push((gap, i));
+        }
+        low = low.min(item.bottom());
+    }
+    bands.sort_by(|a, b| b.0.total_cmp(&a.0));
+    bands
+        .into_iter()
+        .take(4)
+        .map(|(_, at)| at)
+        .find(|&at| gutter(&items[..at], body).is_some() || gutter(&items[at..], body).is_some())
 }
 
 /// The x of a column gutter, if the items form two columns of running text.
