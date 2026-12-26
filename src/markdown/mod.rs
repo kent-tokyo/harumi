@@ -134,7 +134,7 @@ fn words(doc: &Document, page: u32) -> Result<(Vec<Word>, Vec<Word>)> {
             let gap = along - w.x1;
             w.rotation == rotation
                 && (w.y - across).abs() < 0.3 * size
-                && gap < 0.15 * size
+                && gap < 0.12 * size
                 && gap > -0.6 * size
         });
         if !joins {
