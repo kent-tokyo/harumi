@@ -16,6 +16,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gradient shading painted many times on a page is parsed once (about 35% faster on such pages).
 - Faster sampled functions and CMYK conversion.
 
+## [1.36.3] — 2026-12-26
+
+### Security
+
+- Redacted forms and images no longer survive in resources shared with other
+  pages or inherited from `/Pages`; replacement text in shared property lists
+  is erased, and XFA form data is removed.
+- `extract_pages` writes only the objects the extracted pages use, and
+  `extract_pages`, `merge_from`, `insert_pages_from` and `overlay_from` no
+  longer carry redacted content along.
+- `sanitize` follows action chains of any length, strips actions in direct
+  dictionaries and removes XFA forms.
+- Hostile images can no longer force huge allocations: CCITT `/Columns` is
+  bounded, and JPEG, JPEG 2000 and JBIG2 data far larger than its image
+  dictionary says is refused. Extreme image reduction no longer overflows.
+- `verify_signatures` reports signature fields nested under other fields, and
+  lists signatures with an unreadable `/ByteRange` or `/Contents` as invalid
+  instead of leaving them out.
+
 ### Fixed
 
 - Markdown extraction keeps two columns apart when the gutter between them is

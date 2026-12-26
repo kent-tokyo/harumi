@@ -96,6 +96,11 @@ impl Document {
             )));
         }
 
+        // Removed content must not travel along as unreferenced objects.
+        let mut other = other;
+        if other.redacted {
+            other.scrub_redacted();
+        }
         // Renumber other's object IDs so they don't collide with self's.
         let mut other_inner = other.inner;
         other_inner.renumber_objects_with(self.inner.max_id + 1);
@@ -294,6 +299,11 @@ impl Document {
             ));
         }
 
+        // Removed content must not travel along as unreferenced objects.
+        let mut other = other;
+        if other.redacted {
+            other.scrub_redacted();
+        }
         // Renumber other's object IDs to avoid collision with self.
         let mut other_inner = other.inner;
         other_inner.renumber_objects_with(self.inner.max_id + 1);
@@ -408,10 +418,7 @@ impl Document {
     /// on such inheritance should have those properties set directly on the page
     /// dict before extraction.
     ///
-    /// Objects referenced exclusively by removed pages (content streams, font
-    /// files, image XObjects) are **not** garbage-collected from the output — the
-    /// extracted PDF may be larger than expected when only a few pages are kept
-    /// from a large document.
+    /// Objects only the removed pages used are not written to the output.
     ///
     /// # Errors
     /// Returns [`Error::InvalidInput`] if `page_numbers` is empty or contains duplicates.
@@ -467,6 +474,14 @@ impl Document {
         catalog.remove(b"OpenAction");
         catalog.remove(b"StructTreeRoot");
 
-        Ok(Document::from_inner(new_inner))
+        // Drop the other pages' content, and what redaction removed.
+        super::redact::scrub(
+            &mut new_inner,
+            &self.redacted_originals,
+            &self.redacted_texts,
+        );
+        let mut out = Document::from_inner(new_inner);
+        out.redacted = self.redacted;
+        Ok(out)
     }
 }

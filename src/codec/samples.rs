@@ -37,6 +37,13 @@ impl DecodedImage {
 /// Largest image (in samples) that is decoded.
 const MAX_IMAGE_PIXELS: u64 = 1 << 28;
 
+/// Whether a codec's own size is implausibly larger than the image
+/// dictionary says, which would decode far more than was asked for.
+fn oversized(width: u32, height: u32, declared: (u32, u32)) -> bool {
+    let declared = u64::from(declared.0) * u64::from(declared.1);
+    u64::from(width) * u64::from(height) > declared.saturating_mul(4).max(1 << 22)
+}
+
 /// Raw image samples: `height` rows of `ncomp * bpc`-bit samples, each row
 /// padded to a byte.
 pub(crate) struct Samples {
@@ -210,6 +217,7 @@ fn decode_jpx(
     has_color_space: bool,
     smask_in_data: bool,
     indexed: bool,
+    declared: (u32, u32),
 ) -> Option<(DecodedImage, Option<Vec<u8>>)> {
     use hayro_jpeg2000::{ColorSpace as Jcs, DecodeSettings, DecoderContext, Image};
     let settings = DecodeSettings {
@@ -221,7 +229,9 @@ fn decode_jpx(
     };
     let image = Image::new(data, &settings).ok()?;
     let (width, height) = (image.width(), image.height());
-    if u64::from(width) * u64::from(height) * 4 > MAX_STREAM_BYTES as u64 {
+    if oversized(width, height, declared)
+        || u64::from(width) * u64::from(height) * 4 > MAX_STREAM_BYTES as u64
+    {
         return None;
     }
     let mut ncomp: u8 = match image.color_space() {
@@ -313,7 +323,7 @@ fn decode_jpx_tiles(
 
 /// Built-in JBIG2 decode (`jbig2` feature): 8-bit grey, 0 is black.
 #[cfg(feature = "jbig2")]
-fn decode_jbig2(data: &[u8], globals: Option<&[u8]>) -> Option<DecodedImage> {
+fn decode_jbig2(data: &[u8], globals: Option<&[u8]>, declared: (u32, u32)) -> Option<DecodedImage> {
     let settings = hayro_jbig2::DecodeSettings { strict: false };
     let globals = globals
         .map(|g| hayro_jbig2::Globals::new(g, &settings))
@@ -322,7 +332,7 @@ fn decode_jbig2(data: &[u8], globals: Option<&[u8]>) -> Option<DecodedImage> {
     let page = hayro_jbig2::Page::new_embedded(data, globals.as_ref(), &settings).ok()?;
     let (width, height) = (page.width(), page.height());
     let px = width as usize * height as usize;
-    if px > MAX_STREAM_BYTES {
+    if oversized(width, height, declared) || px > MAX_STREAM_BYTES {
         return None;
     }
 
@@ -358,7 +368,15 @@ fn decode_jbig2(data: &[u8], globals: Option<&[u8]>) -> Option<DecodedImage> {
     Some(DecodedImage::new(width, height, 1, dec.out))
 }
 
-fn decode_jpeg(data_in: &[u8], shrink: u32) -> Option<DecodedImage> {
+fn decode_jpeg(data_in: &[u8], shrink: u32, declared: (u32, u32)) -> Option<DecodedImage> {
+    let mut header = jpeg_decoder::Decoder::new(data_in);
+    if header.read_info().is_ok()
+        && header
+            .info()
+            .is_some_and(|i| oversized(i.width.into(), i.height.into(), declared))
+    {
+        return None;
+    }
     decode_jpeg_once(data_in, shrink).or_else(|| {
         // A truncated stream (no EOI marker) fails outright; with the marker
         // added the decoder returns what is there, as Pdfium and Poppler draw.
@@ -409,10 +427,14 @@ fn decode_ccitt(
 ) -> Option<Vec<u8>> {
     let p = |key: &[u8]| params.and_then(|d| d.get(key).ok());
     let k = p(b"K").and_then(|o| o.as_i64().ok()).unwrap_or(0);
-    let columns = p(b"Columns")
-        .and_then(|o| o.as_i64().ok())
-        .map(|c| c as u32)
-        .unwrap_or(width.max(1));
+    let columns = match p(b"Columns").and_then(|o| o.as_i64().ok()) {
+        Some(c) => u32::try_from(c).ok()?,
+        None => width.max(1),
+    };
+    // A hostile `/Columns` must not decide how much is allocated.
+    if columns == 0 || u64::from(columns) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return None;
+    }
     let black_is_1 = matches!(p(b"BlackIs1"), Some(Object::Boolean(true)));
     let stride = (columns as usize).div_ceil(8);
     let mut out = Vec::with_capacity(stride * height as usize);
@@ -426,7 +448,10 @@ fn decode_ccitt(
                 row[x / 8] |= 0x80 >> (x % 8);
             }
         }
-        out.extend_from_slice(&row);
+        // Group 3 data has no row count of its own.
+        if out.len() < stride * height as usize {
+            out.extend_from_slice(&row);
+        }
     };
     let ok = if k < 0 {
         fax::decoder::decode_g4(data.iter().copied(), columns, Some(height), &mut push_line)
@@ -558,7 +583,7 @@ pub(crate) fn decode(
             #[allow(unused_mut)]
             let mut codec_alpha = None;
             let decoded = external(&request).or_else(|| match filter {
-                b"DCTDecode" => decode_jpeg(&data, jpeg_shrink),
+                b"DCTDecode" => decode_jpeg(&data, jpeg_shrink, (width, height)),
                 #[cfg(feature = "jpx")]
                 b"JPXDecode" => decode_jpx(
                     &data,
@@ -574,13 +599,14 @@ pub(crate) fn decode(
                         .and_then(|a| a.first())
                         .and_then(|o| res.name(o))
                         .is_some_and(|n| n == b"Indexed" || n == b"I"),
+                    (width, height),
                 )
                 .map(|(img, alpha)| {
                     codec_alpha = alpha;
                     img
                 }),
                 #[cfg(feature = "jbig2")]
-                b"JBIG2Decode" => decode_jbig2(&data, globals.as_deref()),
+                b"JBIG2Decode" => decode_jbig2(&data, globals.as_deref(), (width, height)),
                 #[allow(unreachable_patterns)]
                 _ => None,
             });

@@ -22,6 +22,9 @@ const SOT: u16 = 0xFF90;
 const EOC: [u8; 2] = [0xFF, 0xD9];
 /// More tiles than this are decoded as one image.
 const MAX_TILES: u64 = 1024;
+/// Every tile gets a copy of the headers and boxes around the tile data; an
+/// image whose copies would add up to more than this is decoded as one.
+const MAX_HEADER_COPIES: usize = 16 << 20;
 
 fn be16(data: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes(
@@ -115,6 +118,10 @@ pub(super) fn split(data: &[u8]) -> Option<Vec<TileImage>> {
         }
     }
     let main_header = &cs[..at];
+    let around = main_header.len() + (data.len() - cs.len());
+    if around.saturating_mul(count as usize) > MAX_HEADER_COPIES {
+        return None;
+    }
 
     // Each tile's tile-parts, renumbered to tile 0.
     let mut tiles: Vec<Vec<u8>> = vec![Vec::new(); count as usize];
@@ -225,6 +232,18 @@ mod tests {
             }
             assert_eq!(covered, width * height);
         }
+    }
+
+    /// Large boxes around the codestream would be copied once per tile.
+    #[test]
+    fn large_surroundings_are_not_copied_per_tile() {
+        let mut data = include_bytes!("../../tests/fixtures/tiled.jp2").to_vec();
+        assert!(split(&data).is_some());
+        let len = 5u32 << 20;
+        data.extend_from_slice(&len.to_be_bytes());
+        data.extend_from_slice(b"free");
+        data.resize(data.len() + len as usize - 8, 0);
+        assert!(split(&data).is_none());
     }
 
     #[test]

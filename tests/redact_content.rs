@@ -278,3 +278,84 @@ fn removes_soft_masks_the_page_never_sets() {
         .unwrap();
     assert!(!all_bytes(&doc.save_to_bytes().unwrap()).contains("MASKSECRET"));
 }
+
+/// Two pages sharing the resources of `/Pages`: a form (object 8) with
+/// `secret` that only page 1 draws, plus `catalog` entries.
+fn shared(content: &str, resources: &str) -> Vec<u8> {
+    let stream = |dict: &str, data: &str| {
+        format!(
+            "<<{dict}/Length {}>>\nstream\n{data}\nendstream",
+            data.len()
+        )
+    };
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+        format!(
+            "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 200 200]\
+             /Resources<</Font<</F 7 0 R>>{resources}>>>>"
+        ),
+        "<</Type/Page/Parent 2 0 R/Contents 5 0 R>>".to_string(),
+        "<</Type/Page/Parent 2 0 R/Contents 6 0 R>>".to_string(),
+        stream("", content),
+        stream("", "BT /F 10 Tf 10 10 Td (other) Tj ET"),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_string(),
+        stream(
+            "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</Font<</F 7 0 R>>>>",
+            "BT /F 10 Tf 10 100 Td (SECRET) Tj ET",
+        ),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n{body}\nendobj\n", i + 1).bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+    for offset in &offsets {
+        out.extend(format!("{offset:010} 00000 n \n").bytes());
+    }
+    out.extend(
+        format!(
+            "trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .bytes(),
+    );
+    out
+}
+
+const AREA: [f32; 4] = [0.0, 90.0, 200.0, 30.0];
+
+#[test]
+fn shared_resources_do_not_keep_redacted_forms() {
+    let mut doc = Document::from_bytes(&shared("/X Do", "/XObject<</X 8 0 R>>")).unwrap();
+    doc.page(1).unwrap().redact_content(&[AREA]).unwrap();
+    assert!(!all_bytes(&doc.save_to_bytes().unwrap()).contains("SECRET"));
+}
+
+#[test]
+fn redacted_text_does_not_survive_extract_or_merge() {
+    let secret = "BT /F 10 Tf 10 100 Td (SECRET) Tj ET";
+    let redacted = || {
+        let mut doc = Document::from_bytes(&shared(secret, "")).unwrap();
+        doc.page(1).unwrap().redact_content(&[AREA]).unwrap();
+        doc
+    };
+    for page in [1, 2] {
+        let mut part = redacted().extract_pages(&[page]).unwrap();
+        assert!(!all_bytes(&part.save_to_bytes().unwrap()).contains("SECRET"));
+    }
+    let mut merged = Document::new((100.0, 100.0)).unwrap();
+    merged.merge_from(redacted()).unwrap();
+    assert!(!all_bytes(&merged.save_to_bytes().unwrap()).contains("SECRET"));
+}
+
+#[test]
+fn replacement_text_in_shared_property_lists_is_erased() {
+    let content = "/Span /P BDC BT /F 10 Tf 10 100 Td (word) Tj ET EMC";
+    let mut doc =
+        Document::from_bytes(&shared(content, "/Properties<</P<</ActualText(SECRET)>>>>")).unwrap();
+    doc.page(1).unwrap().redact_content(&[AREA]).unwrap();
+    assert!(!all_bytes(&doc.save_to_bytes().unwrap()).contains("SECRET"));
+}

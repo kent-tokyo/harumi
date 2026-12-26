@@ -198,3 +198,68 @@ fn impossible_image_size_is_an_error() {
     let doc = Document::from_bytes(&bytes).expect("load");
     assert!(doc.extract_page_image(1).is_err());
 }
+
+/// A page drawing the image object `dict` with `data`.
+fn image_page(dict: &str, data: &[u8]) -> Vec<u8> {
+    page(
+        "",
+        "/XObject<</X 6 0 R>>",
+        "1 0 0 1 10 10 cm /X Do",
+        HELVETICA,
+        vec![stream(&format!("/Type/XObject/Subtype/Image{dict}"), data)],
+    )
+}
+
+#[cfg(feature = "image")]
+#[test]
+fn huge_ccitt_columns_are_refused() {
+    for columns in ["4294967295", "9223372036854775807", "-1", "4000000"] {
+        let dict = format!(
+            "/Width 8192/Height 8192/BitsPerComponent 1/ColorSpace/DeviceGray\
+             /Filter/CCITTFaxDecode/DecodeParms<</K -1/Columns {columns}>>"
+        );
+        let doc = Document::from_bytes(&image_page(&dict, b"abcdefgh")).unwrap();
+        assert!(doc.extract_page_images(1).is_err(), "{columns}");
+    }
+}
+
+#[cfg(all(feature = "image", feature = "jbig2"))]
+#[test]
+fn jbig2_pages_far_larger_than_their_image_are_refused() {
+    // Page information segment: 16384 x 16383.
+    let mut data = vec![0, 0, 0, 0, 0x30, 0, 1, 0, 0, 0, 19];
+    data.extend(16384u32.to_be_bytes());
+    data.extend(16383u32.to_be_bytes());
+    data.extend([0; 11]);
+    let dict = "/Width 1/Height 1/BitsPerComponent 1/ColorSpace/DeviceGray/Filter/JBIG2Decode";
+    let doc = Document::from_bytes(&image_page(dict, &data)).unwrap();
+    assert!(doc.extract_page_images(1).is_err());
+}
+
+#[test]
+fn sanitize_follows_long_action_chains_and_direct_dictionaries() {
+    let mut extra = Vec::new();
+    for i in 0..70 {
+        extra.push(format!("<</S/GoTo/D[3 0 R/Fit]/Next {} 0 R>>", i + 7).into_bytes());
+    }
+    extra.push(b"<</S/JavaScript/JS(CHAINED)>>".to_vec());
+    let catalog = "/OpenAction 6 0 R/Outlines<</First<</Title(x)/A<</S/JavaScript/JS(NESTED)>>>>>>";
+    let mut doc = Document::from_bytes(&page(catalog, "", "", HELVETICA, extra)).unwrap();
+    doc.sanitize().unwrap();
+    let out = doc.save_to_bytes().unwrap();
+    let text = String::from_utf8_lossy(&out);
+    assert!(!text.contains("CHAINED") && !text.contains("NESTED"));
+    assert!(!text.contains("/OpenAction"));
+}
+
+#[cfg(feature = "render")]
+#[test]
+fn extreme_image_reduction_does_not_overflow() {
+    let mut data = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut data, &vec![255u8; 8192 * 4096]).unwrap();
+    let dict =
+        "/Width 8192/Height 4096/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/FlateDecode";
+    let doc = Document::from_bytes(&image_page(dict, &data.finish().unwrap())).unwrap();
+    doc.render_page(1, &harumi::RenderOptions::default())
+        .unwrap();
+}

@@ -688,7 +688,8 @@ const PARALLEL_REDUCE_PIXELS: usize = 1 << 20;
 /// Average `kx` × `ky` blocks (premultiplied RGBA).
 fn box_reduce(src: &Pixmap, kx: u32, ky: u32) -> Pixmap {
     let (w, h) = (src.width() as usize, src.height() as usize);
-    let (kx, ky) = (kx as usize, ky as usize);
+    // Larger blocks would overflow the sums.
+    let (kx, ky) = (kx.min(4096) as usize, ky.min(4096) as usize);
     let nw = w.div_ceil(kx).max(1);
     let nh = h.div_ceil(ky).max(1);
     let mut out = Pixmap::new(nw as u32, nh as u32).expect("non-empty");
