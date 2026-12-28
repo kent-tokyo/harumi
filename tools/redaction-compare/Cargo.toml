@@ -8,4 +8,4 @@ publish = false
 
 [dependencies]
 harumi = { path = "../.." }
-pdf_oxide = { version = "=0.3.81" }
+pdf_oxide = { version = "=0.3.82" }

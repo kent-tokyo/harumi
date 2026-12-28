@@ -1731,6 +1731,7 @@ mod tests {
             descent: crate::extract::DEFAULT_DESCENT,
             code_to_cid: None,
             predefined: None,
+            embedded_cmap: None,
             missing_table: None,
             space_code: Default::default(),
             legacy_cids: None,

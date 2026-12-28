@@ -406,6 +406,13 @@ impl CMap {
         cmap
     }
 
+    /// Whether the codespace holds codes of more than one length.
+    pub(crate) fn has_mixed_lengths(&self) -> bool {
+        self.codespace
+            .windows(2)
+            .any(|pair| pair[0].len != pair[1].len)
+    }
+
     /// Split `bytes` into `(code, byte_length)` pairs.
     pub(crate) fn codes(&self, bytes: &[u8]) -> Vec<(u32, usize)> {
         let mut out = Vec::with_capacity(bytes.len());

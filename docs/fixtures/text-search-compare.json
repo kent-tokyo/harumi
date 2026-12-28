@@ -5,27 +5,27 @@
       "total": {
         "matches": 4337,
         "found": 3973,
-        "extra": 85
+        "extra": 86
       },
       "kinds": {
         "cjk": {
           "matches": 124,
-          "found": 104,
+          "found": 105,
           "extra": 7
         },
         "line break": {
           "matches": 300,
-          "found": 250,
-          "extra": 17
+          "found": 249,
+          "extra": 18
         },
         "phrase": {
           "matches": 1016,
-          "found": 894,
+          "found": 897,
           "extra": 24
         },
         "word": {
           "matches": 2897,
-          "found": 2725,
+          "found": 2722,
           "extra": 37
         }
       },
@@ -89,6 +89,9 @@
         "issue11150_reduced.pdf": [
           "p1 'θθθ' 1/1 +1"
         ],
+        "issue11242_reduced.pdf": [
+          "p1 'RGH' 0/1 +0"
+        ],
         "issue11549_reduced.pdf": [
           "p1 'Flags' 0/1 +0",
           "p1 'and' 0/1 +0",
@@ -97,6 +100,9 @@
         ],
         "issue11555.pdf": [
           "p1 'abc' 0/2 +2"
+        ],
+        "issue11578_reduced.pdf": [
+          "p1 'ROXPHV' 0/1 +0"
         ],
         "issue12120_reduced.pdf": [
           "p1 'DurÈe' 0/1 +0"
@@ -120,26 +126,27 @@
           "p2 'Write' 3/5 +0"
         ],
         "issue13916.pdf": [
-          "p1 'ČãþĜåêitpċâýěäéÈËeċâýěäéÈËeČãþĜåêitpãWČSiQ' 0/1 +0"
+          "p1 'ČãþĜåêitpċâýěäéÈËeċâýěäéÈËeČãþĜåêitpãWČSiQ' 0/1 +0",
+          "p1 'DSDODþ' 0/1 +0",
+          "p1 'ČãþĜåêitp' 0/3 +0"
         ],
         "issue14821.pdf": [
           "p1 'text' 96/97 +0"
         ],
+        "issue15441.pdf": [
+          "p1 'µDEF' 0/1 +0"
+        ],
         "issue15443.pdf": [
-          "p1 'ĠğăžŞ' 0/1 +1"
+          "p1 'ĠğăžŞ' 0/1 +0"
+        ],
+        "issue15594_reduced.pdf": [
+          "p1 'PmćƂƺ' 0/1 +0"
         ],
         "issue16263.pdf": [
           "p1 'OA OB' 0/40 +0"
         ],
         "issue18059.pdf": [
           "p1 'DEFGHIJKLMNOPQRSTUVWXYZ' 0/1 +0"
-        ],
-        "issue18117.pdf": [
-          "p1 'abc' 0/2 +0",
-          "p1 'defghijklmno' 0/2 +0",
-          "p1 'pqrstuvw' 0/2 +0",
-          "p1 'xyz' 0/2 +0",
-          "p1 'abc defghijklmno' 0/2 +0"
         ],
         "issue1905.pdf": [
           "p1 'TDF' 0/1 +0",
@@ -161,7 +168,7 @@
           "p1 'guest guestt' 0/1 +0"
         ],
         "issue19695.pdf": [
-          "p1 'άϭϰ' 0/1 +1"
+          "p1 'άϭϰ' 0/1 +0"
         ],
         "issue19800.pdf": [
           "p1 'Hello' 2/11 +0",
@@ -182,8 +189,7 @@
         ],
         "issue20489.pdf": [
           "p1 'RECORD SCALE' 0/1 +0",
-          "p1 'OF DRAWING' 0/1 +0",
-          "p1 '北斗' 0/1 +0"
+          "p1 'OF DRAWING' 0/1 +0"
         ],
         "issue20513.pdf": [
           "p1 'PARTSSOLUTION' 0/1 +0",
@@ -236,7 +242,11 @@
           "p1 'ǡǼǱǺ ǓǯǯǱǿǿ' 0/1 +0"
         ],
         "issue5801.pdf": [
-          "p1 'JRVW' 0/1 +0"
+          "p1 'UXSD' 0/1 +0",
+          "p1 'NãDG' 0/1 +0",
+          "p1 'VWDF' 0/1 +0",
+          "p1 'JRVW' 0/1 +0",
+          "p1 'SRQLHG' 0/1 +0"
         ],
         "issue5874.pdf": [
           "p1 'ٱĴǎƶơǎƹŎķຊا' 0/1 +0",
@@ -251,9 +261,9 @@
         "issue6127.pdf": [
           "p1 'NOM' 9/10 +1",
           "p1 'HQGXIRUPXODLUH' 0/1 +0",
-          "p2 'sur' 10/12 +1",
-          "p3 'obligatoire de' 1/2 +0",
-          "p3 'de Les' 0/1 +0"
+          "p1 'assurance maladie' 3/3 +1",
+          "p2 'sur' 10/12 +3",
+          "p2 'ayant' 5/5 +1"
         ],
         "issue6132.pdf": [
           "p1 'Efficient' 0/6 +0",
@@ -270,11 +280,6 @@
         ],
         "issue7439.pdf": [
           "p1 'Issue' 0/1 +1"
-        ],
-        "issue7901.pdf": [
-          "p1 'Free' 0/1 +0",
-          "p1 'Software' 0/1 +1",
-          "p1 'The Free' 0/1 +0"
         ],
         "issue840.pdf": [
           "p2 'Tuborg Anvil' 0/1 +0"
@@ -348,14 +353,14 @@
     "pdf_oxide": {
       "total": {
         "matches": 4337,
-        "found": 3696,
-        "extra": 215
+        "found": 3712,
+        "extra": 199
       },
       "kinds": {
         "cjk": {
           "matches": 124,
-          "found": 66,
-          "extra": 28
+          "found": 68,
+          "extra": 26
         },
         "line break": {
           "matches": 300,
@@ -364,13 +369,13 @@
         },
         "phrase": {
           "matches": 1016,
-          "found": 824,
-          "extra": 45
+          "found": 827,
+          "extra": 42
         },
         "word": {
           "matches": 2897,
-          "found": 2592,
-          "extra": 130
+          "found": 2603,
+          "extra": 119
         }
       },
       "failed": {
@@ -461,11 +466,7 @@
           "p1 'xxxxxxxxxxxxx xxxxxx' 0/1 +0"
         ],
         "bug1669099.pdf": [
-          "p1 'Antrag' 0/1 +1",
-          "p1 'der' 0/3 +3",
-          "p1 'für' 0/5 +5",
-          "p1 'erforderlich' 0/1 +1",
-          "p1 'SXXX' 0/1 +1"
+          "p1 'Mitgliedschaft Vorname' 0/1 +0"
         ],
         "bug1755507.pdf": [
           "p1 'hsm' 0/2 +0",
@@ -820,9 +821,6 @@
           "p1 'HSPSV' 0/2 +0",
           "p1 'WMX' 0/2 +0",
           "p1 'EQIX' 0/2 +0"
-        ],
-        "javauninstall-7r.pdf": [
-          "p1 'の削' 0/2 +2"
         ],
         "knockout_groups_test.pdf": [
           "p1 'alpha Isolated' 0/2 +0",

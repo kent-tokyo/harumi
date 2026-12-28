@@ -111,6 +111,9 @@ struct State {
     scale: f32,
     leading: f32,
     rise: f32,
+    /// Patterns set as the fill and stroke colours.
+    fill_pattern: Option<Vec<u8>>,
+    stroke_pattern: Option<Vec<u8>>,
 }
 
 impl Default for State {
@@ -124,6 +127,8 @@ impl Default for State {
             scale: 1.0,
             leading: 0.0,
             rise: 0.0,
+            fill_pattern: None,
+            stroke_pattern: None,
         }
     }
 }
@@ -239,6 +244,9 @@ impl Redactor<'_> {
         let mut path: Vec<(f32, f32)> = Vec::new();
         let mut clips = false;
         let mut dropped_names: HashSet<Vec<u8>> = HashSet::new();
+        let mut patterns = sub_dict(self.doc, &resources, b"Pattern").unwrap_or_default();
+        let mut dropped_patterns: HashSet<Vec<u8>> = HashSet::new();
+        let mut kept_patterns: HashSet<Vec<u8>> = HashSet::new();
 
         for op in operations {
             let name = op.operator.as_str();
@@ -257,6 +265,15 @@ impl Redactor<'_> {
                     }
                 }
                 "BT" => (tm, tlm) = (IDENTITY, IDENTITY),
+                "cs" | "g" | "rg" | "k" => state.fill_pattern = None,
+                "CS" | "G" | "RG" | "K" => state.stroke_pattern = None,
+                "scn" => {
+                    state.fill_pattern = args.last().and_then(|o| o.as_name().ok()).map(Vec::from);
+                }
+                "SCN" => {
+                    state.stroke_pattern =
+                        args.last().and_then(|o| o.as_name().ok()).map(Vec::from);
+                }
                 "Tc" => state.char_spacing = numbers::<1>(args).map_or(0.0, |v| v[0]),
                 "Tw" => state.word_spacing = numbers::<1>(args).map_or(0.0, |v| v[0]),
                 "Tz" => state.scale = numbers::<1>(args).map_or(1.0, |v| v[0] / 100.0),
@@ -410,7 +427,32 @@ impl Redactor<'_> {
                     let start = path_start.take();
                     let inside =
                         !path.is_empty() && contains(&self.areas, bounds_of(IDENTITY, &path));
+                    let touched =
+                        !path.is_empty() && overlaps(&self.areas, bounds_of(IDENTITY, &path));
                     path.clear();
+                    // The patterns this operator paints with.
+                    let fills = !matches!(name, "S" | "s" | "n");
+                    let strokes = matches!(name, "S" | "s" | "B" | "B*" | "b" | "b*");
+                    let painted: Vec<Vec<u8>> = [
+                        fills.then(|| state.fill_pattern.clone()).flatten(),
+                        strokes.then(|| state.stroke_pattern.clone()).flatten(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                    // A tile's text shows wherever the pattern is painted, so
+                    // the whole paint goes; a clip set by the path stays.
+                    if touched && painted.iter().any(|p| self.pattern_has_text(&patterns, p)) {
+                        clips = false;
+                        dropped_patterns.extend(painted);
+                        out.push(Operation::new("n", vec![]));
+                        if op.operator != "n" {
+                            self.report.paths_removed += 1;
+                        }
+                        changed = true;
+                        continue;
+                    }
+                    kept_patterns.extend(painted);
                     if std::mem::take(&mut clips) {
                         // Clipping paths affect what follows; keep them.
                     } else if inside
@@ -473,6 +515,16 @@ impl Redactor<'_> {
                 properties.remove(name);
             }
             resources.set("Properties", Object::Dictionary(properties));
+        }
+
+        let unpainted: Vec<&Vec<u8>> = dropped_patterns.difference(&kept_patterns).collect();
+        if !unpainted.is_empty() {
+            for name in unpainted {
+                if let Some(Ok(id)) = patterns.remove(name).map(|o| o.as_reference()) {
+                    self.originals.insert(id);
+                }
+            }
+            resources.set("Pattern", Object::Dictionary(patterns));
         }
 
         // A form the page never draws can still hold the removed text.
@@ -575,6 +627,51 @@ impl Redactor<'_> {
             open_saves,
             verify,
         })
+    }
+
+    /// Whether the tiling pattern `name` shows text, or draws a form that may.
+    fn pattern_has_text(&self, patterns: &Dictionary, name: &[u8]) -> bool {
+        let Some(stream) = patterns
+            .get(name)
+            .and_then(Object::as_reference)
+            .and_then(|id| self.doc.get_object(id))
+            .and_then(Object::as_stream)
+            .ok()
+        else {
+            // A shading pattern has no content.
+            return false;
+        };
+        let content = if stream.dict.has(b"Filter") {
+            crate::limits::decompressed(stream)
+        } else {
+            Ok(stream.content.clone())
+        };
+        let Ok(content) = content
+            .map_err(drop)
+            .and_then(|c| Content::decode(&c).map_err(drop))
+        else {
+            // Unreadable: it may.
+            return true;
+        };
+        let xobjects = sub_dict(self.doc, &stream.dict, b"Resources")
+            .and_then(|r| sub_dict(self.doc, &r, b"XObject"))
+            .unwrap_or_default();
+        content
+            .operations
+            .iter()
+            .any(|op| match op.operator.as_str() {
+                "Tj" | "TJ" | "'" | "\"" => true,
+                "Do" => op
+                    .operands
+                    .first()
+                    .and_then(|o| o.as_name().ok())
+                    .and_then(|n| xobjects.get(n).and_then(Object::as_reference).ok())
+                    .and_then(|id| self.doc.get_object(id).and_then(Object::as_stream).ok())
+                    .is_some_and(|x| {
+                        x.dict.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Form")
+                    }),
+                _ => false,
+            })
     }
 
     /// Advances `tm` over the strings of a text-showing operator and returns
@@ -1101,15 +1198,16 @@ impl PageHandle<'_> {
     /// a rectangle (the following text does not move), every image that touches
     /// one (the whole image), filled or stroked paths lying inside one,
     /// annotations and form fields overlapping one, and the same inside Form
-    /// XObjects and the groups of soft masks. Marked-content replacement text around removed content, the
+    /// XObjects and the groups of soft masks. A path painted with a tiling
+    /// pattern that shows text loses its paint when it touches a rectangle.
+    /// Marked-content replacement text around removed content, the
     /// document's structure tree and the page thumbnail are dropped too. The
     /// next [`save`](crate::Document::save) discards the old objects;
     /// [`save_incremental`](crate::Document::save_incremental) is refused,
     /// because it would keep the original bytes.
     ///
     /// Not covered: bookmarks, document metadata and attachments (see
-    /// [`Document::sanitize`](crate::Document::sanitize)), text in tiling
-    /// patterns, and vector outlines that only partly overlap a rectangle.
+    /// [`Document::sanitize`](crate::Document::sanitize)), and vector outlines that only partly overlap a rectangle.
     ///
     /// # Errors
     /// Returns [`Error::InvalidInput`] without changing the page when the

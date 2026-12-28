@@ -8,4 +8,4 @@ publish = false
 
 [dependencies]
 harumi = { path = "../..", features = ["image", "render-full"] }
-pdf_oxide = { version = "=0.3.81", features = ["rendering"] }
+pdf_oxide = { version = "=0.3.82", features = ["rendering"] }

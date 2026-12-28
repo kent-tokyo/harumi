@@ -627,3 +627,63 @@ pub(crate) static CALIBRI: &[(u16, u16)] = &[
 
 /// Arial Black overrides.
 pub(crate) static ARIAL_BLACK: &[(u16, u16)] = &[(227, 0x0142), (264, 0x0105), (291, 0x015A)];
+
+/// Which glyph order table applies to a non-embedded Identity CID TrueType.
+#[derive(Clone, Copy)]
+pub(crate) enum StdOrder {
+    Standard,
+    Calibri,
+    ArialBlack,
+}
+
+impl StdOrder {
+    /// The glyph order for a font name, as pdf.js recognises it: the
+    /// Windows core fonts share one order for their first few thousand
+    /// glyphs.
+    pub(crate) fn for_name(name: &str) -> Option<Self> {
+        let n: String = name
+            .chars()
+            .filter(|c| !c.is_whitespace() && !matches!(c, ',' | '-' | '_'))
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if n.starts_with("arialblack") {
+            return Some(Self::ArialBlack);
+        }
+        if n.starts_with("calibri") {
+            return Some(Self::Calibri);
+        }
+        const FAMILIES: [&str; 12] = [
+            "arial",
+            "helvetica",
+            "times",
+            "courier",
+            "verdana",
+            "tahoma",
+            "centurygothic",
+            "comicsans",
+            "gillsans",
+            "impact",
+            "lucidaconsole",
+            "georgia",
+        ];
+        FAMILIES
+            .iter()
+            .any(|f| n.starts_with(f))
+            .then_some(Self::Standard)
+    }
+
+    pub(crate) fn unicode(self, gid: u32) -> Option<char> {
+        let gid = u16::try_from(gid).ok()?;
+        let find = |t: &[(u16, u16)]| {
+            t.binary_search_by_key(&gid, |e| e.0)
+                .ok()
+                .map(|i| t[i].1 as u32)
+        };
+        let extra = match self {
+            Self::Standard => None,
+            Self::Calibri => find(CALIBRI),
+            Self::ArialBlack => find(ARIAL_BLACK),
+        };
+        char::from_u32(extra.or_else(|| find(STANDARD))?)
+    }
+}

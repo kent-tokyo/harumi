@@ -171,6 +171,7 @@ fn font_info_advance_width_fallback() {
         descent: crate::extract::DEFAULT_DESCENT,
         code_to_cid: None,
         predefined: None,
+        embedded_cmap: None,
         missing_table: None,
         space_code: Default::default(),
         legacy_cids: None,
@@ -884,6 +885,7 @@ fn ctm_transforms_coordinates_to_page_space() {
             descent: crate::extract::DEFAULT_DESCENT,
             code_to_cid: None,
             predefined: None,
+            embedded_cmap: None,
             missing_table: None,
             space_code: Default::default(),
             legacy_cids: None,
@@ -2012,6 +2014,19 @@ fn tc_char_spacing_shifts_x_cursor() {
         b_x_with_tc > b_x_no_tc + 9.0,
         "Tc=10 should push B.x at least 10 pt further right; no_tc={b_x_no_tc}, with_tc={b_x_with_tc}"
     );
+}
+
+// A fragment's width reaches to the end of its last glyph, spacing included.
+#[test]
+fn width_includes_word_and_char_spacing() {
+    let plain = b"BT /F1 12 Tf 1 0 0 1 50 700 Tm (A B C) Tj ET";
+    let spaced = b"BT /F1 12 Tf 1 0 0 1 50 700 Tm 2 Tc 3 Tw (A B C) Tj ET";
+    let width = |content: &[u8]| {
+        let (doc, pid) = make_test_page(content);
+        extract_text_runs_from_page(&doc, pid).unwrap()[0].width
+    };
+    // Four gaps between five characters and two spaces.
+    assert!((width(spaced) - width(plain) - 14.0).abs() < 0.01);
 }
 
 // ---------------------------------------------------------------------------

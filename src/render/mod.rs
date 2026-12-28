@@ -7,9 +7,7 @@
 mod annot;
 pub(crate) mod annot_ap;
 mod blit;
-mod builtin_enc;
 mod cache;
-mod cmap;
 pub(crate) use crate::codec::obj;
 pub use crate::codec::samples::DecodedImage;
 use crate::codec::{color, content, function};
@@ -21,7 +19,6 @@ mod mesh;
 mod shading;
 #[cfg(feature = "standard-fonts")]
 mod std_fonts;
-mod std_glyph_map;
 mod text;
 
 use tiny_skia::{Color, IntSize, Pixmap, Transform};

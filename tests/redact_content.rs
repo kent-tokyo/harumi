@@ -359,3 +359,58 @@ fn replacement_text_in_shared_property_lists_is_erased() {
     doc.page(1).unwrap().redact_content(&[AREA]).unwrap();
     assert!(!all_bytes(&doc.save_to_bytes().unwrap()).contains("SECRET"));
 }
+
+/// A page that paints a tiling pattern whose tile shows text.
+fn tiled(content: &str) -> Vec<u8> {
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let tile = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "Pattern", "PatternType" => 1, "PaintType" => 1, "TilingType" => 1,
+            "BBox" => vec![0.into(), 0.into(), 100.into(), 20.into()],
+            "XStep" => 100, "YStep" => 20,
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font() } },
+        },
+        b"BT /F1 12 Tf 5 5 Td (TILESECRET) Tj ET".to_vec(),
+    ));
+    let content_id = doc.add_object(Stream::new(dictionary! {}, content.as_bytes().to_vec()));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages_id, "Contents" => content_id,
+        "MediaBox" => vec![0.into(), 0.into(), 300.into(), 200.into()],
+        "Resources" => dictionary! { "Pattern" => dictionary! { "P1" => tile } },
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1,
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+fn redacted_tiles(content: &str) -> String {
+    let mut doc = Document::from_bytes(&tiled(content)).unwrap();
+    doc.page(1).unwrap().redact_content(&[AREA]).unwrap();
+    all_bytes(&doc.save_to_bytes().unwrap())
+}
+
+#[test]
+fn removes_text_drawn_by_tiling_patterns() {
+    // Filled and clipped paints that reach the area.
+    for content in [
+        "/Pattern cs /P1 scn 0 80 200 60 re f",
+        "q 0 80 200 60 re W n /Pattern cs /P1 scn 0 0 300 200 re f Q",
+    ] {
+        assert!(!redacted_tiles(content).contains("TILESECRET"), "{content}");
+    }
+}
+
+#[test]
+fn keeps_tiling_patterns_painted_elsewhere() {
+    let kept = redacted_tiles("/Pattern cs /P1 scn 0 0 200 40 re f");
+    assert!(kept.contains("TILESECRET"));
+}
