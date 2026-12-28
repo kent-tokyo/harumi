@@ -1,22 +1,22 @@
 [package]
 name = "harumi-mcp"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 rust-version = "1.88"
 authors = ["kent-tokyo <kent-tokyo@users.noreply.github.com>"]
-description = "MCP server for harumi PDF library — OCR text overlay, text extraction, HTML→PDF, CJK font embedding"
+description = "PDF MCP server in pure Rust — PDF to Markdown, text extraction, replacement, CJK OCR layer, HTML→PDF"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/harumi"
 homepage = "https://kent-tokyo.github.io/harumi/"
 readme = "README.md"
-keywords = ["pdf", "mcp", "ocr", "html-to-pdf", "cjk"]
+keywords = ["pdf", "mcp", "markdown", "ocr", "cjk"]
 categories = ["command-line-utilities", "text-processing"]
 
 [[bin]]
 name = "harumi-mcp"
 
 [dependencies]
-harumi = { path = "../", version = "1.21", features = ["html"] }
+harumi = { path = "../", version = "1.36", features = ["html"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unicode-normalization = "0.1"
