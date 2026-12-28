@@ -7,6 +7,8 @@ harumi 从现有 PDF 提取文本和坐标，再写回译文、替换文本或 O
 
 当前版本为 **v1.36.4**。
 
+[使用指南（PDF 转 Markdown、OCR 文本层、涂黑等）](https://kent-tokyo.github.io/harumi/)
+
 [English](README.md) | [日本語](README_ja.md) | [한국어](README_kr.md)
 
 ## 适用场景

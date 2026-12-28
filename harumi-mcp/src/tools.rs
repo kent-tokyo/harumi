@@ -15,6 +15,17 @@ pub(super) struct Tool {
 pub(super) fn list_tools() -> Vec<Tool> {
     vec![
         Tool {
+            name: "pdf_to_markdown".to_string(),
+            description: "Convert a whole PDF to Markdown (reading order, headings, tables) for reading or summarizing it. Pages are marked with <!-- page: N -->. Supports Japanese, Chinese and Korean. No OCR.".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "pdf_path": {"type": "string", "description": "Path to the PDF file"}
+                },
+                "required": ["pdf_path"]
+            }),
+        },
+        Tool {
             name: "pdf_extract_text".to_string(),
             description: "Extract text with x,y positions from a PDF page. Supports CJK fonts.".to_string(),
             input_schema: json!({
@@ -167,6 +178,7 @@ pub(super) fn list_tools() -> Vec<Tool> {
 
 pub(super) fn call_tool(name: &str, args: Option<serde_json::Value>) -> Option<serde_json::Value> {
     Some(match name {
+        "pdf_to_markdown" => to_markdown(args),
         "pdf_extract_text" => extract_text(args),
         "pdf_extract_all_pages" => extract_all_pages(args),
         "pdf_extract_text_structured" => extract_text_structured(args),

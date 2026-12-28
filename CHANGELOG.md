@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- The crates.io and docs.rs front pages describe harumi by task (PDF to
+  Markdown, CJK text layers, replacement, redaction, forms).
+- The GitHub Pages site has task guides in English and Japanese, a sitemap and
+  `llms.txt`; the WASM demo moved to `/demo/`.
+
+### harumi-mcp 0.1.4
+
+- New `pdf_to_markdown` tool converts a whole PDF to Markdown.
+- Added `server.json` for the MCP Registry; `publish.yml` now publishes
+  `harumi-mcp`.
+
 ## [1.36.4] — 2026-12-26
 
 ### Performance

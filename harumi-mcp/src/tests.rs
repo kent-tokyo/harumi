@@ -365,3 +365,19 @@ fn symlinks_cannot_leave_the_working_directory() {
     assert!(!within("dangling"));
     std::fs::remove_dir_all(&base).unwrap();
 }
+
+#[test]
+fn to_markdown_returns_pages_of_a_pdf() {
+    let listed = list_tools();
+    assert!(listed.iter().any(|tool| tool.name == "pdf_to_markdown"));
+    // Paths are relative to the working directory, which is the crate root.
+    let mut doc = harumi::Document::new((595.0, 842.0)).expect("blank document");
+    let bytes = doc.save_to_bytes().expect("serialized document");
+    let name = "target-to-markdown-test.pdf";
+    std::fs::write(name, bytes).expect("write fixture");
+    let result = call_tool("pdf_to_markdown", Some(json!({"pdf_path": name})));
+    std::fs::remove_file(name).expect("remove fixture");
+    let result = result.expect("known tool");
+    assert_eq!(result["success"], true, "{result}");
+    assert_eq!(result["result"]["page_count"], 1);
+}

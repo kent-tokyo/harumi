@@ -205,6 +205,40 @@ pub(super) fn extract_text_structured(params: Option<serde_json::Value>) -> serd
     }
 }
 
+pub(super) fn to_markdown(params: Option<serde_json::Value>) -> serde_json::Value {
+    let params = match params {
+        Some(p) => p,
+        None => return error_response("INVALID_REQUEST", "Missing parameters"),
+    };
+
+    let pdf_path = get_required_string!(&params, "pdf_path");
+
+    let pdf_bytes = match read_file_with_limit(pdf_path, MAX_PDF_SIZE) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+
+    let doc = match harumi::Document::from_bytes(&pdf_bytes) {
+        Ok(d) => d,
+        Err(e) => return error_response("INVALID_PDF", &format!("Invalid PDF: {}", e)),
+    };
+
+    if doc.page_count() == 0 {
+        return error_response("NO_PAGES", "PDF contains no pages");
+    }
+
+    match doc.extract_all_as_markdown() {
+        Ok(markdown) => success_response(json!({
+            "markdown": markdown,
+            "page_count": doc.page_count()
+        })),
+        Err(e) => error_response(
+            "EXTRACTION_ERROR",
+            &format!("Cannot extract markdown: {}", e),
+        ),
+    }
+}
+
 pub(super) fn page_info(params: Option<serde_json::Value>) -> serde_json::Value {
     let params = match params {
         Some(p) => p,

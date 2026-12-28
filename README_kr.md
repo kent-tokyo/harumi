@@ -8,6 +8,8 @@ harumi는 기존 PDF에서 텍스트와 좌표를 추출하고, 번역문·대�
 
 현재 릴리스는 **v1.36.4**입니다.
 
+[사용 가이드 (PDF→Markdown, OCR 레이어, 리댁션 등)](https://kent-tokyo.github.io/harumi/)
+
 [English](README.md) | [日本語](README_ja.md) | [中文](README_zh.md)
 
 ## 적합한 작업

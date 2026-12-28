@@ -8,6 +8,8 @@ harumiは既存PDFから文字と座標を抽出し、翻訳文・置換文・OC
 
 現在のリリースは **v1.36.4** です。
 
+[PDF→Markdown・日本語OCR層・墨消しなどのガイド](https://kent-tokyo.github.io/harumi/ja/)
+
 [![crates.io](https://img.shields.io/crates/v/harumi.svg)](https://crates.io/crates/harumi)
 [![docs.rs](https://docs.rs/harumi/badge.svg)](https://docs.rs/harumi)
 [![ライセンス](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
