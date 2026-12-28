@@ -106,7 +106,7 @@ Pdfium decodes: same page, size and nearly the same pixels
 
 | Library | Recovered (of 499) | Time, whole corpus |
 |---|---:|---:|
-| harumi (unreleased) | 487 | 2.1 s |
+| harumi (unreleased) | 487 | 1.6 s |
 | pdf_oxide 0.3.82 | 483 | 5.7 s |
 
 Known gaps: two-dimensional Group 3 fax data (`/K` > 0), and Lab palettes,
