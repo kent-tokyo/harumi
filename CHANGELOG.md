@@ -20,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   into headings.
 - `redact_content` also removes text drawn by tiling patterns.
 
+## [1.37.0] - 2026-12-28
+
+### Added
+- OpenType/CFF fonts (`.otf`, CFF `.ttc`) are subset and embedded as CID-keyed CFF (#246).
+- HTML tables can be nested; beyond 8 levels, or when too narrow, inner text is flowed instead of failing (#247).
+- HTML `<col>` and cell `width` hints (`%`, `px`, `pt`) set column widths (#248).
+
+### Fixed
+- A short column next to long text is no longer squeezed by intrinsic table sizing (Flow and HTML) (#248).
+
 ### Documentation
 
 - The crates.io and docs.rs front pages describe harumi by task (PDF to

@@ -6,7 +6,7 @@ harumiは既存PDFから文字と座標を抽出し、翻訳文・置換文・OC
 書き戻します。CJKフォント、ToUnicode CMap、サブセット化、レイアウト診断を
 自動処理します。OCRエンジンやPDFビューアではありません。
 
-現在のリリースは **v1.36.4** です。
+現在のリリースは **v1.37.0** です。
 
 [PDF→Markdown・日本語OCR層・墨消しなどのガイド](https://kent-tokyo.github.io/harumi/ja/)
 
@@ -34,8 +34,8 @@ harumiは既存PDFから文字と座標を抽出し、翻訳文・置換文・OC
 harumi = "1"
 ```
 
-日本語・中国語・韓国語には、サブセット化できるTrueType版のNoto Sans CJKを
-使います。
+日本語・中国語・韓国語には、Noto Sans CJKなどを使います。TrueType版と
+OpenType/CFF版のどちらもサブセット化できます。
 
 ```rust
 use harumi::Document;
@@ -101,7 +101,7 @@ harumi-mcp
 ## 制約
 
 - 完全なUnicode改行、RTL、縦書き、ブラウザ相当のCSSは未完了または限定対応です。
-- OpenType CFFのサブセット化には対応していません。TrueTypeを使用してください。
+- TrueTypeとOpenType/CFFのフォントをサブセット化します。CFF2（バリアブル）フォントには対応していません。
 - `render` feature でページをラスター化できます（Pure Rust・WASM 対応）。`render-full` は JPEG 2000 / JBIG2 のデコードと標準14フォントの代替フォントを追加します。Pdfium・Poppler との一致度は実PDF 705件で測定しています（[レポート](docs/fixtures/real-pdf-render-compare.json)）。完全に同一の出力が必要な場合は Pdfium や Poppler を使ってください。
 - 複雑な段組み、回転、縦書き、画像上の文字は保存後に目視確認してください。
 

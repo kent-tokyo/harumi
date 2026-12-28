@@ -1,6 +1,8 @@
 //! Table layout.
 
 mod blocks;
+#[cfg(feature = "html")]
+pub(super) mod boxes;
 mod rows;
 mod rowspan;
 mod simple;

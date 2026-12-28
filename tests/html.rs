@@ -393,3 +393,103 @@ fn link_rendered_as_blue() {
         .collect();
     assert!(text.contains("example.com"), "text: {:?}", text);
 }
+
+/// Text runs of page 1 as (x, text).
+fn runs(bytes: &[u8]) -> Vec<(f32, String)> {
+    Document::from_bytes(bytes)
+        .unwrap()
+        .extract_text_runs(1)
+        .unwrap()
+        .into_iter()
+        .map(|run| (run.x, run.text))
+        .collect()
+}
+
+fn x_of(runs: &[(f32, String)], text: &str) -> f32 {
+    runs.iter().find(|(_, t)| t == text).expect(text).0
+}
+
+#[test]
+fn short_label_column_is_not_squeezed_by_long_text() {
+    let long =
+        "この製品は引火性の高い液体及び蒸気であり、取り扱いには十分な注意が必要です。".repeat(4);
+    let html = format!("<table><tr><th>応急措置（吸入した場合）</th><td>{long}</td></tr></table>");
+    let bytes = render_html_to_pdf(&html, opts()).unwrap();
+    // The label stays on one line.
+    x_of(&runs(&bytes), "応急措置（吸入した場合）");
+}
+
+#[test]
+fn column_width_hints_are_honoured() {
+    for html in [
+        "<table><colgroup><col width='25%'><col></colgroup><tr><td>a</td><td>b</td></tr></table>",
+        "<table><tr><td style='width: 25%'>a</td><td style='width: 75%'>b</td></tr></table>",
+    ] {
+        let found = runs(&render_html_to_pdf(html, opts()).unwrap());
+        let content = 595.0 - 2.0 * Margins::a4_standard().left;
+        let gap = x_of(&found, "b") - x_of(&found, "a");
+        if html.contains("75%") {
+            assert!((gap - content * 0.25).abs() < 1.0, "gap {gap}");
+        } else {
+            assert!(gap > content * 0.24, "gap {gap}");
+        }
+    }
+}
+
+#[test]
+fn tables_nest_to_any_depth() {
+    for depth in [3, 12, 60] {
+        let mut html = "innermost".to_owned();
+        for level in 0..depth {
+            html = format!("<table><tr><th>k{level}</th><td>{html}</td></tr></table>");
+        }
+        let bytes = render_html_to_pdf(&html, opts()).unwrap();
+        let doc = Document::from_bytes(&bytes).unwrap();
+        let text: String = (1..=doc.page_count())
+            .flat_map(|page| doc.extract_text_runs(page).unwrap())
+            .map(|run| run.text)
+            .collect();
+        // Narrow cells may wrap the innermost word.
+        assert!(text.contains("inn"), "{depth}: {text}");
+        assert!(text.contains("k0"), "{depth}: {text}");
+    }
+}
+
+#[test]
+fn nested_table_spans_and_page_breaks_keep_every_line_once() {
+    let rows: String = (0..150)
+        .map(|i| format!("<tr><th rowspan='1'>key {i}</th><td colspan='2'>value {i}</td></tr>"))
+        .collect();
+    let html = format!(
+        "<table><tr><th rowspan='2'>outer</th><td><table><tr><td><table>{rows}</table></td></tr></table></td></tr>\
+         <tr><td>last row</td></tr></table>"
+    );
+    let bytes = render_html_to_pdf(&html, opts()).unwrap();
+    let doc = Document::from_bytes(&bytes).unwrap();
+    assert!(doc.page_count() > 1);
+    let mut text = Vec::new();
+    for page in 1..=doc.page_count() {
+        for run in doc.extract_text_runs(page).unwrap() {
+            assert!(run.y > 0.0, "drawn below the page: {}", run.text);
+            text.push(run.text);
+        }
+    }
+    for i in 0..150 {
+        assert_eq!(
+            text.iter().filter(|t| **t == format!("value {i}")).count(),
+            1
+        );
+    }
+    assert!(text.iter().any(|t| t == "last row"));
+}
+
+#[test]
+fn nested_table_respects_max_pages() {
+    let rows = "<tr><td>row</td></tr>".repeat(500);
+    let html = format!("<table><tr><td><table>{rows}</table></td></tr></table>");
+    let options = HtmlRenderOptions {
+        max_pages: 2,
+        ..opts()
+    };
+    assert!(render_html_to_pdf(&html, options).is_err());
+}

@@ -5,7 +5,7 @@ CJK (Japanese, Chinese, Korean) text writing, OCR search layers, text
 replacement, redaction and form filling.** No C/C++ dependencies; builds for
 WASM.
 
-Current release: **v1.36.4**. See the
+Current release: **v1.37.0**. See the
 [documentation site](https://kent-tokyo.github.io/harumi/) for task-by-task
 guides.
 
@@ -18,7 +18,7 @@ guides.
 | Find a phrase and get its boxes | `find_text`, `find_text_all` |
 | Make a scanned PDF searchable (from your OCR output) | `add_invisible_text`, `add_invisible_text_runs` |
 | Replace or translate text in an existing PDF | `replace_text`, `replace_text_preserve_font` |
-| Embed and subset CJK TrueType/TTC fonts | `embed_font` |
+| Embed and subset CJK TrueType, OpenType/CFF and TTC fonts | `embed_font` |
 | Redact content and remove hidden data | `redact_content`, `sanitize` |
 | Fill PDF forms, including Japanese values | `fill_form`, `fill_form_with_font` |
 | Extract images, merge, split, rotate pages | `extract_page_images`, `merge_from`, `extract_pages`, `rotate_page` |

@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::FontKind;
+use super::cff_subset;
 use super::face::{Face, GlyphId};
 use super::ttf_subset::{GlyphRemapper, subset as subsetter_subset};
 use crate::error::{Error, Result};
@@ -22,39 +23,25 @@ pub struct SubsetResult {
     pub font_kind: FontKind,
 }
 
-/// Returns true if the font is CFF (OpenType with CFF outlines).
-/// subsetter does not support CFF fonts; only TrueType (glyf) is supported.
-fn is_cff_font(data: &[u8]) -> bool {
-    if data.len() < 12 {
-        return false;
-    }
-    let num_tables = u16::from_be_bytes([data[4], data[5]]) as usize;
-    for i in 0..num_tables {
-        let base = 12 + i * 16;
-        if base + 4 > data.len() {
-            break;
-        }
-        if &data[base..base + 4] == b"CFF " || &data[base..base + 4] == b"CFF2" {
-            return true;
-        }
-    }
-    false
-}
-
 pub fn subset_font(ttf_bytes: &[u8], chars: &[char]) -> Result<SubsetResult> {
     let font_kind = match FontKind::detect(ttf_bytes) {
         Some(kind) => kind,
         None => return Err(Error::FontParse("unrecognised font magic bytes".into())),
     };
 
-    // subsetter only supports TrueType (glyf), not CFF.
-    if is_cff_font(ttf_bytes) {
+    if cff_subset::find_table(ttf_bytes, b"CFF2").is_some() {
         return Err(Error::FontParse(
-            "CFF fonts are not supported by subsetter; \
-             use the TrueType variant (e.g. NotoSansCJKjp-Regular.ttf) instead"
+            "CFF2 (variable) fonts are not supported; use a static OpenType or TrueType font"
                 .into(),
         ));
     }
+    let cff = cff_subset::cff_table(ttf_bytes);
+    // A collection has the `ttcf` magic whatever its outlines are.
+    let font_kind = if cff.is_some() {
+        FontKind::Cff
+    } else {
+        font_kind
+    };
 
     // Use the shared skrifa-backed face adapter for char→GID mapping.
     let face = Face::parse(ttf_bytes, 0).map_err(|e| Error::FontParse(e.to_string()))?;
@@ -86,15 +73,23 @@ pub fn subset_font(ttf_bytes: &[u8], chars: &[char]) -> Result<SubsetResult> {
         orig_gid_to_advance.insert(gid, advance);
     }
 
-    // Use subsetter for the actual font subsetting.
-    // Build a GlyphRemapper that includes all glyphs we need.
-    let mut remapper = GlyphRemapper::new();
-    for &gid in &gids {
-        remapper.remap(gid);
-    }
-
-    let (subsetted, gids_to_keep) = subsetter_subset(ttf_bytes, 0, &remapper)
-        .map_err(|e| Error::FontParse(format!("font subsetting failed: {}", e)))?;
+    let (subsetted, gids_to_keep) = match cff {
+        // CFF charstrings are self-contained: the requested glyphs are the subset.
+        Some(table) => {
+            let keep: BTreeSet<u16> = gids.iter().copied().collect();
+            let bytes = cff_subset::subset(table, &keep)
+                .map_err(|e| Error::FontParse(format!("font subsetting failed: {e}")))?;
+            (bytes, keep)
+        }
+        None => {
+            let mut remapper = GlyphRemapper::new();
+            for &gid in &gids {
+                remapper.remap(gid);
+            }
+            subsetter_subset(ttf_bytes, 0, &remapper)
+                .map_err(|e| Error::FontParse(format!("font subsetting failed: {e}")))?
+        }
+    };
 
     // gids_to_keep is the final sorted set of original GIDs in the subset
     // (includes composite glyph dependencies beyond what remapper requested).

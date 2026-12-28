@@ -58,9 +58,12 @@ impl Document {
     /// when the handles are used for different purposes but wasteful if they are
     /// identical — reuse the same handle instead.
     ///
+    /// TrueType and OpenType/CFF fonts (and the first face of a collection) are
+    /// subset at `save()` time.
+    ///
     /// # Errors
-    /// Returns [`Error::UnsupportedFontKind`] if the font is an OpenType/CFF
-    /// file (`OTTO` magic bytes); those are not yet supported.
+    /// Returns [`Error::FontParse`] if the bytes are not a usable font. CFF2
+    /// (variable) fonts are rejected at `save()` time.
     pub fn embed_font(&mut self, ttf_bytes: &[u8]) -> Result<FontHandle> {
         // Validate the font early so callers get an actionable error at registration time.
         let face = Face::parse(ttf_bytes, 0).map_err(|e| Error::FontParse(e.to_string()))?;

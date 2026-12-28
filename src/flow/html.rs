@@ -8,7 +8,8 @@
 //! |---------|---------|
 //! | `<h1>`–`<h6>` | Heading at the corresponding level |
 //! | `<p>` | Body paragraph; inline `text-align` is supported |
-//! | `<table><tr><th/td>` | Table cells with `colspan`/`rowspan`; one-level nested tables are measured inside parent cells |
+//! | `<table><tr><th/td>` | Table cells with `colspan`/`rowspan`; tables may be nested (beyond 8 levels, or when too narrow, their text is flowed) |
+//! | `<col>`, `width` on `<col>`/`<td>`/`<th>` | Column width hints in `%`, `px` or `pt` |
 //! | `<ul><li>` | Bulleted list |
 //! | `<ol><li>` | Numbered list |
 //! | `<br>` | Explicit line break inside a paragraph |
@@ -22,9 +23,10 @@
 use crate::{Error, Result};
 
 use super::{
-    FlowDocument, FlowOptions, FlowTableBlockCell, FlowTableCell, FlowTableCellBlock,
-    FlowTextAlignment, InlineSpan, Margins, TableCellAlignment, TableOptions,
+    FlowDocument, FlowOptions, FlowTableCell, FlowTextAlignment, InlineSpan, Margins,
+    TableCellAlignment, TableOptions,
     html_tokenizer::{HtmlNode, parse_html},
+    table::boxes::{BoxBlock, BoxCell, BoxTable, WidthHint},
 };
 
 /// Options for [`render_html_to_pdf`].
@@ -414,39 +416,26 @@ fn table_rows(table: &HtmlNode) -> Vec<&HtmlNode> {
 }
 
 fn process_table(table: &HtmlNode, flow: &mut FlowDocument) -> Result<()> {
-    let has_nested_table = table_rows(table).iter().any(|tr| {
-        tr.children().any(|cell| {
-            matches!(cell.tag_name(), Some("th") | Some("td"))
-                && cell
-                    .children()
-                    .any(|child| child.tag_name() == Some("table"))
-        })
-    });
+    let nested = table_rows(table)
+        .iter()
+        .any(|tr| table_cells(tr).any(contains_table));
 
-    if has_nested_table {
-        return process_nested_table(table, flow);
+    // Nested tables and width hints need the recursive layout.
+    if nested || !column_hints(table).is_empty() {
+        return flow.push_box_table(&box_table(table)?);
     }
 
     let mut rows: Vec<Vec<FlowTableCell>> = Vec::new();
 
     for tr in table_rows(table) {
-        // Collect only direct <th>/<td> children of this <tr>.
-        let cells: Vec<FlowTableCell> = tr
-            .children()
-            .filter(|e| matches!(e.tag_name(), Some("th") | Some("td")))
+        let cells: Vec<FlowTableCell> = table_cells(tr)
             .map(|e| {
                 let colspan = parse_span_attribute(e, "colspan")?;
                 let rowspan = parse_span_attribute(e, "rowspan")?;
                 let mut cell = FlowTableCell::new(collect_text(e).trim().to_owned())
                     .with_colspan(colspan)
-                    .with_rowspan(rowspan);
-                if let Some(alignment) = parse_css_text_alignment(e.attr("style").as_deref()) {
-                    cell = cell.with_alignment(match alignment {
-                        FlowTextAlignment::Left => TableCellAlignment::Left,
-                        FlowTextAlignment::Center => TableCellAlignment::Center,
-                        FlowTextAlignment::Right => TableCellAlignment::Right,
-                    });
-                }
+                    .with_rowspan(rowspan)
+                    .with_alignment(cell_alignment(e));
                 if let Some(padding) = parse_css_padding(e.attr("style").as_deref()) {
                     cell = cell.with_padding(padding);
                 }
@@ -465,102 +454,166 @@ fn process_table(table: &HtmlNode, flow: &mut FlowDocument) -> Result<()> {
     flow.push_table_cells(&rows, TableOptions::default())
 }
 
-fn process_nested_table(table: &HtmlNode, flow: &mut FlowDocument) -> Result<()> {
-    let mut rows: Vec<Vec<FlowTableBlockCell>> = Vec::new();
-    for tr in table_rows(table) {
-        let mut cells = Vec::new();
-        for elem in tr
-            .children()
-            .filter(|e| matches!(e.tag_name(), Some("th") | Some("td")))
-        {
-            let colspan = parse_span_attribute(elem, "colspan")?;
-            let rowspan = parse_span_attribute(elem, "rowspan")?;
-            if rowspan > 1 {
-                return Err(Error::InvalidInput(
-                    "HTML nested tables do not support outer rowspan yet".into(),
-                ));
-            }
-            let mut blocks = Vec::new();
-            for child in elem.children() {
-                if child.tag_name() == Some("table") {
-                    if contains_table(child) {
-                        return Err(Error::InvalidInput(
-                            "HTML nested tables support one nesting level only".into(),
-                        ));
-                    }
-                    blocks.push(FlowTableCellBlock::NestedTable {
-                        rows: parse_nested_table_rows(child)?,
-                        options: TableOptions::default(),
-                    });
-                } else {
-                    let text = collect_text_excluding_tables(child).trim().to_owned();
-                    if !text.is_empty() {
-                        blocks.push(FlowTableCellBlock::Text(text));
-                    }
-                }
-            }
-            if blocks.is_empty() {
-                blocks.push(FlowTableCellBlock::Text(String::new()));
-            }
-            let mut cell = FlowTableBlockCell::new("").with_colspan(colspan);
-            cell.blocks = blocks;
-            if let Some(alignment) = parse_css_text_alignment(elem.attr("style").as_deref()) {
-                cell = cell.with_alignment(match alignment {
-                    FlowTextAlignment::Left => TableCellAlignment::Left,
-                    FlowTextAlignment::Center => TableCellAlignment::Center,
-                    FlowTextAlignment::Right => TableCellAlignment::Right,
-                });
-            }
-            if let Some(padding) = parse_css_padding(elem.attr("style").as_deref()) {
-                cell = cell.with_padding(padding);
-            }
-            cells.push(cell);
-        }
-        if !cells.is_empty() {
-            rows.push(cells);
-        }
-    }
-    if rows.is_empty() {
-        return Ok(());
-    }
-    flow.push_table_blocks(&rows, TableOptions::default())
+/// The direct `<th>`/`<td>` children of a row.
+fn table_cells(tr: &HtmlNode) -> impl Iterator<Item = &HtmlNode> {
+    tr.children()
+        .filter(|e| matches!(e.tag_name(), Some("th") | Some("td")))
 }
 
-fn parse_nested_table_rows(table: &HtmlNode) -> Result<Vec<Vec<FlowTableCell>>> {
+fn cell_alignment(cell: &HtmlNode) -> TableCellAlignment {
+    match parse_css_text_alignment(cell.attr("style").as_deref()) {
+        Some(FlowTextAlignment::Center) => TableCellAlignment::Center,
+        Some(FlowTextAlignment::Right) => TableCellAlignment::Right,
+        _ => TableCellAlignment::Left,
+    }
+}
+
+fn box_table(table: &HtmlNode) -> Result<BoxTable> {
     let mut rows = Vec::new();
     for tr in table_rows(table) {
-        let mut cells = Vec::new();
-        for elem in tr
-            .children()
-            .filter(|e| matches!(e.tag_name(), Some("th") | Some("td")))
-        {
-            let colspan = parse_span_attribute(elem, "colspan")?;
-            let rowspan = parse_span_attribute(elem, "rowspan")?;
-            if colspan != 1 || rowspan != 1 {
-                return Err(Error::InvalidInput(
-                    "HTML nested table cells do not support spans yet".into(),
-                ));
-            }
-            let mut cell = FlowTableCell::new(collect_text_excluding_tables(elem))
-                .with_colspan(colspan)
-                .with_rowspan(rowspan);
-            if let Some(alignment) = parse_css_text_alignment(elem.attr("style").as_deref()) {
-                cell = cell.with_alignment(match alignment {
-                    FlowTextAlignment::Left => TableCellAlignment::Left,
-                    FlowTextAlignment::Center => TableCellAlignment::Center,
-                    FlowTextAlignment::Right => TableCellAlignment::Right,
-                });
-            }
-            if let Some(padding) = parse_css_padding(elem.attr("style").as_deref()) {
-                cell = cell.with_padding(padding);
-            }
-            cells.push(cell);
-        }
+        let cells = table_cells(tr)
+            .map(|elem| {
+                Ok(BoxCell {
+                    colspan: parse_span_attribute(elem, "colspan")?,
+                    rowspan: parse_span_attribute(elem, "rowspan")?,
+                    padding: parse_css_padding(elem.attr("style").as_deref()),
+                    alignment: cell_alignment(elem),
+                    blocks: box_blocks(elem)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         if !cells.is_empty() {
             rows.push(cells);
         }
     }
-    Ok(rows)
+    Ok(BoxTable {
+        hints: column_hints(table),
+        rows,
+    })
+}
+
+/// The text runs and tables of a cell, in document order.
+fn box_blocks(cell: &HtmlNode) -> Result<Vec<BoxBlock>> {
+    fn flush(text: &mut String, blocks: &mut Vec<BoxBlock>) {
+        if !text.trim().is_empty() {
+            blocks.push(BoxBlock::Text(text.trim().to_owned()));
+        }
+        text.clear();
+    }
+    fn break_line(text: &mut String) {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+    }
+    fn visit(node: &HtmlNode, text: &mut String, blocks: &mut Vec<BoxBlock>) -> Result<()> {
+        let Some(tag) = node.tag_name() else {
+            text.push_str(node.as_text().unwrap_or_default());
+            return Ok(());
+        };
+        match tag {
+            "table" => {
+                flush(text, blocks);
+                blocks.push(BoxBlock::Table(box_table(node)?));
+            }
+            "br" => text.push('\n'),
+            "script" | "style" | "head" => {}
+            _ => {
+                let block = matches!(
+                    tag,
+                    "p" | "div" | "li" | "ul" | "ol" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+                );
+                if block {
+                    break_line(text);
+                }
+                for child in node.children() {
+                    visit(child, text, blocks)?;
+                }
+                if block {
+                    break_line(text);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    let mut blocks = Vec::new();
+    let mut text = String::new();
+    for child in cell.children() {
+        visit(child, &mut text, &mut blocks)?;
+    }
+    flush(&mut text, &mut blocks);
+    Ok(blocks)
+}
+
+/// Column widths requested by `<col>` elements or by the cells themselves.
+/// Empty when the table requests none.
+fn column_hints(table: &HtmlNode) -> Vec<Option<WidthHint>> {
+    let mut hints = Vec::new();
+    let columns = table.children().flat_map(|child| match child.tag_name() {
+        Some("colgroup") => child.children().collect(),
+        _ => vec![child],
+    });
+    for col in columns.filter(|c| c.tag_name() == Some("col")) {
+        let span = parse_span_attribute(col, "span").unwrap_or(1);
+        let span = span.min(crate::flow::table::MAX_SPAN - hints.len());
+        hints.extend(std::iter::repeat_n(parse_width(col), span));
+    }
+
+    // Cells fill in the columns `<col>` left open. Rows below a row span are
+    // skipped, because their cells do not start at the first column.
+    for tr in table_rows(table) {
+        let mut column = 0;
+        for cell in table_cells(tr) {
+            let colspan = parse_span_attribute(cell, "colspan").unwrap_or(1).max(1);
+            if colspan == 1
+                && let Some(width) = parse_width(cell)
+            {
+                if hints.len() <= column {
+                    hints.resize(column + 1, None);
+                }
+                hints[column].get_or_insert(width);
+            }
+            column += colspan;
+            if column >= crate::flow::table::MAX_SPAN {
+                break;
+            }
+        }
+        if table_cells(tr).any(|cell| cell.attr("rowspan").is_some_and(|v| v != "1")) {
+            break;
+        }
+    }
+    if hints.iter().all(Option::is_none) {
+        hints.clear();
+    }
+    hints
+}
+
+/// `width` from the style or the attribute of an element.
+fn parse_width(elem: &HtmlNode) -> Option<WidthHint> {
+    let styled = elem.attr("style").and_then(|style| {
+        style
+            .to_ascii_lowercase()
+            .split(';')
+            .find_map(|declaration| {
+                let (name, value) = declaration.split_once(':')?;
+                (name.trim() == "width").then(|| value.trim().to_owned())
+            })
+    });
+    let value = styled.or_else(|| elem.attr("width"))?.to_ascii_lowercase();
+    let value = value.trim();
+    let (number, percent, scale) = if let Some(number) = value.strip_suffix('%') {
+        (number, true, 1.0)
+    } else if let Some(number) = value.strip_suffix("pt") {
+        (number, false, 1.0)
+    } else {
+        (value.strip_suffix("px").unwrap_or(value), false, 0.75)
+    };
+    let number = number.trim().parse::<f32>().ok()? * scale;
+    (number.is_finite() && number > 0.0).then_some(if percent {
+        WidthHint::Percent(number.min(100.0))
+    } else {
+        WidthHint::Points(number)
+    })
 }
 
 fn contains_table(root: &HtmlNode) -> bool {
@@ -572,25 +625,6 @@ fn contains_table(root: &HtmlNode) -> bool {
         stack.extend(node.children());
     }
     false
-}
-
-fn collect_text_excluding_tables(root: &HtmlNode) -> String {
-    let mut stack: Vec<&HtmlNode> = vec![root];
-    let mut text = String::new();
-    while let Some(node) = stack.pop() {
-        if node.tag_name() == Some("table") {
-            continue;
-        }
-        if node.tag_name().is_none() {
-            text.push_str(&node.text_content());
-        } else {
-            let children: Vec<&HtmlNode> = node.children().collect();
-            for child in children.into_iter().rev() {
-                stack.push(child);
-            }
-        }
-    }
-    text
 }
 
 fn parse_span_attribute(elem: &HtmlNode, name: &str) -> Result<usize> {

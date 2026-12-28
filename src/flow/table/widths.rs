@@ -2,6 +2,46 @@
 
 use super::*;
 
+/// Divides `available` among columns of the given unwrapped widths.
+///
+/// A column narrower than an equal share keeps its width, and no column gets
+/// less than the smaller of the two, so a short label column next to long text
+/// is not squeezed. A hinted column takes its hint, scaled down if the hints
+/// leave too little for the other columns.
+pub(super) fn fit_widths(natural: &[f32], hints: &[Option<f32>], available: f32) -> Vec<f32> {
+    let share = available / natural.len().max(1) as f32;
+    let hint = |i: usize| hints.get(i).copied().flatten().filter(|w| *w > 0.0);
+    let reserved: f32 = (0..natural.len())
+        .filter(|&i| hint(i).is_none())
+        .map(|i| natural[i].min(share))
+        .sum();
+    let hinted: f32 = (0..natural.len()).filter_map(hint).sum();
+    let scale = if hinted > 0.0 {
+        ((available - reserved).max(0.0) / hinted).min(1.0)
+    } else {
+        1.0
+    };
+    let rest = available - hinted * scale;
+    let free: Vec<f32> = (0..natural.len())
+        .filter(|&i| hint(i).is_none())
+        .map(|i| natural[i])
+        .collect();
+    let total: f32 = free.iter().sum();
+    let excess: f32 = free.iter().map(|w| (w - share).max(0.0)).sum();
+    // What is left once every free column has its minimum.
+    let spare = (rest - reserved).max(0.0);
+    (0..natural.len())
+        .map(|i| match hint(i) {
+            Some(width) => (width * scale).max(1.0),
+            None if total <= rest => natural[i],
+            None if excess > 0.0 => {
+                natural[i].min(share) + spare * (natural[i] - share).max(0.0) / excess
+            }
+            None => natural[i] * rest / total,
+        })
+        .collect()
+}
+
 pub(super) fn apply_table_width_constraints(
     mut widths: Vec<f32>,
     target: f32,
@@ -192,11 +232,7 @@ impl FlowDocument {
                         }
                     }
                 }
-                let total = natural.iter().sum::<f32>();
-                if total > content_w {
-                    let scale = content_w / total;
-                    natural.iter_mut().for_each(|width| *width *= scale);
-                }
+                let natural = fit_widths(&natural, &[], content_w);
                 let target = natural.iter().sum();
                 (natural, target)
             }
