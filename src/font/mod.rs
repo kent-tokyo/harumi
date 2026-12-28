@@ -1,3 +1,4 @@
+mod cff_subset;
 pub mod cmap;
 pub mod embed;
 pub(crate) mod face;

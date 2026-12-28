@@ -113,7 +113,7 @@ harumi-mcp
 
 - Full Unicode line breaking, RTL, vertical writing, and browser-level CSS are
   incomplete or best-effort.
-- OpenType CFF subsetting is not supported; prefer a TrueType font.
+- TrueType and OpenType/CFF fonts are subset; CFF2 (variable) fonts are not supported.
 - The optional `render` feature rasterizes pages (Pure Rust, WASM-ready).
   `render-full` adds built-in JPEG 2000 / JBIG2 decoding and standard 14 font
   substitutes (the Foxit fonts Pdfium uses, BSD-3-Clause, see
@@ -127,7 +127,7 @@ harumi-mcp
 Speed and accuracy next to other PDF libraries, including where harumi is behind,
 are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-Current releases: **harumi v1.36.4**, **harumi-ai v0.11.1**.
+Current releases: **harumi v1.37.0**, **harumi-ai v0.11.1**.
 See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), and the
 [documentation index](docs/README.md) for priorities and history.
 

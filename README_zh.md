@@ -5,7 +5,7 @@
 harumi 从现有 PDF 提取文本和坐标，再写回译文、替换文本或 OCR 搜索层。它会自动
 处理 CJK 字体、ToUnicode CMap、字体子集和布局诊断。它不是 OCR 引擎，也不是 PDF 查看器。
 
-当前版本为 **v1.36.4**。
+当前版本为 **v1.37.0**。
 
 [English](README.md) | [日本語](README_ja.md) | [한국어](README_kr.md)
 
@@ -91,7 +91,7 @@ harumi-mcp
 ## 限制
 
 - 完整 Unicode 换行、RTL、竖排和浏览器级 CSS 尚未完成或仅有限支持。
-- 不支持 OpenType CFF 子集化，请使用 TrueType 字体。
+- 支持 TrueType 和 OpenType/CFF 字体子集化；不支持 CFF2（可变）字体。
 - 可通过 `render` feature 将页面光栅化（纯 Rust，支持 WASM）。`render-full` 增加 JPEG 2000 / JBIG2 解码和标准 14 字体的替代字体。与 Pdfium/Poppler 的一致程度在 705 个真实 PDF 上测量（[报告](docs/fixtures/real-pdf-render-compare.json)）。需要完全一致的输出时请使用 Pdfium 或 Poppler。
 - 复杂分栏、旋转、竖排或图像文字应在保存后检查。
 

@@ -77,7 +77,8 @@
 | Need body content protected from small header/footer margins | Flow geometry automatically reserves the excess header/footer height when the configured margin is smaller than the template |
 | Need page backgrounds or borders by section | `PageDecoration` with `set_page_decoration` or `push_section_with_decoration` applies bounded background and border templates |
 | Need tables to avoid page-bottom isolation | `FlowDocument::push_table_cells_keep_together(...)` keeps a fitting table together; `TableOptions { keep_with_next: true, .. }` also reserves the first following body line |
-| Need a measured table inside a report cell | `FlowDocument::push_table_blocks(...)` or HTML `<table>` nesting uses `FlowTableBlockCell`/`FlowTableCellBlock::NestedTable` for one nested level; outer and isolated child rows split safely across pages, including synchronized child tables |
+| Need a measured table inside a report cell | `FlowDocument::push_table_blocks(...)` draws one nested level; HTML `<table>` nesting is drawn to 8 levels (deeper text is flowed) and splits across pages between text lines |
+| Need control of HTML column widths | `<col width>`, or `width` on `<col>`, `<td>` or `<th>`, in `%`, `px` or `pt` |
 | Need stable paragraph alignment | `FlowOptions { body_alignment: FlowTextAlignment::Center, .. }` aligns measured normal and styled lines |
 
 ## Forms, annotations, links and outlines

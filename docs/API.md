@@ -227,17 +227,12 @@ The MSRV is Rust 1.88. Only `jpx`, `jbig2` and `render-full` need Rust 1.92.
 | Font format | Status |
 |---|---|
 | TrueType (`.ttf`, `sfntVersion = 0x00010000`) | Fully supported — pure-Rust subsetting |
-| TrueType Collections (`.ttc`) | Fully supported — face index via `embed_font_at(bytes, face_index)` |
-| OpenType with CFF outlines (`.otf`, `OTTO`) | Accepted — embedded as-is (no subsetting) |
+| TrueType Collections (`.ttc`) | The first face is subset |
+| OpenType with CFF outlines (`.otf`, `OTTO`, CFF `.ttc`) | Subset and embedded as CID-keyed CFF |
+| CFF2 (variable) fonts | Not supported |
 
-For CJK, use the TrueType variant of [Noto Sans CJK](https://github.com/notofonts/noto-cjk):
-
-```
-NotoSansCJKjp-Regular.ttf  (Japanese)
-NotoSansCJKsc-Regular.ttf  (Simplified Chinese)
-NotoSansCJKtc-Regular.ttf  (Traditional Chinese)
-NotoSansCJKkr-Regular.ttf  (Korean)
-```
+For CJK, both the OpenType and the TrueType builds of
+[Noto Sans CJK](https://github.com/notofonts/noto-cjk) work.
 
 ---
 
