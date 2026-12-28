@@ -57,6 +57,36 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/check-svg-dependency-boundary.sh
 
+  # Main only: it feeds the README badge, so PRs do not wait for it. A job of
+  # its own, so that only this job can mint the OIDC token used for the upload.
+  coverage:
+    name: Coverage (Codecov)
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - name: Measure coverage (all features)
+        run: cargo llvm-cov --all-features --lcov --output-path lcov.info
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          use_oidc: true
+          files: lcov.info
+          disable_search: true
+          # A Codecov outage must not turn main red.
+          fail_ci_if_error: false
+
   wasm:
     name: WASM build, test and dependency boundary
     runs-on: ubuntu-latest
