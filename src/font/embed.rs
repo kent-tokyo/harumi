@@ -15,7 +15,7 @@ pub struct EmbedParams<'a> {
     pub ascent: i32,
     pub descent: i32,
     pub cap_height: i32,
-    /// TTF → `FontFile2`; CFF/OTF → `FontFile3` with `/Subtype /OpenType`.
+    /// TrueType → `FontFile2`; CFF → `FontFile3` with `/Subtype /CIDFontType0C`.
     pub font_kind: FontKind,
 }
 
@@ -23,8 +23,8 @@ pub struct EmbedParams<'a> {
 ///
 /// Object graph:
 ///   Type0 → [CIDFontType2] + ToUnicode stream
-///   CIDFontType2 → FontDescriptor
-///   FontDescriptor → FontFile2 stream
+///   CIDFontType2 (CFF: CIDFontType0) → FontDescriptor
+///   FontDescriptor → FontFile2 (CFF: FontFile3) stream
 pub fn embed_cid_font(doc: &mut lopdf::Document, params: EmbedParams<'_>) -> Result<ObjectId> {
     // --- FontDescriptor ---
     let mut descriptor = Dictionary::new();
@@ -50,22 +50,18 @@ pub fn embed_cid_font(doc: &mut lopdf::Document, params: EmbedParams<'_>) -> Res
     descriptor.set("CapHeight", Object::Integer(params.cap_height as i64));
     descriptor.set("StemV", Object::Integer(80));
 
-    // TTF → FontFile2; CFF/OTF → FontFile3 with /Subtype /OpenType
-    match params.font_kind {
-        FontKind::TrueType => {
-            let mut ff2_dict = Dictionary::new();
-            ff2_dict.set("Length1", Object::Integer(params.subset_bytes.len() as i64));
-            let ff2_id = doc.add_object(Object::Stream(Stream::new(ff2_dict, params.subset_bytes)));
-            descriptor.set("FontFile2", Object::Reference(ff2_id));
-        }
-        FontKind::Cff => {
-            let mut ff3_dict = Dictionary::new();
-            ff3_dict.set("Subtype", Object::Name(b"OpenType".to_vec()));
-            ff3_dict.set("Length1", Object::Integer(params.subset_bytes.len() as i64));
-            let ff3_id = doc.add_object(Object::Stream(Stream::new(ff3_dict, params.subset_bytes)));
-            descriptor.set("FontFile3", Object::Reference(ff3_id));
-        }
-    }
+    // TTF → FontFile2; bare CID-keyed CFF → FontFile3 /CIDFontType0C.
+    let is_cff = params.font_kind == FontKind::Cff;
+    let mut file_dict = Dictionary::new();
+    let file_key = if is_cff {
+        file_dict.set("Subtype", Object::Name(b"CIDFontType0C".to_vec()));
+        "FontFile3"
+    } else {
+        file_dict.set("Length1", Object::Integer(params.subset_bytes.len() as i64));
+        "FontFile2"
+    };
+    let file_id = doc.add_object(Object::Stream(Stream::new(file_dict, params.subset_bytes)));
+    descriptor.set(file_key, Object::Reference(file_id));
 
     let descriptor_id = doc.add_object(Object::Dictionary(descriptor));
 
@@ -76,7 +72,12 @@ pub fn embed_cid_font(doc: &mut lopdf::Document, params: EmbedParams<'_>) -> Res
     // --- CIDFontType2 ---
     let mut cid_font = Dictionary::new();
     cid_font.set("Type", Object::Name(b"Font".to_vec()));
-    cid_font.set("Subtype", Object::Name(b"CIDFontType2".to_vec()));
+    let subtype: &[u8] = if is_cff {
+        b"CIDFontType0"
+    } else {
+        b"CIDFontType2"
+    };
+    cid_font.set("Subtype", Object::Name(subtype.to_vec()));
     cid_font.set(
         "BaseFont",
         Object::Name(params.font_name.as_bytes().to_vec()),
@@ -94,7 +95,9 @@ pub fn embed_cid_font(doc: &mut lopdf::Document, params: EmbedParams<'_>) -> Res
     cid_font.set("FontDescriptor", Object::Reference(descriptor_id));
     cid_font.set("DW", Object::Integer(1000));
     cid_font.set("W", Object::Array(w_array));
-    cid_font.set("CIDToGIDMap", Object::Name(b"Identity".to_vec()));
+    if !is_cff {
+        cid_font.set("CIDToGIDMap", Object::Name(b"Identity".to_vec()));
+    }
     let cid_id = doc.add_object(Object::Dictionary(cid_font));
 
     // --- ToUnicode CMap stream ---

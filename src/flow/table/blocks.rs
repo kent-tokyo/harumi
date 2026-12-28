@@ -1,7 +1,7 @@
 //! Tables whose cells hold nested tables.
 
 use super::MAX_SPAN;
-use super::widths::apply_table_width_constraints;
+use super::widths::{apply_table_width_constraints, fit_widths};
 use super::*;
 
 /// A child table with its measurements.
@@ -407,12 +407,7 @@ impl FlowDocument {
                         );
                     }
                 }
-                let total = natural.iter().sum::<f32>();
-                if total > available_width {
-                    let scale = available_width / total;
-                    natural.iter_mut().for_each(|width| *width *= scale);
-                }
-                natural
+                fit_widths(&natural, &[], available_width)
             }
         };
         let target = widths.iter().sum();

@@ -6,7 +6,7 @@ harumi는 기존 PDF에서 텍스트와 좌표를 추출하고, 번역문·대�
 기존 문서에 기록합니다. CJK 글꼴, ToUnicode CMap, 서브셋, 레이아웃 진단을 자동으로
 처리합니다. OCR 엔진이나 PDF 뷰어는 아닙니다.
 
-현재 릴리스는 **v1.36.4**입니다.
+현재 릴리스는 **v1.37.0**입니다.
 
 [사용 가이드 (PDF→Markdown, OCR 레이어, 리댁션 등)](https://kent-tokyo.github.io/harumi/)
 
@@ -30,7 +30,7 @@ harumi는 기존 PDF에서 텍스트와 좌표를 추출하고, 번역문·대�
 harumi = "1"
 ```
 
-서브셋이 가능한 TrueType 형식의 Noto Sans CJK를 사용하세요.
+Noto Sans CJK 같은 글꼴을 사용하세요. TrueType과 OpenType/CFF 형식 모두 서브셋됩니다.
 
 ```rust
 use harumi::Document;
@@ -95,7 +95,7 @@ harumi-mcp
 ## 제한 사항
 
 - 완전한 Unicode 줄바꿈, RTL, 세로쓰기, 브라우저 수준 CSS는 미완성 또는 제한적입니다.
-- OpenType CFF 서브셋은 지원하지 않습니다. TrueType 글꼴을 사용하세요.
+- TrueType 및 OpenType/CFF 글꼴을 서브셋합니다. CFF2(가변) 글꼴은 지원하지 않습니다.
 - `render` feature로 페이지를 래스터화할 수 있습니다(Pure Rust, WASM 지원). `render-full`은 JPEG 2000 / JBIG2 디코딩과 표준 14 글꼴 대체 글꼴을 추가합니다. Pdfium/Poppler와의 일치도는 실제 PDF 705개로 측정합니다([보고서](docs/fixtures/real-pdf-render-compare.json)). 완전히 같은 출력이 필요하면 Pdfium이나 Poppler를 사용하세요.
 - 복잡한 다단, 회전, 세로쓰기, 이미지 기반 문서는 저장 후 확인하세요.
 

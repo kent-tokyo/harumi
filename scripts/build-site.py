@@ -74,15 +74,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }''',
         "en": {
             "title": "Make a scanned PDF searchable with a Japanese, Chinese or Korean text layer",
-            "answer": "harumi writes OCR results onto a scanned PDF as an invisible text layer, so the text can be searched, selected and copied. It embeds and subsets CJK TrueType fonts and writes the ToUnicode maps for you.",
+            "answer": "harumi writes OCR results onto a scanned PDF as an invisible text layer, so the text can be searched, selected and copied. It embeds and subsets CJK TrueType and OpenType/CFF fonts and writes the ToUnicode maps for you.",
             "measured": "",
-            "limits": ["harumi is not an OCR engine: get text and coordinates from Tesseract, PaddleOCR, ocrs-cjk or a cloud OCR.", "Use a TrueType (.ttf or .ttc) font. CFF-based OpenType subsetting is not supported."],
+            "limits": ["harumi is not an OCR engine: get text and coordinates from Tesseract, PaddleOCR, ocrs-cjk or a cloud OCR.", "Use a TrueType or OpenType/CFF font (.ttf, .otf, .ttc). CFF2 variable fonts are not supported."],
         },
         "ja": {
             "title": "スキャンPDFに日本語の透明テキスト層を追加して検索できるようにする",
-            "answer": "harumiは、OCRの結果をスキャンPDFに透明テキスト層として書き込み、検索・選択・コピーできるPDFにします。日本語・中国語・韓国語のTrueTypeフォントの埋め込み、サブセット化、ToUnicodeの生成を自動で行います。",
+            "answer": "harumiは、OCRの結果をスキャンPDFに透明テキスト層として書き込み、検索・選択・コピーできるPDFにします。日本語・中国語・韓国語のTrueType・OpenType/CFFフォントの埋め込み、サブセット化、ToUnicodeの生成を自動で行います。",
             "measured": "",
-            "limits": ["OCRエンジンではありません。文字と座標はTesseract、PaddleOCR、ocrs-cjk、クラウドOCRなどで用意してください。", "TrueType（.ttf / .ttc）を使ってください。CFFベースのOpenTypeのサブセット化は非対応です。"],
+            "limits": ["OCRエンジンではありません。文字と座標はTesseract、PaddleOCR、ocrs-cjk、クラウドOCRなどで用意してください。", "TrueTypeまたはOpenType/CFFのフォント（.ttf / .otf / .ttc）を使ってください。CFF2（バリアブル）フォントは非対応です。"],
         },
     },
     {
