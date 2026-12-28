@@ -1,30 +1,44 @@
 # harumi
 
-> **HARUMI** — **H**igh-level **A**PI for **R**ust-native **U**nicode **M**anipulation and **I**njection
+**Pure-Rust PDF library: text extraction and PDF-to-Markdown for LLM / RAG,
+CJK (Japanese, Chinese, Korean) text writing, OCR search layers, text
+replacement, redaction and form filling.** No C/C++ dependencies; builds for
+WASM.
 
-**Position-aware CJK PDF write-back in pure Rust.**
-Extract positioned text from existing PDFs, translate or replace it, and write it
-back into inferred layout regions — CID fonts, CMaps, and font subsetting handled
-automatically. Existing content is retained in overlay mode; pixel-identical layout
-is not guaranteed for complex, rotated, vertical, or image-backed pages.
+Current release: **v1.36.4**. See the
+[documentation site](https://kent-tokyo.github.io/harumi/) for task-by-task
+guides.
 
-Current release: **v1.36.4**. Use the root README for the short introduction and
-the linked reference documents for API details and limitations.
+## What it does
+
+| You want to | Use |
+|---|---|
+| Convert PDF to Markdown for LLM or RAG input | `extract_as_markdown`, `extract_all_as_markdown` |
+| Extract text with positions, in reading order | `extract_text_runs`, `extract_text_chars`, `extract_text_ordered` |
+| Find a phrase and get its boxes | `find_text`, `find_text_all` |
+| Make a scanned PDF searchable (from your OCR output) | `add_invisible_text`, `add_invisible_text_runs` |
+| Replace or translate text in an existing PDF | `replace_text`, `replace_text_preserve_font` |
+| Embed and subset CJK TrueType/TTC fonts | `embed_font` |
+| Redact content and remove hidden data | `redact_content`, `sanitize` |
+| Fill PDF forms, including Japanese values | `fill_form`, `fill_form_with_font` |
+| Extract images, merge, split, rotate pages | `extract_page_images`, `merge_from`, `extract_pages`, `rotate_page` |
+| Render pages to RGBA in pure Rust | `render_page` (`render` feature) |
+| Turn HTML into PDF | `render_html_to_pdf` (`html` feature) |
+
+harumi is not an OCR engine or a PDF viewer. Complex, rotated, vertical or
+image-backed pages still need visual review.
 
 ### Choose harumi when
 
-You already have a PDF and need to translate, replace, or add searchable CJK
-text while preserving the existing page. harumi sits between low-level object
-editing (`lopdf`) and new-document generators (`genpdf` / `printpdf`): it uses
-position-aware extraction, CID font subsetting, ToUnicode CMaps, and layout
-quality checks to write text back into an existing document.
+You already have a PDF and need to read, translate, replace, redact or add
+searchable CJK text while preserving the existing page. harumi sits between
+low-level object editing (`lopdf`) and new-document generators (`genpdf` /
+`printpdf`).
 
-For screen rendering and viewer-like editing, use `pdfium-render` as an
-optional host-side renderer. For bulk extraction, compare `unpdf` or
-`pdf_oxide`; for a minimal low-level writer, compare `pdf-writer`. These are
-complementary roles, not a single universal ranking. See
-[`docs/PDF_ECOSYSTEM.md`](docs/PDF_ECOSYSTEM.md) for the pinned comparison
-contract.
+For viewer-grade screen rendering, use `pdfium-render`. For bulk extraction,
+also compare `unpdf` or `pdf_oxide`. Measured results, including where harumi
+is behind, are in
+[docs/BENCHMARKS.md](https://github.com/kent-tokyo/harumi/blob/main/docs/BENCHMARKS.md).
 
 [![Crates.io](https://img.shields.io/crates/v/harumi.svg)](https://crates.io/crates/harumi)
 [![docs.rs](https://docs.rs/harumi/badge.svg)](https://docs.rs/harumi)
@@ -32,7 +46,16 @@ contract.
 
 ---
 
-## Minimal example
+## PDF to Markdown
+
+```rust
+use harumi::Document;
+
+let doc = Document::from_file("report.pdf")?;
+let markdown = doc.extract_all_as_markdown()?; // <!-- page: N --> markers
+```
+
+## Searchable CJK text layer
 
 ```rust
 use harumi::Document;
@@ -47,25 +70,17 @@ doc.page(1)?
 doc.save("searchable.pdf")?;
 ```
 
-## Highlights
+## Related crates
 
-- Position-aware extraction: `extract_text_runs`, per-glyph `extract_text_chars`,
-  reading-order `extract_text_ordered`, column and table detection
-- Text search with positions (`find_text`) and Markdown extraction
-- Form filling (also in Japanese), image extraction, redaction and `sanitize`
-- Replacement that keeps the line layout (`ReplaceOptions::fit_to_original_width`)
-- CJK TrueType/TTC embedding with subsetting and ToUnicode maps
-- Optional Pure Rust page rendering (`render`, `render-full`)
+- [`harumi-ai`](https://crates.io/crates/harumi-ai): PDF translation with any LLM
+- [`harumi-mcp`](https://crates.io/crates/harumi-mcp): MCP server, so AI agents
+  can read and edit PDFs
 
 ## More Info
 
-- **Full documentation** — [docs.rs/harumi](https://docs.rs/harumi)
+- **Guides** — [documentation site](https://kent-tokyo.github.io/harumi/)
+- **API reference** — [docs.rs/harumi](https://docs.rs/harumi)
 - **Benchmarks** — [comparison with other libraries](https://github.com/kent-tokyo/harumi/blob/main/docs/BENCHMARKS.md)
-- **Live demo** — [Browser annotation editor](https://kent-tokyo.github.io/harumi/) (WASM)
+- **Live demo** — [Browser annotation editor](https://kent-tokyo.github.io/harumi/demo/) (WASM)
 - **Source code** — [github.com/kent-tokyo/harumi](https://github.com/kent-tokyo/harumi)
 - **License** — MIT OR Apache-2.0
-
----
-
-For examples, API details, current limitations, and the active roadmap, see the
-[full README](https://github.com/kent-tokyo/harumi) and the linked documents.

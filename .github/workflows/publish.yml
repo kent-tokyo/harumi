@@ -54,3 +54,16 @@ jobs:
           fi
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+      - name: Publish harumi-mcp when the version is missing
+        run: |
+          set -euo pipefail
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "harumi-mcp") | .version')"
+
+          if cargo info "harumi-mcp@${version}" --registry crates-io >/dev/null 2>&1; then
+            echo "harumi-mcp $version is already published; skipping"
+          else
+            cargo publish -p harumi-mcp --no-verify
+          fi
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
