@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.37.1] - 2026-12-28
+
 ### Fixed
 
 - Text extraction decodes Symbol and ZapfDingbats built-in encodings, GBK fonts,
