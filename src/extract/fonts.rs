@@ -1,10 +1,10 @@
 //! Font information gathered from `/Resources/Font`.
 
 use super::cmap::{normalize_cmap_lines, parse_normalized_cmap, parse_normalized_cmap_text};
-use crate::codec::cmap::CMap;
 use super::encoding::{build_encoding_map, ligature_texts};
 use super::page::{object_number, width_number};
 use super::types::{ExtractionWarning, WarningKind};
+use crate::codec::cmap::CMap;
 use lopdf::{Dictionary, Object, ObjectId};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -110,13 +110,14 @@ impl FontInfo {
     /// encoding CMap; `None` for fixed one- or two-byte fonts.
     pub(super) fn coded(&self, bytes: &[u8]) -> Option<Vec<crate::cjk_cid::PredefinedCode>> {
         if let Some(cmap) = &self.embedded_cmap {
-            let codes = cmap.codes(bytes).into_iter().map(|(code, len)| {
-                crate::cjk_cid::PredefinedCode {
-                    code,
-                    len,
-                    ch: None,
-                }
-            });
+            let codes =
+                cmap.codes(bytes)
+                    .into_iter()
+                    .map(|(code, len)| crate::cjk_cid::PredefinedCode {
+                        code,
+                        len,
+                        ch: None,
+                    });
             return Some(codes.collect());
         }
         Some(self.predefined?.decode(bytes))
@@ -505,14 +506,15 @@ pub(super) fn collect_type0_font(
         .and_then(|o| crate::cjk_cid::Collection::from_ordering(o.as_bytes()));
     let predefined_codes = encoding_name.and_then(crate::cjk_cid::PredefinedCodes::from_cmap_name);
     let embedded_cmap = variable_length_cmap(doc, fd);
-    let wide_to_unicode = if embedded_cmap.is_some() || matches!(
-        predefined_codes,
-        Some(crate::cjk_cid::PredefinedCodes::Unicode(
-            crate::cjk_cid::UnicodeForm::Utf8
-                | crate::cjk_cid::UnicodeForm::Utf16
-                | crate::cjk_cid::UnicodeForm::Utf32
-        ))
-    ) {
+    let wide_to_unicode = if embedded_cmap.is_some()
+        || matches!(
+            predefined_codes,
+            Some(crate::cjk_cid::PredefinedCodes::Unicode(
+                crate::cjk_cid::UnicodeForm::Utf8
+                    | crate::cjk_cid::UnicodeForm::Utf16
+                    | crate::cjk_cid::UnicodeForm::Utf32
+            ))
+        ) {
         cmap.map(parse_normalized_cmap_text::<u32>)
             .unwrap_or_default()
             .into_iter()

@@ -880,9 +880,10 @@ fn flowing_columns(rows: &[Vec<Line>], edges: &[f32]) -> usize {
         let column = edges[1..columns].iter().filter(|&&e| middle > e).count();
         if let Some(above) = last[column] {
             let open = above.words.len() >= 5
-                && above.words.last().is_some_and(|w| {
-                    !w.text.ends_with(['.', ':', ';', '!', '?', ')'])
-                });
+                && above
+                    .words
+                    .last()
+                    .is_some_and(|w| !w.text.ends_with(['.', ':', ';', '!', '?', ')']));
             let goes_on = segment.words[0].text.starts_with(char::is_lowercase);
             breaks[column].0 += usize::from(open && goes_on);
             breaks[column].1 += 1;

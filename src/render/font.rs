@@ -15,10 +15,10 @@ use skrifa::raw::ps::type1::Type1Font;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 use tiny_skia::{Path, PathBuilder, Transform};
 
-use crate::codec::cmap::CMap;
-use crate::codec::std_glyph_map::StdOrder;
 use super::obj::{Res, num, num_array};
 use super::{FallbackFamily, FontFallbacks};
+use crate::codec::cmap::CMap;
+use crate::codec::std_glyph_map::StdOrder;
 
 /// Largest CID / code range expanded from a `/W` or `/W2` entry.
 const MAX_WIDTH_RANGE: i64 = 0x1_0000;

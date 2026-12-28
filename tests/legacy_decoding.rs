@@ -26,7 +26,9 @@ fn shown(codes: &[u8], add_font: impl FnOnce(&mut Pdf) -> Dictionary) -> String 
     });
     pdf.objects.insert(
         pages,
-        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }),
+        Object::Dictionary(
+            dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 },
+        ),
     );
     let catalog = pdf.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
     pdf.trailer.set("Root", catalog);
@@ -55,9 +57,7 @@ fn type0(pdf: &mut Pdf, base: &str, encoding: Object) -> Dictionary {
 
 #[test]
 fn zapf_dingbats_and_symbol_use_their_built_in_encodings() {
-    let simple = |base: &'static str| {
-        move |_: &mut Pdf| dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => base }
-    };
+    let simple = |base: &'static str| move |_: &mut Pdf| dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => base };
     assert_eq!(shown(b"!4", simple("ZapfDingbats")), "✁✔");
     assert_eq!(shown(b"abp", simple("Symbol")), "αβπ");
 }
@@ -78,7 +78,9 @@ fn chinese_named_truetype_strings_are_gbk() {
 #[test]
 fn non_embedded_arial_identity_glyphs_follow_the_windows_order() {
     // Arial glyph ids 36 and 37 are "A" and "B".
-    let text = shown(&[0, 36, 0, 37], |pdf| type0(pdf, "ArialMT", "Identity-H".into()));
+    let text = shown(&[0, 36, 0, 37], |pdf| {
+        type0(pdf, "ArialMT", "Identity-H".into())
+    });
     assert_eq!(text, "AB");
 }
 
