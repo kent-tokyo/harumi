@@ -301,7 +301,7 @@ fn main() {
         engines: BTreeMap::from([
             ("harumi", env!("CARGO_PKG_VERSION").to_string() + " (path)"),
             ("lopdf", "0.48.0".into()),
-            ("pdf_oxide", "0.3.81".into()),
+            ("pdf_oxide", "0.3.82".into()),
         ]),
         summary,
         totals,

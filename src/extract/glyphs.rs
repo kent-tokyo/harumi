@@ -49,9 +49,8 @@ pub(crate) fn shown_glyphs(char_bytes: &[u8], fi: &FontInfo) -> Vec<ShownGlyph> 
         w1y: fi.vertical_advance(code) as f32 / 1000.0,
         is_space,
     };
-    if let Some(predefined) = fi.predefined {
-        return predefined
-            .decode(char_bytes)
+    if let Some(codes) = fi.coded(char_bytes) {
+        return codes
             .into_iter()
             .map(|c| ShownGlyph {
                 len: c.len,
@@ -142,7 +141,7 @@ impl GlyphPlacement {
         // along the positive x axis and the font has no variable-length codes.
         let [a, b, c, d] = self.tm_matrix;
         font.vertical
-            || font.predefined.is_some()
+            || font.is_coded()
             || a <= 0.0
             || d <= 0.0
             || b != 0.0
@@ -298,8 +297,8 @@ pub(super) fn decode_chars_to_fragment(
     let mut total_advance = 0.0f32;
     let mut total_vertical_advance = 0.0f32;
 
-    if let Some(predefined) = font_info.predefined {
-        for c in predefined.decode(char_bytes) {
+    if let Some(codes) = font_info.coded(char_bytes) {
+        for c in codes {
             total_advance += font_info.advance_for_code(c.code) as f32 / 1000.0;
             total_vertical_advance += font_info.vertical_advance_for_code(c.code) as f32 / 1000.0;
             if let Some(mapped) = font_info.predefined_text(c) {
@@ -317,7 +316,7 @@ pub(super) fn decode_chars_to_fragment(
         }
     }
     match font_info.bytes_per_char {
-        _ if font_info.predefined.is_some() || font_info.mixed_cmap().is_some() => {}
+        _ if font_info.is_coded() || font_info.mixed_cmap().is_some() => {}
         2 => {
             if !char_bytes.len().is_multiple_of(2) {
                 return None;

@@ -15,7 +15,8 @@ use skrifa::raw::ps::type1::Type1Font;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 use tiny_skia::{Path, PathBuilder, Transform};
 
-use super::cmap::CMap;
+use crate::codec::cmap::CMap;
+use crate::codec::std_glyph_map::StdOrder;
 use super::obj::{Res, num, num_array};
 use super::{FallbackFamily, FontFallbacks};
 
@@ -1013,66 +1014,6 @@ fn cid_vertical(res: &Res, obj: Option<&Object>) -> HashMap<u32, (f32, f32, f32)
     map
 }
 
-/// Which glyph order table applies to a non-embedded Identity CID TrueType.
-#[derive(Clone, Copy)]
-pub(crate) enum StdOrder {
-    Standard,
-    Calibri,
-    ArialBlack,
-}
-
-impl StdOrder {
-    /// The glyph order for a font name, as pdf.js recognises it: the
-    /// Windows core fonts share one order for their first few thousand
-    /// glyphs.
-    fn for_name(name: &str) -> Option<Self> {
-        let n: String = name
-            .chars()
-            .filter(|c| !c.is_whitespace() && !matches!(c, ',' | '-' | '_'))
-            .collect::<String>()
-            .to_ascii_lowercase();
-        if n.starts_with("arialblack") {
-            return Some(Self::ArialBlack);
-        }
-        if n.starts_with("calibri") {
-            return Some(Self::Calibri);
-        }
-        const FAMILIES: [&str; 12] = [
-            "arial",
-            "helvetica",
-            "times",
-            "courier",
-            "verdana",
-            "tahoma",
-            "centurygothic",
-            "comicsans",
-            "gillsans",
-            "impact",
-            "lucidaconsole",
-            "georgia",
-        ];
-        FAMILIES
-            .iter()
-            .any(|f| n.starts_with(f))
-            .then_some(Self::Standard)
-    }
-
-    fn unicode(self, gid: u32) -> Option<char> {
-        let gid = u16::try_from(gid).ok()?;
-        let find = |t: &[(u16, u16)]| {
-            t.binary_search_by_key(&gid, |e| e.0)
-                .ok()
-                .map(|i| t[i].1 as u32)
-        };
-        let extra = match self {
-            Self::Standard => None,
-            Self::Calibri => find(super::std_glyph_map::CALIBRI),
-            Self::ArialBlack => find(super::std_glyph_map::ARIAL_BLACK),
-        };
-        char::from_u32(extra.or_else(|| find(super::std_glyph_map::STANDARD))?)
-    }
-}
-
 /// `/CIDSystemInfo /Ordering` of a CIDFont.
 fn ordering(res: &Res, desc: &Dictionary) -> Option<Vec<u8>> {
     let info = desc.get(b"CIDSystemInfo").ok().and_then(|o| res.dict(o))?;
@@ -1188,12 +1129,12 @@ impl LoadedFont {
         if substituted && base.is_none() {
             let lower = base_font_name(res, dict).to_ascii_lowercase();
             let table = if lower.contains("dingbat") {
-                Some(&super::builtin_enc::ZAPF_DINGBATS)
+                Some(&crate::codec::builtin_enc::ZAPF_DINGBATS)
             } else if lower == "symbol"
                 || lower.starts_with("symbol,")
                 || lower.starts_with("symbolmt")
             {
-                Some(&super::builtin_enc::SYMBOL)
+                Some(&crate::codec::builtin_enc::SYMBOL)
             } else {
                 None
             };

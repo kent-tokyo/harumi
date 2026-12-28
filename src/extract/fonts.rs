@@ -1,6 +1,7 @@
 //! Font information gathered from `/Resources/Font`.
 
 use super::cmap::{normalize_cmap_lines, parse_normalized_cmap, parse_normalized_cmap_text};
+use crate::codec::cmap::CMap;
 use super::encoding::{build_encoding_map, ligature_texts};
 use super::page::{object_number, width_number};
 use super::types::{ExtractionWarning, WarningKind};
@@ -54,6 +55,8 @@ pub(crate) struct FontInfo {
     pub(crate) unicode_cids: Option<crate::cjk_cid::UnicodeCids>,
     /// Explicit ToUnicode entries for longer codes of a named Unicode CMap.
     pub(crate) wide_to_unicode: BTreeMap<u32, String>,
+    /// Embedded `/Encoding` CMap with codes of several lengths.
+    pub(crate) embedded_cmap: Option<CMap>,
     /// CJK collection whose CID → Unicode table was needed but is not
     /// compiled in (its cargo feature is off).
     pub(crate) missing_table: Option<crate::cjk_cid::Collection>,
@@ -103,7 +106,30 @@ impl FontInfo {
         })
     }
 
+    /// The codes of a shown string, for fonts whose codes are read by their
+    /// encoding CMap; `None` for fixed one- or two-byte fonts.
+    pub(super) fn coded(&self, bytes: &[u8]) -> Option<Vec<crate::cjk_cid::PredefinedCode>> {
+        if let Some(cmap) = &self.embedded_cmap {
+            let codes = cmap.codes(bytes).into_iter().map(|(code, len)| {
+                crate::cjk_cid::PredefinedCode {
+                    code,
+                    len,
+                    ch: None,
+                }
+            });
+            return Some(codes.collect());
+        }
+        Some(self.predefined?.decode(bytes))
+    }
+
+    pub(super) fn is_coded(&self) -> bool {
+        self.predefined.is_some() || self.embedded_cmap.is_some()
+    }
+
     pub(super) fn cid_for_code(&self, code: u32) -> Option<u16> {
+        if let Some(cmap) = &self.embedded_cmap {
+            return u16::try_from(cmap.cid(code)).ok();
+        }
         if let Some(map) = self.unicode_cids {
             return Some(map.cid(code));
         }
@@ -478,7 +504,8 @@ pub(super) fn collect_type0_font(
     let collection = cid_ordering(doc, cid_dict)
         .and_then(|o| crate::cjk_cid::Collection::from_ordering(o.as_bytes()));
     let predefined_codes = encoding_name.and_then(crate::cjk_cid::PredefinedCodes::from_cmap_name);
-    let wide_to_unicode = if matches!(
+    let embedded_cmap = variable_length_cmap(doc, fd);
+    let wide_to_unicode = if embedded_cmap.is_some() || matches!(
         predefined_codes,
         Some(crate::cjk_cid::PredefinedCodes::Unicode(
             crate::cjk_cid::UnicodeForm::Utf8
@@ -551,6 +578,24 @@ pub(super) fn collect_type0_font(
         }
     }
 
+    // A non-embedded Windows font under an Identity CMap: its glyph ids are
+    // those of the installed font, whose order the renderer already knows.
+    if !has_to_unicode
+        && to_unicode_text.is_empty()
+        && is_identity_cmap(fd)
+        && is_identity_gid_map(doc, cid_dict)
+        && !is_embedded(doc, cid_dict)
+        && let Some(order) = crate::codec::std_glyph_map::StdOrder::for_name(&base_font)
+    {
+        for gid in 0..=u16::MAX {
+            if let Some(ch) = order.unicode(u32::from(gid)) {
+                to_unicode.insert(gid, ch);
+                to_unicode_text.insert(gid, ch.to_string());
+            }
+        }
+    }
+    let has_to_unicode = !to_unicode.is_empty() || !to_unicode_text.is_empty();
+
     // When ToUnicode is absent and the encoding is Identity-H/V, fall back to treating
     // the 2-byte character code directly as a Unicode scalar (best-effort).  CIDs of
     // a known CJK collection are never Unicode, so they stay unmapped instead.
@@ -611,9 +656,63 @@ pub(super) fn collect_type0_font(
         legacy_cids: encoding_name.and_then(crate::cjk_cid::LegacyCids::from_cmap_name),
         unicode_cids: encoding_name.and_then(crate::cjk_cid::UnicodeCids::from_cmap_name),
         wide_to_unicode,
+        embedded_cmap,
         missing_table,
         space_code: Default::default(),
     })
+}
+
+/// Whether a font dictionary's descriptor carries a font program.
+fn is_embedded(doc: &lopdf::Document, font: &Dictionary) -> bool {
+    font.get(b"FontDescriptor")
+        .ok()
+        .and_then(|o| resolve_dict(doc, o))
+        .is_some_and(|d| d.has(b"FontFile") || d.has(b"FontFile2") || d.has(b"FontFile3"))
+}
+
+/// Whether a CIDFont's `/CIDToGIDMap` is absent or `/Identity`.
+fn is_identity_gid_map(doc: &lopdf::Document, cid_dict: &Dictionary) -> bool {
+    match cid_dict
+        .get(b"CIDToGIDMap")
+        .ok()
+        .and_then(|o| resolve_object(doc, o))
+    {
+        None => true,
+        Some(o) => o.as_name().is_ok_and(|n| n == b"Identity"),
+    }
+}
+
+/// An embedded `/Encoding` CMap whose codes are not all the same length
+/// (UTF-8 and the like), which a fixed two-byte reading would garble.
+fn variable_length_cmap(doc: &lopdf::Document, fd: &Dictionary) -> Option<CMap> {
+    let stream = resolve_object(doc, fd.get(b"Encoding").ok()?)?
+        .as_stream()
+        .ok()?;
+    let data = if stream.dict.has(b"Filter") {
+        crate::limits::decompressed(stream).ok()?
+    } else {
+        stream.content.clone()
+    };
+    let cmap = CMap::parse(&data);
+    cmap.has_mixed_lengths().then_some(cmap)
+}
+
+/// A TrueType font that is not embedded and is named in GBK bytes (宋体,
+/// 仿宋_GB2312, …): Chinese producers write its strings in GBK.
+fn is_gbk_named(doc: &lopdf::Document, fd: &Dictionary) -> bool {
+    if fd.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"TrueType")
+        || is_embedded(doc, fd)
+    {
+        return false;
+    }
+    let Ok(name) = fd.get(b"BaseFont").and_then(Object::as_name) else {
+        return false;
+    };
+    !name.is_ascii()
+        && std::str::from_utf8(name).is_err()
+        && encoding_rs::GBK
+            .decode_without_bom_handling_and_without_replacement(name)
+            .is_some_and(|n| n.contains(['宋', '黑', '楷', '仿', '隶']))
 }
 
 /// Ascent used for character boxes when a font has no usable descriptor.
@@ -758,7 +857,10 @@ pub(super) fn collect_simple_font(
         w_runs,
         bytes_per_char: 1,
         identity_fallback: false,
-        predefined: None,
+        predefined: (cmap.is_none() && is_gbk_named(doc, fd))
+            .then(|| crate::cjk_cid::PredefinedCodes::from_cmap_name(b"GBK-EUC-H"))
+            .flatten(),
+        embedded_cmap: None,
         missing_table: None,
         legacy_cids: None,
         unicode_cids: None,

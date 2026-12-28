@@ -28,7 +28,7 @@
    ]
   },
   "unpdf": {
-   "mean_word_f1": 0.8547,
+   "mean_word_f1": 0.8549,
    "failed_files": [
     "bug1782186.pdf",
     "issue15893_reduced.pdf",

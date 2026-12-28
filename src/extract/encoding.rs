@@ -1,13 +1,18 @@
 //! Encodings and glyph names of simple fonts.
 
 use super::fonts::resolve_dict;
+use crate::codec::builtin_enc::{SYMBOL, ZAPF_DINGBATS};
 use lopdf::{Dictionary, Object};
 use std::collections::BTreeMap;
 
 pub(super) fn build_encoding_map(fd: &Dictionary, doc: &lopdf::Document) -> BTreeMap<u16, char> {
     // Without a `/Encoding` (or `/BaseEncoding`) an embedded Type1 font's own
     // encoding applies, as in TeX output.
+    let symbolic = symbolic_standard_font(fd, doc);
     let implicit = || {
+        if let Some(font) = symbolic {
+            return font.encoding();
+        }
         type1_builtin_encoding(fd, doc)
             .unwrap_or_else(|| encoding_table_to_btree(&STANDARD_ENCODING))
     };
@@ -39,7 +44,111 @@ pub(super) fn build_encoding_map(fd: &Dictionary, doc: &lopdf::Document) -> BTre
         .map(encoding_name_to_btree)
         .unwrap_or_else(implicit);
 
-    apply_differences(enc_dict, base)
+    let mut map = apply_differences(enc_dict, base);
+    if symbolic == Some(SymbolicFont::ZapfDingbats) {
+        apply_dingbat_differences(enc_dict, &mut map);
+    }
+    map
+}
+
+/// The two standard 14 fonts whose built-in encoding is not a Latin one.
+#[derive(Clone, Copy, PartialEq)]
+enum SymbolicFont {
+    Symbol,
+    ZapfDingbats,
+}
+
+impl SymbolicFont {
+    fn encoding(self) -> BTreeMap<u16, char> {
+        (0..=255u8)
+            .filter_map(|code| {
+                let ch = match self {
+                    Self::Symbol => glyph_name_to_char(SYMBOL[usize::from(code)].as_bytes()),
+                    Self::ZapfDingbats => dingbat_char(code),
+                };
+                Some((u16::from(code), ch?))
+            })
+            .collect()
+    }
+}
+
+/// A Symbol or ZapfDingbats font that is not embedded.
+fn symbolic_standard_font(fd: &Dictionary, doc: &lopdf::Document) -> Option<SymbolicFont> {
+    let name = fd.get(b"BaseFont").and_then(Object::as_name).ok()?;
+    let font = match name.split(|&b| b == b',').next()? {
+        b"Symbol" | b"SymbolMT" => SymbolicFont::Symbol,
+        b"ZapfDingbats" => SymbolicFont::ZapfDingbats,
+        _ => return None,
+    };
+    let embedded = fd
+        .get(b"FontDescriptor")
+        .ok()
+        .and_then(|o| resolve_dict(doc, o))
+        .is_some_and(|d| d.has(b"FontFile") || d.has(b"FontFile2") || d.has(b"FontFile3"));
+    (!embedded).then_some(font)
+}
+
+/// Unicode of a code in the ZapfDingbats encoding (Adobe's zapfdingbats list).
+fn dingbat_char(code: u8) -> Option<char> {
+    let c = u32::from(code);
+    let cp = match code {
+        0x20 => 0x20,
+        0x25 => 0x260E,
+        0x2A => 0x261B,
+        0x2B => 0x261E,
+        0x21..=0x29 => 0x2701 + c - 0x21,
+        0x48 => 0x2605,
+        0x2C..=0x6B => 0x270C + c - 0x2C,
+        0x6C => 0x25CF,
+        0x6D => 0x274D,
+        0x6E => 0x25A0,
+        0x6F..=0x72 => 0x274F + c - 0x6F,
+        0x73 => 0x25B2,
+        0x74 => 0x25BC,
+        0x75 => 0x25C6,
+        0x76 => 0x2756,
+        0x77 => 0x25D7,
+        0x78..=0x7E => 0x2758 + c - 0x78,
+        0x80..=0x8D => 0x2768 + c - 0x80,
+        0xA1..=0xA7 => 0x2761 + c - 0xA1,
+        0xA8 => 0x2663,
+        0xA9 => 0x2666,
+        0xAA => 0x2665,
+        0xAB => 0x2660,
+        0xAC..=0xB5 => 0x2460 + c - 0xAC,
+        0xB6..=0xD4 => 0x2776 + c - 0xB6,
+        0xD5 => 0x2192,
+        0xD6 => 0x2194,
+        0xD7 => 0x2195,
+        0xD8..=0xEF => 0x2798 + c - 0xD8,
+        0xF1..=0xFE => 0x27B1 + c - 0xF1,
+        _ => return None,
+    };
+    char::from_u32(cp)
+}
+
+/// `/Differences` of a ZapfDingbats font name its glyphs `a1`, `a2`, …,
+/// which are not Adobe Glyph List names.
+fn apply_dingbat_differences(enc_dict: &Dictionary, map: &mut BTreeMap<u16, char>) {
+    let Ok(Object::Array(diffs)) = enc_dict.get(b"Differences") else {
+        return;
+    };
+    let mut code: u16 = 0;
+    for obj in diffs {
+        match obj {
+            Object::Integer(n) => code = *n as u16,
+            Object::Name(name) => {
+                let builtin = ZAPF_DINGBATS
+                    .iter()
+                    .position(|n| n.as_bytes() == name.as_slice());
+                if let Some(ch) = builtin.and_then(|c| dingbat_char(c as u8)) {
+                    map.insert(code, ch);
+                }
+                code = code.saturating_add(1);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Text of the `/Differences` glyphs that stand for several characters,
