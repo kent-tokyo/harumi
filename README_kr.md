@@ -8,6 +8,8 @@ harumi는 기존 PDF에서 텍스트와 좌표를 추출하고, 번역문·대�
 
 현재 릴리스는 **v1.37.0**입니다.
 
+[사용 가이드 (PDF→Markdown, OCR 레이어, 리댁션 등)](https://kent-tokyo.github.io/harumi/)
+
 [English](README.md) | [日本語](README_ja.md) | [中文](README_zh.md)
 
 ## 적합한 작업
@@ -28,7 +30,7 @@ harumi는 기존 PDF에서 텍스트와 좌표를 추출하고, 번역문·대�
 harumi = "1"
 ```
 
-서브셋이 가능한 TrueType 형식의 Noto Sans CJK를 사용하세요.
+Noto Sans CJK 같은 글꼴을 사용하세요. TrueType과 OpenType/CFF 형식 모두 서브셋됩니다.
 
 ```rust
 use harumi::Document;

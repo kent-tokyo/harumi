@@ -1,9 +1,12 @@
 //! # harumi
 //!
-//! Pure-Rust PDF library — CJK font embedding (Chinese/Japanese/Korean),
-//! OCR text overlay, position-aware text extraction, layout-preserving text
-//! replacement, HTML→PDF, page merge/split, and optional page rendering.
-//! Zero C/C++ dependencies. WASM-compatible.
+//! Pure-Rust PDF library: text extraction and PDF-to-Markdown for LLM / RAG,
+//! CJK (Japanese, Chinese, Korean) font embedding, OCR search layers,
+//! layout-preserving text replacement, redaction, form filling, HTML→PDF,
+//! page merge/split and optional page rendering. No C/C++ dependencies;
+//! works on WASM.
+//!
+//! Task-by-task guides: <https://kent-tokyo.github.io/harumi/>
 //!
 //! ## Use cases
 //!
@@ -11,6 +14,9 @@
 //! |---|---|
 //! | OCR invisible text layer | `add_invisible_text` · `add_invisible_text_runs` |
 //! | AI / RAG text extraction | `extract_text_runs` · `extract_text_chunks` · `extract_as_markdown` · `extract_all_text_chunks` · `extract_all_as_markdown` · `extract_all_text_runs_verbose` · `extract_all_text_runs_json` (`json`) |
+//! | Redaction / remove hidden data | `redact_content` · `sanitize` |
+//! | Find text and its position | `find_text` · `find_text_all` |
+//! | Fill forms (including Japanese) | `fill_form` · `fill_form_with_font` |
 //! | PDF watermark / stamp | `add_text` · `add_text_with_rotation` |
 //! | Scanned PDF → searchable | `add_invisible_text` + hOCR helpers (`ocr` feature) |
 //! | HTML → PDF | `render_html_to_pdf` (`html` feature) |

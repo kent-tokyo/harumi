@@ -1,4 +1,4 @@
-name: Deploy demo to GitHub Pages
+name: Deploy site to GitHub Pages
 
 on:
   push:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build WASM demo
+    name: Build site and WASM demo
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -37,11 +37,17 @@ jobs:
         working-directory: wasm-demo
         run: wasm-pack build --target web --out-dir www/pkg
 
+      - name: Assemble site
+        run: |
+          python3 scripts/build-site.py _site
+          cp -r wasm-demo/www _site/demo
+          rm -f _site/demo/pkg/.gitignore
+
       - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: wasm-demo/www
+          path: _site
 
   deploy:
     name: Deploy to GitHub Pages

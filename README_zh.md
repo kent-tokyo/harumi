@@ -7,6 +7,8 @@ harumi 从现有 PDF 提取文本和坐标，再写回译文、替换文本或 O
 
 当前版本为 **v1.37.0**。
 
+[使用指南（PDF 转 Markdown、OCR 文本层、涂黑等）](https://kent-tokyo.github.io/harumi/)
+
 [English](README.md) | [日本語](README_ja.md) | [한국어](README_kr.md)
 
 ## 适用场景
@@ -26,7 +28,7 @@ harumi 从现有 PDF 提取文本和坐标，再写回译文、替换文本或 O
 harumi = "1"
 ```
 
-请使用支持子集化的 TrueType 版 Noto Sans CJK。
+可使用 Noto Sans CJK 等字体，TrueType 版和 OpenType/CFF 版均支持子集化。
 
 ```rust
 use harumi::Document;

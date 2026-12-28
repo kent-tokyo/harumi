@@ -1,7 +1,11 @@
 # harumi-mcp
 
-MCP server for harumi PDF operations. It is Pure Rust and has no C/C++ runtime
-dependency. Use it from Claude Code, Cursor, Continue, or another MCP client.
+PDF MCP server: lets AI agents convert PDFs to Markdown, extract and replace
+text, add CJK OCR layers, merge and rotate pages, and turn HTML into PDF. It is
+Pure Rust, has no C/C++ runtime dependency and processes files locally. Use it
+from Claude Code, Cursor, Continue, or another MCP client.
+
+MCP Registry name: `mcp-name: io.github.kent-tokyo/harumi-mcp`
 
 ## Install and run
 
@@ -36,6 +40,7 @@ and symbolic links that lead outside it are rejected. Page numbers are 1-based.
 
 | Tool | Purpose | Main inputs |
 |---|---|---|
+| `pdf_to_markdown` | Convert the whole PDF to Markdown | `pdf_path` |
 | `pdf_extract_text` | Extract positioned text from one page | `pdf_path`, `page` |
 | `pdf_extract_all_pages` | Extract positioned text from the whole PDF | `pdf_path` |
 | `pdf_extract_text_structured` | Return grouped text and layout information | `pdf_path`, `page` |
@@ -68,8 +73,9 @@ external tool, or use `harumi-ai` for translation workflows.
 
 For Claude Code, add the server to the MCP configuration with `harumi-mcp` as the
 command. Cursor and Continue use the same command in their MCP server settings.
-The published registry entries are also available through
-[Smithery](https://smithery.ai) and [mcp.so](https://mcp.so) when listed there.
+```bash
+claude mcp add harumi -- harumi-mcp
+```
 
 ## Limitations
 

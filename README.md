@@ -1,10 +1,12 @@
 # harumi
 
-**Position-aware CJK PDF write-back in pure Rust.**
+**Pure-Rust PDF library: PDF to Markdown for LLM / RAG, CJK text write-back,
+OCR search layers, redaction and form filling.**
 
 harumi reads text and coordinates from an existing PDF, then writes translated,
-replaced, or OCR-searchable text back into the document. It embeds CJK fonts,
-creates ToUnicode maps, and performs layout checks without a C/C++ runtime.
+replaced, or OCR-searchable Japanese, Chinese and Korean text back into the
+document. It embeds CJK fonts, creates ToUnicode maps, and performs layout
+checks without a C/C++ runtime. Guides: <https://kent-tokyo.github.io/harumi/>.
 
 It is a write-back and document-automation library, not an OCR engine or a PDF
 viewer. Complex, rotated, vertical, or image-backed pages still need visual review.
@@ -36,8 +38,8 @@ Pure Rust previews. These are complementary roles. See the
 harumi = "1"
 ```
 
-Use a TrueType CJK font such as Noto Sans CJK. The TrueType variant (`.ttf`) is
-the supported choice for subsetting.
+Use a CJK font such as Noto Sans CJK. Both the TrueType (`.ttf`) and OpenType/CFF
+(`.otf`, `.ttc`) builds are subset.
 
 ```rust
 use harumi::Document;
