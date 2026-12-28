@@ -869,6 +869,32 @@ fn ends_table(line: &Line) -> bool {
     }
 }
 
+/// Columns in which most lines break off mid-sentence and go on in lower
+/// case on the next, over at least three such breaks.
+fn flowing_columns(rows: &[Vec<Line>], edges: &[f32]) -> usize {
+    let columns = edges.len() - 1;
+    let mut last: Vec<Option<&Line>> = vec![None; columns];
+    let mut breaks = vec![(0, 0); columns];
+    for segment in rows.iter().flatten() {
+        let middle = (segment.x0 + segment.x1) / 2.0;
+        let column = edges[1..columns].iter().filter(|&&e| middle > e).count();
+        if let Some(above) = last[column] {
+            let open = above.words.len() >= 5
+                && above.words.last().is_some_and(|w| {
+                    !w.text.ends_with(['.', ':', ';', '!', '?', ')'])
+                });
+            let goes_on = segment.words[0].text.starts_with(char::is_lowercase);
+            breaks[column].0 += usize::from(open && goes_on);
+            breaks[column].1 += 1;
+        }
+        last[column] = Some(segment);
+    }
+    breaks
+        .iter()
+        .filter(|&&(run_on, all)| run_on >= 3 && run_on * 2 >= all)
+        .count()
+}
+
 /// Tables with no vertical rules: runs of lines split into aligned columns.
 pub(super) fn aligned(
     all: Vec<Line>,
@@ -963,6 +989,11 @@ fn table_of(rows: &[Vec<Line>], horizontal: &[Segment]) -> Option<Table> {
     }
     let prose = long.iter().filter(|(n, all)| *n * 2 > *all).count();
     if !ruled && prose >= 2 {
+        return None;
+    }
+    // Sentences that run on from line to line in two columns are body text
+    // beside or under a figure, whatever rules the figure draws nearby.
+    if flowing_columns(rows, &edges) >= 2 {
         return None;
     }
     // Entries that are numbered down the left are a list or contents page.

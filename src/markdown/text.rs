@@ -71,6 +71,21 @@ struct Paragraph {
     right: f32,
 }
 
+/// Whether most blocks of a page are entries ending in their page number, as
+/// on a contents page.
+fn contents_page(blocks: &[String]) -> bool {
+    let entry = |block: &&String| {
+        block.rsplit_once(' ').is_some_and(|(_, last)| {
+            let page = last.trim_start_matches('.');
+            (1..=4).contains(&page.len())
+                && (page.chars().all(|c| c.is_ascii_digit())
+                    || page.chars().all(|c| "ivx".contains(c)))
+        })
+    };
+    let entries = blocks.iter().filter(entry).count();
+    entries >= 8 && entries * 2 > blocks.len()
+}
+
 /// Markdown blocks of the ordered columns.
 pub(super) fn blocks(columns: Vec<Column>, body: f32, margin: f32) -> Vec<String> {
     let mut out = Vec::new();
@@ -107,6 +122,12 @@ pub(super) fn blocks(columns: Vec<Column>, body: f32, margin: f32) -> Vec<String
         out.extend(paragraph.map(|p| render(p, body, margin)));
     }
     out.retain(|b| !b.is_empty());
+    // Only the title of a contents page heads anything: its parts are entries.
+    if contents_page(&out) {
+        for block in out.iter_mut().filter(|b| b.starts_with('#')).skip(1) {
+            *block = block.trim_start_matches('#').trim_start().to_string();
+        }
+    }
     for i in (1..out.len()).rev() {
         let number = out[i - 1].trim_start_matches('#').trim();
         let lone = number.len() <= 2 && number.chars().all(|c| c.is_ascii_digit());
