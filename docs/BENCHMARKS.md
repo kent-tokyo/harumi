@@ -2,7 +2,7 @@
 
 harumi **v1.36.0** next to other PDF libraries, measured 2026-12-26 on one 4-core
 Linux x86_64 VM, release builds, with Poppler 24.02 (text, Markdown, search, image and redaction rows re-run
-2026-12-28 on the unreleased changes after 1.36.4). Compared with `pdf_oxide`
+2026-12-28 on the changes released in 1.37.1). Compared with `pdf_oxide`
 0.3.82 and `unpdf` 0.66.0 (0.3.81 in the form-filling and structure-editing
 rows), `lopdf` 0.48.0 and Pdfium 8125.
 
@@ -32,7 +32,7 @@ over the 182 files where Poppler reads at least 5 words
 
 | Library | Mean word F1 | Files that fail |
 |---|---:|---:|
-| harumi (unreleased) | 0.870 | 1 |
+| harumi 1.37.1 | 0.870 | 1 |
 | pdf_oxide 0.3.82 | 0.871 | 14 |
 | unpdf 0.66.0 | 0.855 | 8 |
 
@@ -47,7 +47,7 @@ and compares non-whitespace characters with Poppler, 5 runs each
 
 | Library | Char recall | Char precision | Errors | Total median time |
 |---|---:|---:|---:|---:|
-| harumi (unreleased) | 0.612 | 0.953 | 0 | 73 ms |
+| harumi 1.37.1 | 0.612 | 0.953 | 0 | 73 ms |
 | pdf_oxide 0.3.82 | 0.602 | 0.953 | 0 | 255 ms |
 | unpdf 0.66.0 | 0.610 | 0.977 | 0 | 196 ms |
 
@@ -62,7 +62,7 @@ Poppler, so it favours Poppler-like line handling.
 
 | Library | Order | Words F1 | Lines F1 |
 |---|---:|---:|---:|
-| harumi (unreleased) | 1.000 | 0.998 | 0.991 |
+| harumi 1.37.1 | 1.000 | 0.998 | 0.991 |
 | pdf_oxide 0.3.82 | 0.956 | 0.874 | 0.858 |
 | unpdf 0.66.0 | 0.783 | 0.696 | 0.471 |
 
@@ -75,7 +75,7 @@ benchmark's own evaluator ([report](fixtures/markdown-bench.json)).
 
 | Library | Overall | Reading order | Tables | Headings | Held out | 200 files |
 |---|---:|---:|---:|---:|---:|---:|
-| harumi (unreleased) | **0.908** | **0.933** | 0.833 | **0.866** | 0.906 | **0.7 s** |
+| harumi 1.37.1 | **0.908** | **0.933** | 0.833 | **0.866** | 0.906 | **0.7 s** |
 | unpdf 0.66.0 | 0.906 | 0.930 | **0.878** | 0.849 | **0.914** | 1.2 s |
 | pdf_oxide 0.3.82 | 0.773 | 0.917 | 0.534 | 0.461 | 0.798 | 1.5 s |
 
@@ -91,7 +91,7 @@ search as the reference ([report](fixtures/text-search-compare.json)).
 
 | Library | Found (of 4,337) | Extra matches | Time, whole corpus |
 |---|---:|---:|---:|
-| harumi (unreleased) | 3,973 | 86 | 0.6 s |
+| harumi 1.37.1 | 3,973 | 86 | 0.6 s |
 | pdf_oxide 0.3.82 | 3,712 | 199 | 1.2 s |
 
 Most of what harumi misses is text it cannot decode (some fonts without a
@@ -106,7 +106,7 @@ Pdfium decodes: same page, size and nearly the same pixels
 
 | Library | Recovered (of 499) | Time, whole corpus |
 |---|---:|---:|
-| harumi (unreleased) | 487 | 1.6 s |
+| harumi 1.37.1 | 487 | 1.6 s |
 | pdf_oxide 0.3.82 | 483 | 5.7 s |
 
 Known gaps: two-dimensional Group 3 fax data (`/K` > 0), and Lab palettes,
@@ -134,12 +134,12 @@ unencrypted.
 
 | Library | Redacted | Refused | Text left behind |
 |---|---:|---:|---:|
-| harumi (unreleased) | 660 | 36 | 0 |
+| harumi 1.37.1 | 660 | 36 | 0 |
 | pdf_oxide 0.3.82 | 309 | 387 | 0 |
 
 harumi 1.36.0 left two letters of `issue22489.pdf` extractable, inside the soft
 mask groups of an `ExtGState`; 1.36.1 removes them. Text drawn by tiling
-patterns is removed since the release after 1.36.4; this test does not show it
+patterns is removed since 1.37.1; this test does not show it
 either way, because `pdftotext` skips patterns.
 
 The libraries also make different choices: pdf_oxide blanks covered image pixels
