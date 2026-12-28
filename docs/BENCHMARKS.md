@@ -1,8 +1,10 @@
 # Benchmarks
 
 harumi **v1.36.0** next to other PDF libraries, measured 2026-12-26 on one 4-core
-Linux x86_64 VM, release builds, with Poppler 24.02 (redaction re-run on 1.36.1). Compared with
-`pdf_oxide` 0.3.81, `unpdf` 0.64.1, `lopdf` 0.48.0 and Pdfium 8125.
+Linux x86_64 VM, release builds, with Poppler 24.02 (text, Markdown, search, image and redaction rows re-run
+2026-12-28 on the unreleased changes after 1.36.4). Compared with `pdf_oxide`
+0.3.82 and `unpdf` 0.66.0 (0.3.81 in the form-filling and structure-editing
+rows), `lopdf` 0.48.0 and Pdfium 8125.
 
 These are results on fixed public corpora, not general claims of accuracy or
 speed. Times are wall-clock on a shared VM, so read them as ratios.
@@ -11,13 +13,13 @@ speed. Times are wall-clock on a shared VM, so read them as ratios.
 
 | Task | harumi | Best of the others | Ahead |
 |---|---|---|---|
-| [Text of 705 PDFs](#text-extraction) (word F1) | 0.875 | pdf_oxide 0.871 | harumi, narrowly |
+| [Text of 705 PDFs](#text-extraction) (word F1) | 0.870 | pdf_oxide 0.871 | **even** ([why](#text-extraction)) |
 | [Reading order, 15 pages](#reading-order-word-spaces-and-line-breaks) (order / words / lines) | 1.000 / 0.998 / 0.991 | pdf_oxide 0.956 / 0.874 / 0.858 | harumi |
-| [Markdown, 200 PDFs](#markdown-extraction) (overall) | 0.902 | unpdf 0.906 | **unpdf** |
-| [Text search](#text-search) (found of 4,337 / extra) | 3,973 / 85 | pdf_oxide 3,696 / 215 | harumi |
-| [Image extraction](#image-extraction) (of 499) | 487 | pdf_oxide 482 | harumi |
+| [Markdown, 200 PDFs](#markdown-extraction) (overall) | 0.908 | unpdf 0.906 | harumi, narrowly |
+| [Text search](#text-search) (found of 4,337 / extra) | 3,973 / 86 | pdf_oxide 3,712 / 199 | harumi |
+| [Image extraction](#image-extraction) (of 499) | 487 | pdf_oxide 483 | harumi |
 | [Form filling](#form-filling) (values shown, of 624) | 613 | pdf_oxide 468 | harumi |
-| [Redaction](#redaction) (files redacted / text left behind) | 658 / 0 | pdf_oxide 313 / 0 | harumi |
+| [Redaction](#redaction) (files redacted / text left behind) | 660 / 0 | pdf_oxide 309 / 0 | harumi |
 | [Rendering](#rendering) (outlier pages / total time) | 9 / 8.6 s | Pdfium 12 / 11.6 s | harumi |
 | [Structure editing](#structure-editing) (of 4,161 checks) | 4,088 | pdf_oxide 3,406 | harumi |
 
@@ -30,12 +32,14 @@ over the 182 files where Poppler reads at least 5 words
 
 | Library | Mean word F1 | Files that fail |
 |---|---:|---:|
-| harumi 1.36.0 | 0.875 | 1 |
-| pdf_oxide 0.3.81 | 0.871 | 14 |
-| unpdf 0.64.1 | 0.855 | 8 |
+| harumi (unreleased) | 0.870 | 1 |
+| pdf_oxide 0.3.82 | 0.871 | 14 |
+| unpdf 0.66.0 | 0.855 | 8 |
 
 The means are close and no library wins every file. Poppler is one reader's
-opinion, not ground truth.
+opinion, not ground truth: harumi's mean went down from 0.875 when it started
+decoding a few Chinese, Czech and Polish files that Poppler garbles, so correct
+text now scores near zero on them.
 
 `scripts/check-real-pdf-extract-compare.sh` uses 16 PDFs (7 of them Japanese)
 and compares non-whitespace characters with Poppler, 5 runs each
@@ -43,9 +47,9 @@ and compares non-whitespace characters with Poppler, 5 runs each
 
 | Library | Char recall | Char precision | Errors | Total median time |
 |---|---:|---:|---:|---:|
-| harumi 1.36.0 | 0.612 | 0.953 | 0 | 106 ms |
-| pdf_oxide 0.3.81 | 0.602 | 0.953 | 0 | 376 ms |
-| unpdf 0.64.1 | 0.610 | 0.977 | 0 | 233 ms |
+| harumi (unreleased) | 0.612 | 0.953 | 0 | 73 ms |
+| pdf_oxide 0.3.82 | 0.602 | 0.953 | 0 | 255 ms |
+| unpdf 0.66.0 | 0.610 | 0.977 | 0 | 196 ms |
 
 Recall is low for all three mostly because of about 49k characters in
 `TAMReview.pdf` that Poppler decodes from glyph names.
@@ -58,27 +62,26 @@ Poppler, so it favours Poppler-like line handling.
 
 | Library | Order | Words F1 | Lines F1 |
 |---|---:|---:|---:|
-| harumi 1.36.0 | 1.000 | 0.998 | 0.991 |
-| pdf_oxide 0.3.81 | 0.956 | 0.874 | 0.858 |
-| unpdf 0.64.1 | 0.783 | 0.696 | 0.471 |
+| harumi (unreleased) | 1.000 | 0.998 | 0.991 |
+| pdf_oxide 0.3.82 | 0.956 | 0.874 | 0.858 |
+| unpdf 0.66.0 | 0.783 | 0.696 | 0.471 |
 
 ## Markdown extraction
 
 `scripts/check-markdown-bench.sh` converts the 200 PDFs of
 [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench)
 (pinned commit, mostly one-page English documents) and scores them with the
-benchmark's own evaluator ([report](fixtures/markdown-bench.json)). The harumi row was re-run on the
-changes released in 1.36.3.
+benchmark's own evaluator ([report](fixtures/markdown-bench.json)).
 
 | Library | Overall | Reading order | Tables | Headings | Held out | 200 files |
 |---|---:|---:|---:|---:|---:|---:|
-| unpdf 0.64.1 | **0.906** | 0.930 | **0.878** | **0.849** | **0.914** | 1.6 s |
-| harumi 1.36.3 | 0.902 | **0.932** | 0.833 | 0.845 | 0.898 | **1.1 s** |
-| pdf_oxide 0.3.81 | 0.773 | 0.917 | 0.534 | 0.461 | 0.798 | 2.0 s |
+| harumi (unreleased) | **0.908** | **0.933** | 0.833 | **0.866** | 0.906 | **0.7 s** |
+| unpdf 0.66.0 | 0.906 | 0.930 | **0.878** | 0.849 | **0.914** | 1.2 s |
+| pdf_oxide 0.3.82 | 0.773 | 0.917 | 0.534 | 0.461 | 0.798 | 1.5 s |
 
-unpdf is ahead, mostly on tables. "Held out" is every other document, which
-harumi's heuristics were not first tuned on; later tuning did look at more of
-them, so expect lower scores on unseen layouts.
+unpdf is still ahead on tables and on the held-out half. "Held out" is every
+other document, which harumi's heuristics were not first tuned on; later tuning
+did look at more of them, so expect lower scores on unseen layouts.
 
 ## Text search
 
@@ -88,11 +91,11 @@ search as the reference ([report](fixtures/text-search-compare.json)).
 
 | Library | Found (of 4,337) | Extra matches | Time, whole corpus |
 |---|---:|---:|---:|
-| harumi 1.36.0 | 3,973 | 85 | 0.8 s |
-| pdf_oxide 0.3.81 | 3,696 | 215 | 1.7 s |
+| harumi (unreleased) | 3,973 | 86 | 0.6 s |
+| pdf_oxide 0.3.82 | 3,712 | 199 | 1.2 s |
 
-Most of what harumi misses is text it cannot decode (embedded custom CMaps,
-some fonts without `/ToUnicode`), Form XObjects drawn repeatedly (read once)
+Most of what harumi misses is text it cannot decode (some fonts without a
+usable `/ToUnicode`), Form XObjects drawn repeatedly (read once)
 and files built to stress one rendering feature.
 
 ## Image extraction
@@ -103,8 +106,8 @@ Pdfium decodes: same page, size and nearly the same pixels
 
 | Library | Recovered (of 499) | Time, whole corpus |
 |---|---:|---:|
-| harumi 1.36.0 | 487 | 2.1 s |
-| pdf_oxide 0.3.81 | 482 | 6.4 s |
+| harumi (unreleased) | 487 | 2.1 s |
+| pdf_oxide 0.3.82 | 483 | 5.7 s |
 
 Known gaps: two-dimensional Group 3 fax data (`/K` > 0), and Lab palettes,
 which harumi converts differently from Pdfium.
@@ -131,13 +134,13 @@ unencrypted.
 
 | Library | Redacted | Refused | Text left behind |
 |---|---:|---:|---:|
-| harumi 1.36.1 | 658 | 38 | 0 |
-| pdf_oxide 0.3.81 | 313 | 383 | 0 |
+| harumi (unreleased) | 660 | 36 | 0 |
+| pdf_oxide 0.3.82 | 309 | 387 | 0 |
 
 harumi 1.36.0 left two letters of `issue22489.pdf` extractable, inside the soft
-mask groups of an `ExtGState`; 1.36.1 removes them. Text in tiling patterns is
-still not removed, and this test does not show it, because `pdftotext` skips
-patterns.
+mask groups of an `ExtGState`; 1.36.1 removes them. Text drawn by tiling
+patterns is removed since the release after 1.36.4; this test does not show it
+either way, because `pdftotext` skips patterns.
 
 The libraries also make different choices: pdf_oxide blanks covered image pixels
 and clips paths where it can; harumi removes a touched image whole and keeps

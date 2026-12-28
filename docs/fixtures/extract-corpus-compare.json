@@ -3,7 +3,7 @@
  "scored_files": 182,
  "engines": {
   "harumi": {
-   "mean_word_f1": 0.8749,
+   "mean_word_f1": 0.87,
    "failed_files": [
     "issue9105_other.pdf"
    ]

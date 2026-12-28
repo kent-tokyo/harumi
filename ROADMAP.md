@@ -12,17 +12,15 @@ PDF viewer or pixel-identical rendering.
 
 ## Next priorities
 
-1. **Redaction completeness** — remove text inside tiling patterns, which
-   `redact_content` does not look into.
-2. **Markdown tables** — `unpdf` leads on opendataloader-bench, mostly on
-   tables; also narrow-column and rotated tables.
-3. **Text decoding** — embedded custom CMaps and fonts without `/ToUnicode`
-   account for most missed search matches.
-4. **CJK write-back evidence** — test varied real PDFs for glyph coverage,
+1. **Markdown tables** — `unpdf` leads on tables in opendataloader-bench; also
+   narrow-column and rotated tables.
+2. **Text decoding** — fonts without usable `/ToUnicode` still account for most
+   missed search matches.
+3. **CJK write-back evidence** — test varied real PDFs for glyph coverage,
    replacement counts, resource preservation, extraction and rendered output.
-5. **Unicode layout** — extend line breaking, vertical writing and bidi support
+4. **Unicode layout** — extend line breaking, vertical writing and bidi support
    only with explicit fixtures and bounded claims.
-6. **Renderer compatibility** — keep the pinned Pdfium/Poppler comparison on the
+5. **Renderer compatibility** — keep the pinned Pdfium/Poppler comparison on the
    705-file corpus free of regressions and close the remaining outlier pages.
 
 ## Evidence policy

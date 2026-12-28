@@ -483,7 +483,7 @@ impl ParseCarryState {
         let Some(font) = font else {
             return (0.0, 0.0);
         };
-        let Some(fragment) =
+        let Some(mut fragment) =
             decode_chars_to_fragment(bytes, &self.font_name, font, (x, y), context)
         else {
             return placement.user_advance(&shown_glyphs(bytes, font), font.vertical);
@@ -508,6 +508,16 @@ impl ParseCarryState {
                 let advance = local
                     + self.char_spacing * self.tm_x_scale * self.horizontal_scale * n_chars
                     + self.word_spacing * self.tm_x_scale * self.horizontal_scale * n_spaces;
+                // The text reaches as far as the cursor moved, spacing included:
+                // without it, justified lines seem to have gaps inside words.
+                // The spacing after the last glyph is not part of the text.
+                let trailing = self.char_spacing * self.tm_x_scale * self.horizontal_scale;
+                fragment.width = (advance - trailing)
+                    * if context.scale > 0.0 {
+                        context.scale
+                    } else {
+                        1.0
+                    };
                 (advance, 0.0)
             }
         };

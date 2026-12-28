@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Text extraction decodes Symbol and ZapfDingbats built-in encodings, GBK fonts,
+  non-embedded Arial-like Identity fonts and CMaps with mixed code lengths, which
+  came out as garbled or missing characters.
+- Words are no longer split in justified or letter-spaced lines ("hav e"): a
+  fragment's width now includes word and character spacing.
+- Markdown no longer turns running columns into tables or contents-page entries
+  into headings.
+- `redact_content` also removes text drawn by tiling patterns.
+
 ### Documentation
 
 - The crates.io and docs.rs front pages describe harumi by task (PDF to
