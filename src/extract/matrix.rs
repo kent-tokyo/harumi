@@ -3,6 +3,8 @@
 pub(super) const IDENTITY_CTM: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// Compose two 2-D affine transforms: result = a × b.
+/// The algebra is proved in `formal/lean/Matrix.lean` (exact numbers, not
+/// `f32` rounding).
 /// Matrix layout: [a, b, c, d, e, f] represents the column-major form
 /// | a  c  e |
 /// | b  d  f |
@@ -45,4 +47,22 @@ pub(super) fn read_matrix(dict: &lopdf::Dictionary) -> [f32; 6] {
             Some(m)
         })
         .unwrap_or(IDENTITY_CTM)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matrices_match_the_lean_model() {
+        // Small integers, so f32 arithmetic is exact.
+        for case in crate::formal_cases("matrix.txt") {
+            let v: Vec<f32> = case.iter().map(|&n| n as f32).collect();
+            let a: [f32; 6] = v[0..6].try_into().unwrap();
+            let b: [f32; 6] = v[6..12].try_into().unwrap();
+            assert_eq!(multiply_ctm(a, b)[..], v[12..18], "{case:?}");
+            let (x, y) = apply_ctm(a, v[18], v[19]);
+            assert_eq!([x, y][..], v[20..22], "{case:?}");
+        }
+    }
 }

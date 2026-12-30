@@ -6,8 +6,9 @@ name: Release tag
 # tag. Tags pushed with GITHUB_TOKEN do not trigger other workflows, so the
 # publish run is started explicitly with workflow_dispatch.
 #
-# If the tag already exists (e.g. pushed by hand) but has no GitHub Release,
-# only the Release is created.
+# Every step is safe to repeat: a re-run on the tagged commit (after a failure,
+# or for a tag pushed by hand) creates whatever is missing and publishes.
+# Model-checked in formal/tla/ReleasePipeline.tla.
 #
 # The commit is first measured by structure-edit-compare.yml (harumi vs
 # lopdf / pdf_oxide, Poppler- and pypdf-checked); a harumi failure stops the
@@ -58,18 +59,20 @@ jobs:
           version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "harumi") | .version')"
           tag="v${version}"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          sha="$(git rev-parse HEAD)"
+          # A re-run after a partial failure finds the tag already there and
+          # carries on, but only for the commit that was tagged.
           if git ls-remote --exit-code origin "refs/tags/${tag}" >/dev/null; then
-            echo "Tag ${tag} already exists; only the GitHub Release will be created" | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "created=false" >> "$GITHUB_OUTPUT"
+            tagged="$(git rev-parse "refs/tags/${tag}^{commit}")"
+            [ "$tagged" = "$sha" ] || { echo "::error::${tag} is on ${tagged}, not ${sha}"; exit 1; }
+            echo "Tag ${tag} already exists on ${sha}" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          sha="$(git rev-parse HEAD)"
           git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$sha is not on main"; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$tag" -m "Release ${tag}" "$sha"
           git push origin "refs/tags/${tag}"
-          echo "created=true" >> "$GITHUB_OUTPUT"
           echo "Tagged ${sha} as ${tag}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create GitHub Release
@@ -77,7 +80,7 @@ jobs:
           set -euo pipefail
           tag="${{ steps.tag.outputs.tag }}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "::error::GitHub Release ${tag} already exists"; exit 1
+            echo "GitHub Release ${tag} already exists" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           gh release create "$tag" --verify-tag --title "harumi ${tag}" --generate-notes --latest
         env:
@@ -92,8 +95,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # publish.yml skips versions already on crates.io, so starting it again
+      # is safe.
       - name: Start publish workflow
-        if: steps.tag.outputs.created == 'true'
         run: gh workflow run publish.yml --ref "${{ steps.tag.outputs.tag }}"
         env:
           GH_TOKEN: ${{ github.token }}

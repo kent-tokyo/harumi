@@ -1,0 +1,50 @@
+name: Formal models
+
+# Lean proofs and TLA+ model checks. Only runs when the models (or the release
+# workflow one of them describes) change, so ordinary PRs do not wait for it.
+# The Rust side of the Lean models is checked by `cargo test` in ci.yml.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "formal/**"
+      - ".github/workflows/formal.yml"
+      - ".github/workflows/release-tag.yml"
+  pull_request:
+    branches: [main]
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  formal:
+    name: Lean proofs and TLA+ models
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: TLA+ model checks
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl -sSfL -o "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "bee4a54f3ee3d4afc347c3240ec2d9e93b075104  $jar" | sha1sum --check --status
+          TLA2TOOLS="$jar" formal/tla/run.sh
+
+      - name: Install elan
+        if: ${{ !cancelled() }}
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Lean proofs and case tables
+        if: ${{ !cancelled() }}
+        run: formal/lean/run.sh --check

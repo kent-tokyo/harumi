@@ -89,6 +89,11 @@ impl RenderCache {
         source_len: usize,
     ) {
         let mut inner = self.lock();
+        // Another thread may have parsed the same stream meanwhile; counting
+        // it twice would empty the cache early (formal/tla/RenderCache.tla).
+        if inner.ops.contains_key(&id) {
+            return;
+        }
         // Parsed operations take a few times the size of their source.
         self.make_room(&mut inner, source_len.saturating_mul(4));
         inner.ops.insert(id, (ops, error));
@@ -100,6 +105,9 @@ impl RenderCache {
 
     pub(crate) fn insert_font(&self, id: ObjectId, font: Arc<LoadedFont>, source_len: usize) {
         let mut inner = self.lock();
+        if inner.fonts.contains_key(&id) {
+            return;
+        }
         self.make_room(&mut inner, source_len.saturating_mul(2));
         inner.fonts.insert(id, font);
     }
@@ -110,6 +118,9 @@ impl RenderCache {
 
     pub(crate) fn insert_image(&self, key: (ObjectId, u32), image: Arc<Pixmap>) {
         let mut inner = self.lock();
+        if inner.images.contains_key(&key) {
+            return;
+        }
         self.make_room(&mut inner, image.data().len());
         inner.images.insert(key, image);
     }
@@ -131,5 +142,19 @@ impl std::fmt::Debug for RenderCache {
             .field("bytes", &inner.bytes)
             .field("limit", &self.limit)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inserting_an_entry_twice_counts_it_once() {
+        let cache = RenderCache::new();
+        let image = Arc::new(Pixmap::new(4, 4).unwrap());
+        cache.insert_image(((1, 0), 1), image.clone());
+        cache.insert_image(((1, 0), 1), image);
+        assert_eq!(cache.memory_bytes(), 64);
     }
 }

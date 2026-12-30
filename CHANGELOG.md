@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `LazyDocument` no longer loops forever on a file over 512 MiB with an object
+  that never ends; it reports the object as unreadable.
+- `RenderCache` counts an entry once when two threads decode it at the same
+  time, so it is no longer emptied early.
+
+### Added
+
+- Lean 4 proofs and TLA+ models in `formal/` (not part of the published crate).
+
 ## [1.37.1] - 2026-12-28
 
 ### Fixed
