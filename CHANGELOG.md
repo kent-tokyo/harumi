@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- More guide pages on the site: Japanese text extraction, merge/split/rotate,
+  HTML to PDF, translation with an LLM and a library comparison. Benchmark
+  numbers on the guides now match the 1.37.1 results.
+- Added `llms-full.txt` and `context7.json` for coding agents.
+
 ### Fixed
 
 - `LazyDocument` no longer loops forever on a file over 512 MiB with an object

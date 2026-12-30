@@ -49,13 +49,13 @@ fn main() -> harumi::Result<()> {
         "en": {
             "title": "PDF to Markdown in Rust, for LLM and RAG pipelines",
             "answer": "harumi converts PDF pages to Markdown in pure Rust, with reading order, paragraphs, headings and tables. Use it to feed PDF documents to an LLM or a RAG index without a Python runtime or native PDF libraries.",
-            "measured": "On the 200 PDFs of opendataloader-bench, harumi 1.36.3 scores 0.902 overall in 1.1 s. unpdf 0.64.1 scores 0.906 (ahead mostly on tables) and pdf_oxide 0.3.81 scores 0.773.",
+            "measured": "On the 200 PDFs of opendataloader-bench, harumi 1.37.1 scores 0.908 overall in 0.7 s, unpdf 0.66.0 scores 0.906 (ahead on tables) and pdf_oxide 0.3.82 scores 0.773.",
             "limits": ["Complex or unruled tables can come out as plain text.", "It does not run OCR: a scanned page with no text layer yields no text."],
         },
         "ja": {
             "title": "RustでPDFをMarkdownに変換する（LLM・RAG向け）",
             "answer": "harumiは、PDFのページを読み順・段落・見出し・表つきのMarkdownに変換するPure Rustライブラリです。PythonやネイティブのPDFライブラリなしで、LLMやRAGにPDFを渡せます。",
-            "measured": "opendataloader-benchの200件で、harumi 1.36.3の総合スコアは0.902（1.1秒）です。unpdf 0.64.1は0.906（主に表で上回る）、pdf_oxide 0.3.81は0.773です。",
+            "measured": "opendataloader-benchの200件で、harumi 1.37.1の総合スコアは0.908（0.7秒）、unpdf 0.66.0は0.906（表では上回る）、pdf_oxide 0.3.82は0.773です。",
             "limits": ["複雑な表や罫線のない表は、通常のテキストになることがあります。", "OCRは行いません。テキスト層のないスキャンページからは文字が取れません。"],
         },
     },
@@ -130,14 +130,14 @@ fn main() -> harumi::Result<()> {
         "en": {
             "title": "Redact a PDF in Rust: delete the content, not just cover it",
             "answer": "harumi's redact_content deletes glyphs, images, paths, annotations and form text inside the rectangles from the file, then paints them black. sanitize removes hidden data before you share the document. To find the rectangles from a phrase, use find_text.",
-            "measured": "On the unencrypted files of a 705-PDF corpus, harumi 1.36.1 redacted 658 and left no text behind (38 refused). pdf_oxide 0.3.81 redacted 313 and left no text behind (383 refused).",
-            "limits": ["Text inside tiling patterns is not removed.", "A page whose glyph positions cannot be computed is refused, not partly redacted.", "An image touched by a rectangle is removed whole."],
+            "measured": "On the unencrypted files of a 705-PDF corpus, harumi 1.37.1 redacted 660 and left no text behind (36 refused). pdf_oxide 0.3.82 redacted 309 and left no text behind.",
+            "limits": ["A page whose glyph positions cannot be computed is refused, not partly redacted.", "An image touched by a rectangle is removed whole."],
         },
         "ja": {
             "title": "RustでPDFを墨消しする（黒塗りではなく内容を削除）",
             "answer": "harumiのredact_contentは、矩形内の文字・画像・パス・注釈・フォームの文字をファイルから削除してから黒く塗ります。sanitizeは、共有前に隠れたデータを取り除きます。語句から矩形を求めるにはfind_textを使います。",
-            "measured": "705件のうち暗号化されていないファイルで、harumi 1.36.1は658件を墨消しし、残った文字は0でした（38件は処理を拒否）。pdf_oxide 0.3.81は313件で残り0でした（383件は拒否）。",
-            "limits": ["タイリングパターン内の文字は削除されません。", "文字位置を計算できないページは、一部だけ消すのではなく処理を拒否します。", "矩形がかかった画像は全体が削除されます。"],
+            "measured": "705件のうち暗号化されていないファイルで、harumi 1.37.1は660件を墨消しし、残った文字は0でした（36件は処理を拒否）。pdf_oxide 0.3.82は309件で残り0でした。",
+            "limits": ["文字位置を計算できないページは、一部だけ消すのではなく処理を拒否します。", "矩形がかかった画像は全体が削除されます。"],
         },
     },
     {
@@ -188,6 +188,144 @@ pub fn to_markdown(pdf: &[u8]) -> harumi::Result<String> {
         },
     },
     {
+        "slug": "extract-japanese-text",
+        "cargo": CARGO,
+        "code": '''use harumi::Document;
+
+fn main() -> harumi::Result<()> {
+    let doc = Document::from_file("japanese.pdf")?;
+    for page in 1..=doc.page_count() {
+        // Lines in reading order, including vertical columns.
+        println!("{}", doc.extract_text_ordered(page)?);
+    }
+    Ok(())
+}''',
+        "en": {
+            "title": "Extract Japanese, Chinese and Korean text from a PDF in Rust",
+            "answer": "harumi extracts CJK text from PDFs in pure Rust, in reading order, including vertical columns, with legacy CMap encodings and positions per run or per glyph. Use extract_text_ordered for plain text and extract_text_runs when you need coordinates.",
+            "measured": "On 15 hand-checked pages, harumi 1.37.1 scores 1.000 for reading order and 0.998 for words; pdf_oxide 0.3.82 scores 0.956 and 0.874.",
+            "limits": ["No OCR: scanned pages without a text layer yield no text.", "Some embedded custom CMaps and fonts without /ToUnicode cannot be decoded."],
+        },
+        "ja": {
+            "title": "RustでPDFから日本語テキストを抽出する",
+            "answer": "harumiは、日本語・中国語・韓国語のテキストを、縦書きの段も含めた読み順で抽出するPure Rustライブラリです。本文だけならextract_text_ordered、座標も必要ならextract_text_runsを使います。",
+            "measured": "目視で確認した15ページで、harumi 1.37.1の読み順は1.000、単語は0.998です。pdf_oxide 0.3.82は0.956と0.874です。",
+            "limits": ["OCRは行いません。テキスト層のないスキャンページからは文字が取れません。", "一部の独自埋め込みCMapや/ToUnicodeのないフォントは解読できません。"],
+        },
+    },
+    {
+        "slug": "merge-split-rotate-pdf",
+        "cargo": CARGO,
+        "code": '''use harumi::Document;
+
+fn main() -> harumi::Result<()> {
+    let mut doc = Document::from_file("a.pdf")?;
+    doc.merge_from(Document::from_file("b.pdf")?)?;
+    doc.rotate_page(1, 90)?;
+    doc.extract_pages(&[1, 2])?.save("first-two-pages.pdf")?;
+    doc.save("merged.pdf")?;
+    Ok(())
+}''',
+        "en": {
+            "title": "Merge, split and rotate PDF pages in Rust",
+            "answer": "harumi merges documents, extracts pages into a new PDF, rotates, reorders and removes pages in pure Rust, keeping page content and form fields. It can also save incrementally or write a smaller compact file.",
+            "measured": "In 4,161 structure editing checks over 708 PDFs, harumi 1.36.0 passed 4,088, pdf_oxide 0.3.81 passed 3,406 and lopdf 0.48.0 passed 2,728 (operations without an API count as failures).",
+            "limits": ["Some malformed PDFs fail to open or save."],
+        },
+        "ja": {
+            "title": "RustでPDFを結合・分割・回転する",
+            "answer": "harumiは、PDFの結合、ページの取り出し、回転、並べ替え、削除をPure Rustで行い、ページの内容とフォーム欄を保ちます。増分保存や、ファイルを小さくする保存にも対応します。",
+            "measured": "708件のPDFに対する4,161項目の構造編集テストで、harumi 1.36.0は4,088、pdf_oxide 0.3.81は3,406、lopdf 0.48.0は2,728に合格しました（APIのない操作は不合格扱い）。",
+            "limits": ["一部の壊れたPDFは、開けないか保存できないことがあります。"],
+        },
+    },
+    {
+        "slug": "html-to-pdf-japanese",
+        "cargo": '[dependencies]\nharumi = { version = "1", features = ["html"] }',
+        "code": '''use harumi::{HtmlRenderOptions, render_html_to_pdf};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let options = HtmlRenderOptions {
+        font_bytes: std::fs::read("NotoSansJP-Regular.ttf")?,
+        ..HtmlRenderOptions::default()
+    };
+    let pdf = render_html_to_pdf("<h1>請求書</h1><p>合計 1,000円</p>", options)?;
+    std::fs::write("invoice.pdf", pdf)?;
+    Ok(())
+}''',
+        "en": {
+            "title": "HTML to PDF with Japanese text in Rust, without a browser",
+            "answer": "harumi's html feature turns HTML with headings, paragraphs and tables into a paginated PDF with embedded CJK fonts. It needs no headless browser and no native libraries.",
+            "measured": "",
+            "limits": ["HTML and CSS support is a small subset, much less than a browser's.", "You must supply a font file."],
+        },
+        "ja": {
+            "title": "RustでHTMLを日本語PDFに変換する（ブラウザ不要）",
+            "answer": "harumiのhtml機能は、見出し・段落・表を含むHTMLを、日本語フォントを埋め込んだ複数ページのPDFに変換します。ヘッドレスブラウザもネイティブライブラリも不要です。",
+            "measured": "",
+            "limits": ["対応するHTMLとCSSは一部だけで、ブラウザよりずっと限られます。", "フォントファイルは利用者が用意します。"],
+        },
+    },
+    {
+        "slug": "translate-pdf-with-llm",
+        "cargo": '[dependencies]\nharumi-ai = { version = "0.11", features = ["anthropic"] }\ntokio = { version = "1", features = ["rt-multi-thread", "macros"] }',
+        "code": '''use harumi_ai::{TranslateOptions, providers::EchoTranslator, translate_pdf};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let pdf = std::fs::read("source.pdf")?;
+    let font = std::fs::read("NotoSansJP-Regular.ttf")?;
+    // EchoTranslator is for testing: swap in your LLM provider.
+    let options = TranslateOptions::new("ja", EchoTranslator, font);
+    let output = translate_pdf(&pdf, options).await?;
+    std::fs::write("translated.pdf", output.pdf_bytes)?;
+    Ok(())
+}''',
+        "en": {
+            "title": "Translate a PDF with an LLM while keeping the page (Rust)",
+            "answer": "harumi-ai extracts positioned text from a PDF, sends it to the translator you choose (Claude, OpenAI-compatible APIs or your own), writes the translation back onto the page and reports overflow and collisions.",
+            "measured": "",
+            "limits": ["Layout is not guaranteed to be pixel-identical; review the output.", "It does not run OCR: supply OCR JSON for scanned pages."],
+        },
+        "ja": {
+            "title": "レイアウトを保ってPDFをLLMで翻訳する（Rust）",
+            "answer": "harumi-aiは、PDFから座標つきの文字を抽出し、指定した翻訳器（Claude、OpenAI互換API、独自実装）に渡して、訳文をページに書き戻します。はみ出しや重なりも報告します。",
+            "measured": "",
+            "limits": ["見た目の完全な一致は保証しません。出力を確認してください。", "OCRは行いません。スキャンページにはOCRのJSONを用意してください。"],
+        },
+    },
+    {
+        "slug": "rust-pdf-library-comparison",
+        "cargo": CARGO,
+        "code": '''use harumi::Document;
+
+fn main() -> harumi::Result<()> {
+    let doc = Document::from_file("input.pdf")?;
+    println!("{}", doc.extract_all_as_markdown()?);
+    Ok(())
+}''',
+        "table": [
+            ["", "harumi", "pdf_oxide", "unpdf"],
+            ["Markdown, 200 PDFs / Markdown", "0.908", "0.773", "0.906"],
+            ["Word F1, 705 PDFs / 単語F1", "0.870", "0.871", "0.855"],
+            ["Search found of 4,337 / 検索", "3,973", "3,712", "-"],
+            ["Forms shown of 624 / フォーム", "613", "468", "-"],
+            ["Redacted files / 墨消し", "660", "309", "-"],
+        ],
+        "en": {
+            "title": "Rust PDF libraries compared: harumi, pdf_oxide, unpdf, lopdf, pdfium-render",
+            "answer": "Choose harumi to read and then write back into existing PDFs, especially with CJK text, without native dependencies. Choose pdfium-render for viewer-grade rendering, printpdf or genpdf to build new reports, and lopdf to edit PDF objects directly. For bulk extraction, compare harumi with pdf_oxide and unpdf on your own files.",
+            "measured": "Measured by harumi's authors on fixed public corpora (versions harumi 1.36 to 1.37.1, pdf_oxide 0.3.81 to 0.3.82, unpdf 0.66.0); a dash means not measured. The other libraries win on some inputs.",
+            "limits": ["Results depend on the input files; run the scripts in the repository to reproduce."],
+        },
+        "ja": {
+            "title": "RustのPDFライブラリ比較：harumi・pdf_oxide・unpdf・lopdf・pdfium-render",
+            "answer": "既存PDFを読んで書き戻す用途、とくに日本語などを扱い、ネイティブ依存を避けたい場合はharumiが向きます。ビューア品質の描画はpdfium-render、新規帳票はprintpdfやgenpdf、オブジェクトの直接編集はlopdfが向きます。大量抽出は、手元のファイルでpdf_oxideやunpdfと比べてください。",
+            "measured": "harumiの作者が固定の公開コーパスで測定した値です（harumi 1.36〜1.37.1、pdf_oxide 0.3.81〜0.3.82、unpdf 0.66.0）。「-」は未測定です。入力によっては他のライブラリが上回ります。",
+            "limits": ["結果は入力ファイルに依存します。再現するにはリポジトリのスクリプトを実行してください。"],
+        },
+    },
+    {
         "slug": "pdf-mcp-server",
         "cargo": "cargo install harumi-mcp",
         "code": '''{
@@ -227,6 +365,7 @@ STYLE = (
     "nav{font-size:.9rem;display:flex;gap:1rem;flex-wrap:wrap}"
     "pre{background:#f6f8fa;padding:1rem;overflow-x:auto;border-radius:6px}"
     "a{color:#0969da}"
+    "td{border:1px solid #d0d7de;padding:.3rem .6rem}table{border-collapse:collapse}"
 )
 
 
@@ -275,6 +414,11 @@ def page_body(lang, page):
     if text["measured"]:
         parts.append(f"<h2>{ui['measured']}</h2><p>{html.escape(text['measured'])} "
                      f"<a href=\"{BENCH}\">{ui['bench']}</a></p>")
+    if "table" in page:
+        rows = "".join(
+            "<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in row) + "</tr>"
+            for row in page["table"])
+        parts.append(f"<table>{rows}</table>")
     if page["slug"] == "pdf-mcp-server":
         parts.append(f"<p><a href=\"{REPO}/releases?q=harumi-mcp\">harumi-mcp releases (.mcpb)</a></p>")
     items = "".join(f"<li>{html.escape(x)}</li>" for x in text["limits"])
@@ -304,8 +448,17 @@ def llms_txt():
               f"- [Features]({raw}docs/FEATURES.md)",
               f"- [Code examples]({raw}docs/EXAMPLES.md)",
               f"- [Benchmarks]({raw}docs/BENCHMARKS.md)",
-              "- [API reference](https://docs.rs/harumi)", ""]
+              "- [API reference](https://docs.rs/harumi)",
+              f"- [Everything in one file]({BASE}llms-full.txt)", ""]
     return "\n".join(lines)
+
+
+def llms_full_txt():
+    root = pathlib.Path(__file__).resolve().parent.parent
+    files = ["README.md", "docs/FEATURES.md", "docs/EXAMPLES.md",
+             "docs/BENCHMARKS.md", "harumi-ai/README.md", "harumi-mcp/README.md"]
+    return "\n".join(
+        f"<!-- {name} -->\n\n{(root / name).read_text(encoding='utf-8')}" for name in files)
 
 
 def main(out):
@@ -332,6 +485,7 @@ def main(out):
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"{locs}</urlset>\n", encoding="utf-8")
     (out / "llms.txt").write_text(llms_txt(), encoding="utf-8")
+    (out / "llms-full.txt").write_text(llms_full_txt(), encoding="utf-8")
     print(f"wrote {len(urls) - 1} pages to {out}")
 
 

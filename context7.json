@@ -1,0 +1,12 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "harumi",
+  "description": "Pure-Rust PDF library: PDF to Markdown, CJK text writing and OCR layers, text replacement, redaction and forms",
+  "folders": ["docs", "harumi-ai", "harumi-mcp"],
+  "excludeFolders": ["docs/fixtures"],
+  "rules": [
+    "Page numbers are 1-based and coordinates are in PDF points with the origin at the bottom left.",
+    "Writing Japanese, Chinese or Korean text requires embedding a font file with Document::embed_font.",
+    "harumi does not run OCR; supply OCR text and coordinates from another tool."
+  ]
+}
