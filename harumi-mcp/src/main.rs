@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io::{self, BufRead, Write};
 
 // Declared before the modules so that they can use it.
@@ -26,7 +27,26 @@ use tools::*;
 use validate::*;
 use write::*;
 
+/// `--root <dir>` sets the folder that tool paths are relative to. Without it,
+/// that is the directory the server was started in.
+fn enter_root(args: impl IntoIterator<Item = OsString>) -> Result<(), String> {
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if arg != "--root" {
+            return Err(format!("unknown argument: {}", arg.to_string_lossy()));
+        }
+        let dir = args.next().ok_or("--root needs a folder")?;
+        std::env::set_current_dir(&dir)
+            .map_err(|e| format!("cannot open folder {}: {e}", dir.to_string_lossy()))?;
+    }
+    Ok(())
+}
+
 fn main() {
+    if let Err(message) = enter_root(std::env::args_os().skip(1)) {
+        eprintln!("harumi-mcp: {message}");
+        std::process::exit(2);
+    }
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
 

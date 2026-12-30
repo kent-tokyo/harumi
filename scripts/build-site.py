@@ -197,13 +197,13 @@ pub fn to_markdown(pdf: &[u8]) -> harumi::Result<String> {
 }''',
         "en": {
             "title": "PDF MCP server: let AI agents read and edit PDFs locally",
-            "answer": "harumi-mcp is an MCP server that gives Claude Code, Cursor and other MCP clients PDF tools: convert to Markdown, extract positioned text, replace text, add an OCR layer, merge, rotate and turn HTML into PDF. It is a single Rust binary and processes files on your machine.",
+            "answer": "harumi-mcp is an MCP server that gives Claude Code, Cursor and other MCP clients PDF tools: convert to Markdown, extract positioned text, replace text, add an OCR layer, merge, rotate and turn HTML into PDF. It is a single Rust binary and processes files on your machine. To install it without Rust, download the .mcpb file from the harumi-mcp releases on GitHub and open it with Claude Desktop.",
             "measured": "",
             "limits": ["Paths are limited to the server's working directory.", "The server runs no OCR and no LLM."],
         },
         "ja": {
             "title": "PDF用MCPサーバー：AIエージェントがPDFをローカルで読み書き",
-            "answer": "harumi-mcpは、Claude CodeやCursorなどのMCPクライアントにPDFツールを追加するMCPサーバーです。Markdown変換、座標つきの文字抽出、置換、OCR層の追加、結合、回転、HTMLからPDFの変換ができます。Rustの単一バイナリで、ファイルは手元で処理します。",
+            "answer": "harumi-mcpは、Claude CodeやCursorなどのMCPクライアントにPDFツールを追加するMCPサーバーです。Markdown変換、座標つきの文字抽出、置換、OCR層の追加、結合、回転、HTMLからPDFの変換ができます。Rustの単一バイナリで、ファイルは手元で処理します。Rustなしで使う場合は、GitHubのharumi-mcpのリリースから.mcpbファイルを取得し、Claude Desktopで開きます。",
             "measured": "",
             "limits": ["扱えるパスはサーバーの作業ディレクトリ内に限られます。", "OCRもLLMも実行しません。"],
         },
@@ -275,6 +275,8 @@ def page_body(lang, page):
     if text["measured"]:
         parts.append(f"<h2>{ui['measured']}</h2><p>{html.escape(text['measured'])} "
                      f"<a href=\"{BENCH}\">{ui['bench']}</a></p>")
+    if page["slug"] == "pdf-mcp-server":
+        parts.append(f"<p><a href=\"{REPO}/releases?q=harumi-mcp\">harumi-mcp releases (.mcpb)</a></p>")
     items = "".join(f"<li>{html.escape(x)}</li>" for x in text["limits"])
     parts.append(f"<h2>{ui['limits']}</h2><ul>{items}</ul>")
     return "\n".join(parts)

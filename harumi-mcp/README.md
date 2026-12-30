@@ -9,7 +9,14 @@ MCP Registry name: `mcp-name: io.github.kent-tokyo/harumi-mcp`
 
 ## Install and run
 
-Install the published binary:
+**Without Rust:** download the `.mcpb` file for your system (macOS, Windows x64
+or Linux x64) from the
+[harumi-mcp releases](https://github.com/kent-tokyo/harumi/releases?q=harumi-mcp)
+and open it with an app that installs MCP Bundles, such as Claude Desktop. Setup
+asks for one working folder; the server reads and writes only inside it. The
+binaries are not code-signed.
+
+**With Rust:**
 
 ```bash
 cargo install harumi-mcp
@@ -35,7 +42,8 @@ The server communicates over stdio. Configure the command in your MCP client:
 
 ## Tools
 
-All paths are relative to the server's working directory. Absolute paths, `..`
+All paths are relative to the server's working directory, which
+`harumi-mcp --root <dir>` sets. Absolute paths, `..`
 and symbolic links that lead outside it are rejected. Page numbers are 1-based.
 
 | Tool | Purpose | Main inputs |
