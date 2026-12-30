@@ -13,6 +13,8 @@ repository = "https://github.com/kent-tokyo/harumi"
 homepage = "https://kent-tokyo.github.io/harumi/"
 documentation = "https://docs.rs/harumi"
 readme = "crates-io.md"
+# Lean and TLA+ models; only the repository needs them.
+exclude = ["formal/"]
 keywords = ["pdf", "cjk", "ocr", "wasm", "rag"]
 categories = ["rendering::data-formats", "text-processing", "parser-implementations", "multimedia::images", "wasm"]
 

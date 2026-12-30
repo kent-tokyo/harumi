@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   numbers on the guides now match the 1.37.1 results.
 - Added `llms-full.txt` and `context7.json` for coding agents.
 
+### Fixed
+
+- `LazyDocument` no longer loops forever on a file over 512 MiB with an object
+  that never ends; it reports the object as unreadable.
+- `RenderCache` counts an entry once when two threads decode it at the same
+  time, so it is no longer emptied early.
+
+### Added
+
+- Lean 4 proofs and TLA+ models in `formal/` (not part of the published crate).
+
 ### harumi-mcp 0.1.5
 
 - Installable without Rust: MCP Bundles (`.mcpb`) for macOS, Windows x64 and
