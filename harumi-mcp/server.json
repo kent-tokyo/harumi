@@ -3,7 +3,7 @@
   "name": "io.github.kent-tokyo/harumi-mcp",
   "title": "harumi PDF",
   "description": "PDF to Markdown, text extraction and replacement, CJK OCR layers. Local, pure Rust.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "repository": {
     "url": "https://github.com/kent-tokyo/harumi",
     "source": "github",
@@ -13,7 +13,7 @@
     {
       "registryType": "cargo",
       "identifier": "harumi-mcp",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "transport": { "type": "stdio" }
     }
   ]

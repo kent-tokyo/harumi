@@ -914,7 +914,7 @@ dependencies = [
 
 [[package]]
 name = "harumi-mcp"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "harumi",
  "serde",

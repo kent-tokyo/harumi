@@ -1,0 +1,32 @@
+{
+  "manifest_version": "0.3",
+  "name": "harumi-mcp",
+  "display_name": "harumi PDF",
+  "version": "0.0.0",
+  "description": "PDF to Markdown, text extraction and replacement, CJK OCR layers. Runs locally.",
+  "long_description": "Convert PDFs to Markdown, extract and replace text, add a searchable CJK text layer, merge and rotate pages, and turn HTML into PDF. Files are processed on your computer. File names are relative to the working folder you choose during setup.",
+  "author": { "name": "kent-tokyo", "url": "https://github.com/kent-tokyo" },
+  "repository": { "type": "git", "url": "https://github.com/kent-tokyo/harumi" },
+  "homepage": "https://kent-tokyo.github.io/harumi/pdf-mcp-server/",
+  "support": "https://github.com/kent-tokyo/harumi/issues",
+  "license": "MIT OR Apache-2.0",
+  "keywords": ["pdf", "markdown", "ocr", "cjk", "japanese"],
+  "tools_generated": true,
+  "server": {
+    "type": "binary",
+    "entry_point": "server/harumi-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/server/harumi-mcp",
+      "args": ["--root", "${user_config.working_folder}"]
+    }
+  },
+  "user_config": {
+    "working_folder": {
+      "type": "directory",
+      "title": "Working folder",
+      "description": "The only folder whose PDFs the server can read and write.",
+      "required": true,
+      "default": "${DOCUMENTS}"
+    }
+  }
+}
