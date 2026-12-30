@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- More guide pages on the site: Japanese text extraction, merge/split/rotate,
+  HTML to PDF, translation with an LLM and a library comparison. Benchmark
+  numbers on the guides now match the 1.37.1 results.
+- Added `llms-full.txt` and `context7.json` for coding agents.
+
 ### harumi-mcp 0.1.5
 
 - Installable without Rust: MCP Bundles (`.mcpb`) for macOS, Windows x64 and
