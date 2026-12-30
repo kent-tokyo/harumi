@@ -95,6 +95,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - name: Start the MCP Bundle workflow
+        if: github.ref == 'refs/heads/main'
+        run: gh workflow run mcpb.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       # publish.yml skips versions already on crates.io, so starting it again
       # is safe.
       - name: Start publish workflow

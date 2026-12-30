@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Lean 4 proofs and TLA+ models in `formal/` (not part of the published crate).
 
+### harumi-mcp 0.1.5
+
+- Installable without Rust: MCP Bundles (`.mcpb`) for macOS, Windows x64 and
+  Linux x64 on the "harumi-mcp v0.1.5" GitHub Release.
+- New `--root <dir>` option sets the folder that tool paths are relative to.
+
 ## [1.37.1] - 2026-12-28
 
 ### Fixed

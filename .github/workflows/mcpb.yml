@@ -1,0 +1,106 @@
+name: MCP Bundle
+
+# Builds harumi-mcp as .mcpb bundles (install without Rust). Pull requests only
+# build and check them. A run on main also creates the GitHub Release
+# "harumi-mcp v<version>" when that version has none yet; release-tag.yml starts
+# one after each harumi release.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "harumi-mcp/**"
+      - ".github/workflows/mcpb.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Bundle (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-latest, platform: linux, targets: x86_64-unknown-linux-musl }
+          - { name: macos, os: macos-latest, platform: darwin, targets: "aarch64-apple-darwin x86_64-apple-darwin" }
+          - { name: windows-x64, os: windows-latest, platform: win32, targets: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Build
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          set -euo pipefail
+          # No separate Visual C++ runtime on the user's machine.
+          if [ "$RUNNER_OS" = Windows ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
+          binaries=()
+          for target in $TARGETS; do
+            rustup target add "$target"
+            cargo build --locked --release -p harumi-mcp --target "$target"
+            if [ "$RUNNER_OS" = Windows ]; then
+              binaries+=("target/$target/release/harumi-mcp.exe")
+            else
+              binaries+=("target/$target/release/harumi-mcp")
+            fi
+          done
+          if [ "$RUNNER_OS" = macOS ]; then
+            lipo -create -output harumi-mcp-universal "${binaries[@]}"
+            echo "BINARY=harumi-mcp-universal" >> "$GITHUB_ENV"
+          else
+            echo "BINARY=${binaries[0]}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Pack and check
+        run: |
+          set -euo pipefail
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "harumi-mcp") | .version' | tr -d '\r')"
+          mkdir -p dist
+          harumi-mcp/mcpb/pack.sh "$BINARY" "${{ matrix.platform }}" "dist/harumi-mcp-${version}-${{ matrix.name }}.mcpb"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mcpb-${{ matrix.name }}
+          path: dist/*.mcpb
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: mcpb-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release when this version has none
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "harumi-mcp") | .version')"
+          tag="harumi-mcp-v${version}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release ${tag} already exists; nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          (cd dist && sha256sum -- *.mcpb > SHA256SUMS)
+          gh release create "$tag" dist/*.mcpb dist/SHA256SUMS \
+            --target "$GITHUB_SHA" --latest=false --title "harumi-mcp v${version}" \
+            --notes "MCP Bundles of harumi-mcp ${version}: download the file for your system and open it with an app that installs .mcpb extensions, such as Claude Desktop. No Rust toolchain is needed. The binaries are not code-signed."

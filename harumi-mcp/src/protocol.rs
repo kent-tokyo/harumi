@@ -56,6 +56,7 @@ pub(super) fn initialize_result(params: Option<&serde_json::Value>) -> serde_jso
     json!({
         "protocolVersion": version,
         "capabilities": {"tools": {}},
+        "instructions": "File paths are relative to the server's working folder, for example \"report.pdf\" or \"invoices/may.pdf\". Absolute paths and \"..\" are rejected.",
         "serverInfo": {
             "name": "harumi-mcp",
             "version": env!("CARGO_PKG_VERSION")

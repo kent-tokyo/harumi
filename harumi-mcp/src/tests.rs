@@ -381,3 +381,16 @@ fn to_markdown_returns_pages_of_a_pdf() {
     assert_eq!(result["success"], true, "{result}");
     assert_eq!(result["result"]["page_count"], 1);
 }
+
+#[test]
+fn root_argument_is_checked() {
+    let args = |list: &[&str]| {
+        list.iter()
+            .map(std::ffi::OsString::from)
+            .collect::<Vec<_>>()
+    };
+    assert!(enter_root(args(&[])).is_ok());
+    assert!(enter_root(args(&["--root"])).is_err());
+    assert!(enter_root(args(&["--root", "no-such-folder"])).is_err());
+    assert!(enter_root(args(&["--other"])).is_err());
+}

@@ -28,6 +28,26 @@ jobs:
           echo "bc5788bfe84a5766eaed844a17116c12dc4ea1e90d840fa2fa723f7561d05a83  $RUNNER_TEMP/mcp-publisher.tar.gz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/mcp-publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
 
+      # Lists the .mcpb files of the "harumi-mcp v<version>" release next to
+      # the crate. mcpb.yml must have created that release.
+      - name: Add the MCP Bundles to server.json
+        working-directory: harumi-mcp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version server.json)"
+          tag="harumi-mcp-v${version}"
+          gh release download "$tag" --pattern SHA256SUMS --output "$RUNNER_TEMP/SHA256SUMS"
+          while read -r sha file; do
+            url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/${file}"
+            jq --arg url "$url" --arg sha "$sha" \
+              '.packages += [{registryType: "mcpb", identifier: $url, fileSha256: $sha, transport: {type: "stdio"}}]' \
+              server.json > server.tmp
+            mv server.tmp server.json
+          done < "$RUNNER_TEMP/SHA256SUMS"
+          jq .packages server.json
+
       - name: Publish
         working-directory: harumi-mcp
         run: |
