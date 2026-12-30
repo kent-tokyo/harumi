@@ -141,15 +141,32 @@ impl Missing {
             return Ok(());
         }
         self.0.sort_by_key(|r| r.start);
-        let mut out: Vec<Range<u64>> = Vec::new();
-        for r in self.0 {
-            match out.last_mut() {
-                Some(last) if last.end >= r.start => last.end = last.end.max(r.end),
-                _ => out.push(r),
-            }
-        }
-        Err(Error::RangeNotLoaded(out))
+        Err(Error::RangeNotLoaded(merge_ranges(self.0)))
     }
+}
+
+/// Merges ranges that overlap or touch. `sorted` is ordered by start.
+///
+/// Proved in `formal/lean/Ranges.lean`.
+fn merge_ranges(sorted: Vec<Range<u64>>) -> Vec<Range<u64>> {
+    let mut out: Vec<Range<u64>> = Vec::new();
+    for r in sorted {
+        match out.last_mut() {
+            Some(last) if last.end >= r.start => last.end = last.end.max(r.end),
+            _ => out.push(r),
+        }
+    }
+    out
+}
+
+/// The next, larger read length after `n` bytes were too few, or `None` when
+/// nothing larger is allowed: the file has no more bytes or the object limit
+/// is reached. Every `Some` is longer than `n`, so read loops end.
+///
+/// Model-checked in `formal/tla/ObjectRead.tla`.
+fn grow_window(n: u64, remaining: u64) -> Option<u64> {
+    let next = n.saturating_mul(4).min(remaining).min(MAX_OBJECT_BYTES);
+    (next > n).then_some(next)
 }
 
 impl<S: RangeSource> LazyDocument<S> {
@@ -754,11 +771,13 @@ impl<S: RangeSource> LazyDocument<S> {
                         // No usable /Length: scan for `endstream`.
                         None => match find(&buf[data_at..], b"endstream") {
                             Some(p) => (data_at + p) as u64,
-                            None if n < len - offset => {
-                                n = (n * 4).min(len - offset);
-                                continue;
-                            }
-                            None => buf.len() as u64,
+                            None => match grow_window(n, len - offset) {
+                                Some(larger) => {
+                                    n = larger;
+                                    continue;
+                                }
+                                None => buf.len() as u64,
+                            },
                         },
                     };
                     if end > MAX_OBJECT_BYTES {
@@ -776,15 +795,15 @@ impl<S: RangeSource> LazyDocument<S> {
                     stream.allows_compression = false;
                     return Ok(Object::Stream(stream));
                 }
-                Err(Parse::Incomplete) if n < len - offset => {
-                    n = (n * 4).min(len - offset).min(MAX_OBJECT_BYTES);
-                }
-                Err(_) => {
-                    return Err(invalid(format!(
-                        "object {} at {offset} is unreadable",
-                        id.0
-                    )));
-                }
+                Err(e) => match grow_window(n, len - offset) {
+                    Some(larger) if e == Parse::Incomplete => n = larger,
+                    _ => {
+                        return Err(invalid(format!(
+                            "object {} at {offset} is unreadable",
+                            id.0
+                        )));
+                    }
+                },
             }
         }
     }
@@ -819,5 +838,41 @@ fn collect_refs(obj: &Object, out: &mut Vec<ObjectId>) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_window_stops_at_the_object_limit() {
+        let remaining = 2 * MAX_OBJECT_BYTES;
+        let mut n = 64;
+        let mut steps = 0;
+        while let Some(next) = grow_window(n, remaining) {
+            assert!(next > n);
+            n = next;
+            steps += 1;
+            assert!(steps < 64, "read window never stops growing");
+        }
+        assert_eq!(n, MAX_OBJECT_BYTES);
+    }
+
+    #[test]
+    fn merged_ranges_match_the_lean_model() {
+        for case in crate::formal_cases("ranges.txt") {
+            // count, then count pairs of input, then the expected pairs.
+            let count = case[0] as usize;
+            let pairs = |v: &[i64]| -> Vec<Range<u64>> {
+                v.chunks(2).map(|c| c[0] as u64..c[1] as u64).collect()
+            };
+            let input = pairs(&case[1..1 + 2 * count]);
+            assert_eq!(
+                merge_ranges(input),
+                pairs(&case[1 + 2 * count..]),
+                "{case:?}"
+            );
+        }
     }
 }

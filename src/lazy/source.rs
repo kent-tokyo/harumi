@@ -216,11 +216,7 @@ impl ChunkedSource {
                 continue;
             }
             let gap_end = spans.range(at..).next().map_or(end, |(s, _)| (*s).min(end));
-            let lo = at / self.chunk * self.chunk;
-            let hi = gap_end
-                .div_ceil(self.chunk)
-                .saturating_mul(self.chunk)
-                .min(self.len);
+            let Range { start: lo, end: hi } = round_to_chunks(at, gap_end, self.chunk, self.len);
             match out.last_mut() {
                 Some(last) if last.end >= lo => last.end = last.end.max(hi),
                 _ => out.push(lo..hi),
@@ -229,6 +225,15 @@ impl ChunkedSource {
         }
         out
     }
+}
+
+/// `[at, gap_end)` widened to multiples of `chunk`, cut off at `len`.
+///
+/// Proved in `formal/lean/Chunks.lean`.
+fn round_to_chunks(at: u64, gap_end: u64, chunk: u64, len: u64) -> Range<u64> {
+    let lo = at / chunk * chunk;
+    let hi = gap_end.div_ceil(chunk).saturating_mul(chunk).min(len);
+    lo..hi
 }
 
 impl RangeSource for ChunkedSource {
@@ -258,6 +263,20 @@ impl RangeSource for ChunkedSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chunk_rounding_matches_the_lean_model() {
+        for case in crate::formal_cases("chunks.txt") {
+            let [at, gap_end, chunk, len, lo, hi] = case[..] else {
+                panic!("bad case {case:?}");
+            };
+            assert_eq!(
+                round_to_chunks(at as u64, gap_end as u64, chunk as u64, len as u64),
+                lo as u64..hi as u64,
+                "{case:?}"
+            );
+        }
+    }
 
     #[test]
     fn chunked_source_reports_and_merges_ranges() {

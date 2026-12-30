@@ -246,3 +246,22 @@ mod pdf_real_tests {
         }
     }
 }
+
+/// Cases emitted by the Lean models in `formal/lean`, one list of integers per
+/// line. `formal/` is not part of the published crate, so a missing file means
+/// no cases.
+#[cfg(test)]
+fn formal_cases(name: &str) -> Vec<Vec<i64>> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formal");
+    if !dir.exists() {
+        return Vec::new();
+    }
+    let path = dir.join("lean/vectors").join(name);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    let cases: Vec<Vec<i64>> = text
+        .lines()
+        .map(|l| l.split_whitespace().map(|n| n.parse().unwrap()).collect())
+        .collect();
+    assert!(!cases.is_empty(), "{path:?} has no cases");
+    cases
+}
