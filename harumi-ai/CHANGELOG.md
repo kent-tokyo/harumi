@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+## [0.12.0] — 2027-01-01
+
+### Added
+
+- `InputTextSource::Ocr(MojifoliaOcr)` recognizes and translates scanned PDFs
+  locally; `MojifoliaOcr::recognize_pdf` returns the lines with their positions.
+- `InputTextSource::OcrJson` also reads mojifolia JSON.
+- Example `ocr_searchable_pdf`.
+
+### Changed
+
+- The `ocr-backend` feature uses mojifolia instead of `ocrs-cjk` and needs Rust
+  1.94. HierText JSON from `ocrs-cjk` still works.
+- Requires harumi 1.38.
+
+### Fixed
+
+- Translated OCR lines were reported as overflowing even when they fit.
+
 ## [0.11.0] — 2026-11-29
 
 ### Changed — InPlace fitting
