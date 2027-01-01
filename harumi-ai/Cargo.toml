@@ -23,14 +23,15 @@ regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
 base64 = { version = "0.22", optional = true }
 
-# optional CJK OCR backend
-ocrs-cjk = { version = "0.1", optional = true }
+# optional local CJK OCR (needs Rust 1.94)
+mojifolia = { version = "0.1", default-features = false, features = ["inference"], optional = true }
 
 [features]
 default = []
 openai      = ["dep:reqwest"]
 anthropic   = ["dep:reqwest", "dep:base64"]
-ocr-backend = ["dep:ocrs-cjk"]
+# Recognize scanned pages with mojifolia. Model files are downloaded separately.
+ocr-backend = ["dep:mojifolia", "harumi/render-full"]
 
 [[example]]
 name = "translate_pdf"
@@ -39,5 +40,10 @@ required-features = ["anthropic"]
 [[example]]
 name = "translate_dict"
 
+[[example]]
+name = "ocr_searchable_pdf"
+required-features = ["ocr-backend"]
+
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
+png = "0.17"

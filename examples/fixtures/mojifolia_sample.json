@@ -1,0 +1,198 @@
+{
+  "schema_version": "1.2",
+  "page_number": 1,
+  "width": 595,
+  "height": 842,
+  "status": "ok",
+  "models": [],
+  "warnings": [],
+  "transforms": [],
+  "lines": [
+    {
+      "id": "p1-l0001",
+      "quad": [
+        {
+          "x": 72.0,
+          "y": 40.0
+        },
+        {
+          "x": 200.0,
+          "y": 40.0
+        },
+        {
+          "x": 200.0,
+          "y": 62.0
+        },
+        {
+          "x": 72.0,
+          "y": 62.0
+        }
+      ],
+      "direction": "horizontal",
+      "reading_order": 0,
+      "role": "body",
+      "parent": null,
+      "text": "請求書",
+      "language": "ja",
+      "status": {
+        "kind": "recognized"
+      },
+      "score": {
+        "value": 0.97,
+        "model": "PP-OCRv5_mobile_rec"
+      },
+      "chars": [],
+      "candidates": [],
+      "flags": []
+    },
+    {
+      "id": "p1-l0002",
+      "quad": [
+        {
+          "x": 72.0,
+          "y": 88.0
+        },
+        {
+          "x": 380.0,
+          "y": 88.0
+        },
+        {
+          "x": 380.0,
+          "y": 110.0
+        },
+        {
+          "x": 72.0,
+          "y": 110.0
+        }
+      ],
+      "direction": "horizontal",
+      "reading_order": 1,
+      "role": "body",
+      "parent": null,
+      "text": "株式会社サンプル",
+      "language": "ja",
+      "status": {
+        "kind": "recognized"
+      },
+      "score": {
+        "value": 0.93,
+        "model": "PP-OCRv5_mobile_rec"
+      },
+      "chars": [],
+      "candidates": [],
+      "flags": []
+    },
+    {
+      "id": "p1-l0003",
+      "quad": [
+        {
+          "x": 72.0,
+          "y": 150.0
+        },
+        {
+          "x": 180.0,
+          "y": 150.0
+        },
+        {
+          "x": 180.0,
+          "y": 170.0
+        },
+        {
+          "x": 72.0,
+          "y": 170.0
+        }
+      ],
+      "direction": "horizontal",
+      "reading_order": 2,
+      "role": "body",
+      "parent": null,
+      "text": "品名",
+      "language": "ja",
+      "status": {
+        "kind": "recognized"
+      },
+      "score": {
+        "value": 0.88,
+        "model": "PP-OCRv5_mobile_rec"
+      },
+      "chars": [],
+      "candidates": [],
+      "flags": []
+    },
+    {
+      "id": "p1-l0004",
+      "quad": [
+        {
+          "x": 380.0,
+          "y": 150.0
+        },
+        {
+          "x": 480.0,
+          "y": 150.0
+        },
+        {
+          "x": 480.0,
+          "y": 170.0
+        },
+        {
+          "x": 380.0,
+          "y": 170.0
+        }
+      ],
+      "direction": "horizontal",
+      "reading_order": 3,
+      "role": "body",
+      "parent": null,
+      "text": "金額",
+      "language": "ja",
+      "status": {
+        "kind": "recognized"
+      },
+      "score": {
+        "value": 0.91,
+        "model": "PP-OCRv5_mobile_rec"
+      },
+      "chars": [],
+      "candidates": [],
+      "flags": []
+    },
+    {
+      "id": "p1-l0005",
+      "quad": [
+        {
+          "x": 72.0,
+          "y": 200.0
+        },
+        {
+          "x": 300.0,
+          "y": 200.0
+        },
+        {
+          "x": 300.0,
+          "y": 220.0
+        },
+        {
+          "x": 72.0,
+          "y": 220.0
+        }
+      ],
+      "direction": "horizontal",
+      "reading_order": 4,
+      "role": "body",
+      "parent": null,
+      "text": "低品質のサンプル",
+      "language": "ja",
+      "status": {
+        "kind": "recognized"
+      },
+      "score": {
+        "value": 0.35,
+        "model": "PP-OCRv5_mobile_rec"
+      },
+      "chars": [],
+      "candidates": [],
+      "flags": []
+    }
+  ],
+  "tables": []
+}

@@ -876,3 +876,29 @@ async fn strict_ocr_uses_page_quality_report() {
         Err(harumi_ai::Error::QualityGateFailed(_))
     ));
 }
+
+#[tokio::test]
+async fn translate_pdf_from_mojifolia_json() {
+    let pdf = Document::new((200.0, 100.0))
+        .unwrap()
+        .save_to_bytes()
+        .unwrap();
+    let ocr = include_bytes!("fixtures/mojifolia_page.json");
+    let mut opts = TranslateOptions::new("en", EchoTranslator, FONT.to_vec());
+    opts.input_source = InputTextSource::OcrJson(ocr.to_vec());
+
+    let output = translate_pdf(&pdf, opts).await.unwrap();
+    let doc = Document::from_bytes(&output.pdf_bytes).unwrap();
+    let text: String = doc
+        .extract_text_runs(1)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.text)
+        .collect();
+    assert!(text.contains("請求書"), "{text}");
+    assert!(text.contains("縦書き"), "{text}");
+    assert!(!text.contains("低品質") && !text.contains("せい"), "{text}");
+    // The vertical line is placed along its column without overflowing.
+    let issues = &output.quality.pages[0].issues;
+    assert!(issues.is_empty(), "{issues:?}");
+}

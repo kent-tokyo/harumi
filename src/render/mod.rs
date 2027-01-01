@@ -618,6 +618,12 @@ pub struct RenderedPage {
     pub page_height: u32,
     /// The scale that was used, in pixels per PDF point.
     pub scale: f32,
+    /// Matrix `[a, b, c, d, e, f]` from a pixel position in `data` (top row
+    /// first) to the page's default user space, the coordinates that drawing
+    /// methods such as `add_text` take: `x = a * px + c * py + e` and
+    /// `y = b * px + d * py + f`. Accounts for the CropBox, `/Rotate`,
+    /// `/UserUnit`, the scale and the rendered region.
+    pub pixel_to_page: [f32; 6],
     /// Features that were skipped or approximated.
     pub warnings: Vec<RenderWarning>,
 }
@@ -751,6 +757,10 @@ impl Document {
             .base
             .post_translate(-(region.x as f32), -(region.y as f32));
 
+        let inverse = base
+            .invert()
+            .ok_or_else(|| Error::InvalidInput("render scale is too small".into()))?;
+
         let res = Res::new(&self.inner);
         let resources = page_resources(&res, page_id);
         let local;
@@ -808,6 +818,9 @@ impl Document {
             page_width: layout.width,
             page_height: layout.height,
             scale: layout.scale,
+            pixel_to_page: [
+                inverse.sx, inverse.ky, inverse.kx, inverse.sy, inverse.tx, inverse.ty,
+            ],
             warnings,
         })
     }

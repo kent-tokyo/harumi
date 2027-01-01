@@ -8,6 +8,8 @@ pub enum Error {
     Harumi(harumi::Error),
     /// The AI translator returned an error or invalid JSON.
     Translator(String),
+    /// Text recognition failed (`ocr-backend` feature).
+    Ocr(String),
     /// The translator violated its contract: returned Vec length must equal input length.
     LengthMismatch { expected: usize, got: usize },
     /// The provided font bytes could not be parsed.
@@ -27,6 +29,7 @@ impl fmt::Display for Error {
         match self {
             Error::Harumi(e) => write!(f, "PDF error: {e}"),
             Error::Translator(msg) => write!(f, "translator error: {msg}"),
+            Error::Ocr(msg) => write!(f, "OCR error: {msg}"),
             Error::LengthMismatch { expected, got } => {
                 write!(f, "translator returned {got} items for {expected} inputs")
             }

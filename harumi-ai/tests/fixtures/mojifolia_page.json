@@ -1,0 +1,196 @@
+{
+ "schema_version": "1.2",
+ "page_number": 1,
+ "width": 200,
+ "height": 100,
+ "status": "partial",
+ "models": [],
+ "warnings": [],
+ "transforms": [],
+ "lines": [
+  {
+   "id": "p1-l0002",
+   "quad": [
+    {
+     "x": 180.0,
+     "y": 10.0
+    },
+    {
+     "x": 190.0,
+     "y": 10.0
+    },
+    {
+     "x": 190.0,
+     "y": 70.0
+    },
+    {
+     "x": 180.0,
+     "y": 70.0
+    }
+   ],
+   "direction": "vertical",
+   "reading_order": 1,
+   "role": "body",
+   "parent": null,
+   "text": "縦書き",
+   "language": "ja",
+   "status": {
+    "kind": "recognized"
+   },
+   "score": null,
+   "chars": [],
+   "candidates": [],
+   "flags": []
+  },
+  {
+   "id": "p1-l0001",
+   "quad": [
+    {
+     "x": 10.0,
+     "y": 10.0
+    },
+    {
+     "x": 90.0,
+     "y": 10.0
+    },
+    {
+     "x": 90.0,
+     "y": 30.0
+    },
+    {
+     "x": 10.0,
+     "y": 30.0
+    }
+   ],
+   "direction": "horizontal",
+   "reading_order": 0,
+   "role": "body",
+   "parent": null,
+   "text": "請求書",
+   "language": "ja",
+   "status": {
+    "kind": "recognized"
+   },
+   "score": {
+    "value": 0.75,
+    "model": "m"
+   },
+   "chars": [],
+   "candidates": [],
+   "flags": []
+  },
+  {
+   "id": "p1-l0003",
+   "quad": [
+    {
+     "x": 10.0,
+     "y": 4.0
+    },
+    {
+     "x": 90.0,
+     "y": 4.0
+    },
+    {
+     "x": 90.0,
+     "y": 9.0
+    },
+    {
+     "x": 10.0,
+     "y": 9.0
+    }
+   ],
+   "direction": "horizontal",
+   "reading_order": 2,
+   "role": "ruby",
+   "parent": {
+    "line_id": "p1-l0001",
+    "start": 0,
+    "end": 9
+   },
+   "text": "せいきゅうしょ",
+   "language": "ja",
+   "status": {
+    "kind": "recognized"
+   },
+   "score": {
+    "value": 0.9,
+    "model": "m"
+   },
+   "chars": [],
+   "candidates": [],
+   "flags": []
+  },
+  {
+   "id": "p1-l0004",
+   "quad": [
+    {
+     "x": 10.0,
+     "y": 40.0
+    },
+    {
+     "x": 90.0,
+     "y": 40.0
+    },
+    {
+     "x": 90.0,
+     "y": 50.0
+    },
+    {
+     "x": 10.0,
+     "y": 50.0
+    }
+   ],
+   "direction": "horizontal",
+   "reading_order": 3,
+   "role": "body",
+   "parent": null,
+   "text": "低品質",
+   "language": "ja",
+   "status": {
+    "kind": "recognized"
+   },
+   "score": {
+    "value": 0.25,
+    "model": "m"
+   },
+   "chars": [],
+   "candidates": [],
+   "flags": []
+  },
+  {
+   "id": "p1-l0005",
+   "quad": [
+    {
+     "x": 10.0,
+     "y": 60.0
+    },
+    {
+     "x": 90.0,
+     "y": 60.0
+    },
+    {
+     "x": 90.0,
+     "y": 70.0
+    },
+    {
+     "x": 10.0,
+     "y": 70.0
+    }
+   ],
+   "direction": "horizontal",
+   "reading_order": 4,
+   "role": "body",
+   "parent": null,
+   "text": "",
+   "language": "ja",
+   "status": {
+    "kind": "empty"
+   },
+   "score": null,
+   "chars": [],
+   "candidates": [],
+   "flags": []
+  }
+ ],
+ "tables": []
+}

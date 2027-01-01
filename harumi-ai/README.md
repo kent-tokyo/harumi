@@ -11,7 +11,7 @@ Current release: **v0.11.1**.
 ## What it does
 
 - **Digital PDFs** — extract positioned text, translate with any LLM, and write back into inferred regions (overlay or in-place replacement). Existing content is retained in overlay mode, but pixel-identical layout is not guaranteed.
-- **Scanned PDFs** — accept OCR JSON from ocrs-cjk, PaddleOCR, or any HierText-format tool; translate regions; mask original image text; overlay translated CJK/Unicode text without rasterizing the page.
+- **Scanned PDFs** — recognize Japanese, Chinese and Korean pages locally with [mojifolia](https://github.com/kent-tokyo/mojifolia), or accept OCR JSON from mojifolia or any HierText-format tool; translate regions; mask original image text; overlay translated CJK/Unicode text without rasterizing the page.
 
 ## Quick start
 
@@ -22,6 +22,9 @@ harumi-ai = "0.11"
 # optional built-in providers
 # harumi-ai = { version = "0.11", features = ["anthropic"] }
 # harumi-ai = { version = "0.11", features = ["openai"] }
+
+# optional local OCR for scanned PDFs (needs Rust 1.94)
+# harumi-ai = { version = "0.11", features = ["ocr-backend"] }
 ```
 
 ```rust
@@ -38,18 +41,46 @@ async fn main() {
 }
 ```
 
+## Scanned PDF (local OCR)
+
+With the `ocr-backend` feature, harumi-ai renders each page and recognizes it with
+mojifolia. Nothing is sent over the network for this step. Download the model files
+first, as described in the [mojifolia README](https://github.com/kent-tokyo/mojifolia#install).
+
+```rust
+use harumi_ai::{translate_pdf, InputTextSource, MojifoliaOcr, TranslateOptions};
+
+let ocr = MojifoliaOcr::from_manifest("models/local-v6.toml")?.with_language("ja")?;
+let mut opts = TranslateOptions::new("en", my_llm, font);
+opts.input_source = InputTextSource::Ocr(ocr);
+let output = translate_pdf(&scanned_pdf, opts).await?;
+```
+
+`MojifoliaOcr::recognize_pdf` returns the recognized lines and their positions without
+translating. To add an invisible text layer and make a scan searchable:
+
+```bash
+cargo run --release -p harumi-ai --example ocr_searchable_pdf --features ocr-backend -- \
+  scanned.pdf searchable.pdf models/local-v6.toml NotoSansJP-Regular.ttf ja
+```
+
+Printed text works best; see mojifolia's
+[accuracy](https://github.com/kent-tokyo/mojifolia#accuracy) and
+[known limits](https://github.com/kent-tokyo/mojifolia#known-limits). Translations of
+vertical lines run down the column, turned by 90 degrees.
+
 ## Scanned PDF (OCR JSON input)
 
 ```rust
 use harumi_ai::{translate_pdf, TranslateOptions, InputTextSource};
 
-let ocr_json = std::fs::read("ocr.json").unwrap(); // HierText format
+let ocr_json = std::fs::read("ocr.json").unwrap(); // mojifolia or HierText format
 let mut opts = TranslateOptions::new("en", my_llm, font);
 opts.input_source = InputTextSource::OcrJson(ocr_json);
 let output = translate_pdf(&scanned_pdf, opts).await.unwrap();
 ```
 
-OCR JSON can come from [ocrs-cjk](https://crates.io/crates/ocrs-cjk), PaddleOCR, hOCR, or any tool producing text + bounding boxes + confidence in HierText format.
+OCR JSON can come from `mojifolia recognize page.png --format json`, or from any tool whose output is converted to the HierText format (text, bounding boxes and confidence).
 
 ## Built-in LLM providers
 

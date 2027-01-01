@@ -6,10 +6,11 @@
 //! compatible with PSPDFKit.
 //!
 //! ## Scanned PDFs
-//! Accepts OCR JSON in HierText format ([`InputTextSource::OcrJson`]) from
-//! ocrs-cjk, PaddleOCR, or any compatible tool. Translates recognized regions,
-//! covers original image text with a white mask, and overlays translated text —
-//! without rasterizing the page.
+//! Recognizes the pages locally with [mojifolia](https://crates.io/crates/mojifolia)
+//! (`InputTextSource::Ocr`, feature `ocr-backend`), or accepts OCR JSON
+//! ([`InputTextSource::OcrJson`]) from mojifolia or any tool that writes the
+//! HierText format. Translates recognized regions, covers original image text with
+//! a white mask, and overlays translated text — the page image itself is kept.
 //!
 //! # Quick start
 //! ```no_run
@@ -43,6 +44,8 @@ pub(crate) mod font_sizing;
 mod inplace;
 mod layout;
 mod layout_repair;
+#[cfg(feature = "ocr-backend")]
+mod ocr_backend;
 pub mod ocr_input;
 mod output;
 mod overlay;
@@ -60,6 +63,8 @@ pub use layout::LayoutOptions;
 pub use layout_repair::{
     LayoutCorrection, LayoutRepairMode, RasterizeOptions, VisionProvider, VisionRepairRequest,
 };
+#[cfg(feature = "ocr-backend")]
+pub use ocr_backend::MojifoliaOcr;
 pub use ocr_input::OcrRegion;
 pub use output::{
     CorrectionRound, DebugArtifacts, DebugOptions, PageQualityReport, TranslateOutput,

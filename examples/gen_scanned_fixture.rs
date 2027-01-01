@@ -1,8 +1,8 @@
 //! Generates examples/fixtures/scanned_sample.pdf — a minimal A4 PDF that
-//! simulates a scanned page, for use with the ocrs_cjk_to_searchable_pdf example.
+//! simulates a scanned page, for use with the mojifolia_to_searchable_pdf example.
 //!
 //! Usage:
-//!   cargo run --example gen_ocrs_fixture
+//!   cargo run --example gen_scanned_fixture
 
 use harumi::Document;
 
