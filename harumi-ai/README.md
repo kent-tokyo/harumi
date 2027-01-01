@@ -2,7 +2,7 @@
 
 AI-powered PDF translation for digital and scanned PDFs, built on [harumi](https://crates.io/crates/harumi).
 
-Current release: **v0.11.1**.
+Current release: **v0.12.0**.
 
 [![harumi-ai on crates.io](https://img.shields.io/crates/v/harumi-ai.svg)](https://crates.io/crates/harumi-ai)
 [![docs.rs](https://docs.rs/harumi-ai/badge.svg)](https://docs.rs/harumi-ai)
@@ -17,14 +17,14 @@ Current release: **v0.11.1**.
 
 ```toml
 [dependencies]
-harumi-ai = "0.11"
+harumi-ai = "0.12"
 
 # optional built-in providers
-# harumi-ai = { version = "0.11", features = ["anthropic"] }
-# harumi-ai = { version = "0.11", features = ["openai"] }
+# harumi-ai = { version = "0.12", features = ["anthropic"] }
+# harumi-ai = { version = "0.12", features = ["openai"] }
 
 # optional local OCR for scanned PDFs (needs Rust 1.94)
-# harumi-ai = { version = "0.11", features = ["ocr-backend"] }
+# harumi-ai = { version = "0.12", features = ["ocr-backend"] }
 ```
 
 ```rust

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.38.0] - 2027-01-01
+
 ### Documentation
 
 - More guide pages on the site: Japanese text extraction, merge/split/rotate,
@@ -29,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   drawing coordinates, through CropBox, `/Rotate`, `/UserUnit`, scale and region.
 - Lean 4 proofs and TLA+ models in `formal/` (not part of the published crate).
 
-### harumi-ai
+### harumi-ai 0.12.0
 
 - `ocr-backend` now uses [mojifolia](https://github.com/kent-tokyo/mojifolia)
   instead of `ocrs-cjk`, and runs it: `InputTextSource::Ocr(MojifoliaOcr)`

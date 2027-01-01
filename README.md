@@ -100,7 +100,7 @@ guarantee pixel-identical output.
 
 ```toml
 [dependencies]
-harumi-ai = "0.11"
+harumi-ai = "0.12"
 ```
 
 ## MCP server
@@ -131,7 +131,7 @@ harumi-mcp
 Speed and accuracy next to other PDF libraries, including where harumi is behind,
 are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-Current releases: **harumi v1.37.1**, **harumi-ai v0.11.1**.
+Current releases: **harumi v1.38.0**, **harumi-ai v0.12.0**.
 See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), and the
 [documentation index](docs/README.md) for priorities and history.
 
