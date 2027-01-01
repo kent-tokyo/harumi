@@ -91,10 +91,12 @@ See [FEATURES.md](docs/FEATURES.md) for the complete API list and
 
 ## Translation and scanned PDFs
 
-[`harumi-ai`](harumi-ai/README.md) provides a translation layer for digital PDFs
-and OCR JSON from tools such as ocrs-cjk or PaddleOCR. It can overlay translated
-regions or replace text in place, then reports overflow and collision warnings.
-It does not perform OCR or guarantee pixel-identical output.
+[`harumi-ai`](harumi-ai/README.md) provides a translation layer for digital and
+scanned PDFs. Scanned pages are recognized locally with
+[mojifolia](https://github.com/kent-tokyo/mojifolia) (`ocr-backend` feature, models
+downloaded separately) or read from OCR JSON. It can overlay translated regions or
+replace text in place, then reports overflow and collision warnings. It does not
+guarantee pixel-identical output.
 
 ```toml
 [dependencies]

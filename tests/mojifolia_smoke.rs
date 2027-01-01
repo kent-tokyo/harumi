@@ -1,8 +1,8 @@
-//! E2E smoke test: ocrs-cjk fixture → harumi invisible text → searchable PDF.
+//! E2E smoke test: mojifolia JSON fixture → harumi invisible text → searchable PDF.
 //!
 //! Proves that:
-//!   1. High-confidence words end up in extract_text_runs output.
-//!   2. Low-confidence words (< 0.50) are NOT embedded.
+//!   1. High-confidence lines end up in extract_text_runs output.
+//!   2. Low-confidence lines (< 0.50) are NOT embedded.
 //!   3. Page count and MediaBox are unchanged after write-back.
 
 use harumi::Document;
@@ -18,76 +18,58 @@ const PDF_PATH: &str = concat!(
 );
 const JSON_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/examples/fixtures/ocrs_sample.json"
+    "/examples/fixtures/mojifolia_sample.json"
 );
 
 const MIN_CONFIDENCE: f32 = 0.50;
 
-// ── Minimal ocrs-cjk JSON schema (matches HierText format) ──────────────────
-
+/// The parts of mojifolia's page JSON that are needed here.
 #[derive(Deserialize)]
-struct OcrsOutput {
-    image_width: u32,
-    image_height: u32,
-    paragraphs: Vec<Paragraph>,
-}
-
-#[derive(Deserialize)]
-struct Paragraph {
+struct OcrPage {
+    width: f32,
+    height: f32,
     lines: Vec<Line>,
 }
 
 #[derive(Deserialize)]
 struct Line {
-    words: Vec<Word>,
+    text: String,
+    /// Corners in pixels, clockwise from the top left.
+    quad: [Point; 4],
+    score: Option<Score>,
 }
 
 #[derive(Deserialize)]
-struct Word {
-    text: String,
-    confidence: f32,
-    vertices: Vec<[u32; 2]>,
+struct Point {
+    x: f32,
+    y: f32,
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+#[derive(Deserialize)]
+struct Score {
+    value: f32,
+}
 
-fn apply_ocrs_json(
+fn apply_ocr(
     doc: &mut Document,
     font: harumi::FontHandle,
-    ocrs: &OcrsOutput,
+    ocr: &OcrPage,
 ) -> Result<usize, harumi::Error> {
     let (page_w, page_h) = doc.page(1)?.size()?;
-    let scale_x = if ocrs.image_width > 0 {
-        page_w / ocrs.image_width as f32
-    } else {
-        1.0
-    };
-    let scale_y = if ocrs.image_height > 0 {
-        page_h / ocrs.image_height as f32
-    } else {
-        1.0
-    };
+    let (scale_x, scale_y) = (page_w / ocr.width, page_h / ocr.height);
 
     let mut placed = 0;
-    for para in &ocrs.paragraphs {
-        for line in &para.lines {
-            for word in &line.words {
-                if word.confidence < MIN_CONFIDENCE
-                    || word.text.trim().is_empty()
-                    || word.vertices.len() < 4
-                {
-                    continue;
-                }
-                let [x_tl, y_tl] = word.vertices[2]; // top-left
-                let [_, y_bl] = word.vertices[1]; // bottom-left
-                let pdf_x = x_tl as f32 * scale_x;
-                let pdf_y = page_h - (y_bl as f32 * scale_y);
-                let font_size = ((y_bl as f32 - y_tl as f32) * scale_y).max(4.0);
-                doc.page(1)?
-                    .add_invisible_text(&word.text, font, [pdf_x, pdf_y], font_size)?;
-                placed += 1;
-            }
+    for line in &ocr.lines {
+        let score = line.score.as_ref().map_or(1.0, |s| s.value);
+        if line.text.trim().is_empty() || score < MIN_CONFIDENCE {
+            continue;
         }
+        let [top_left, _, _, bottom_left] = &line.quad;
+        let position = [bottom_left.x * scale_x, page_h - bottom_left.y * scale_y];
+        let font_size = ((bottom_left.y - top_left.y) * scale_y).max(4.0);
+        doc.page(1)?
+            .add_invisible_text(&line.text, font, position, font_size)?;
+        placed += 1;
     }
     Ok(placed)
 }
@@ -95,15 +77,15 @@ fn apply_ocrs_json(
 // ── Test ─────────────────────────────────────────────────────────────────────
 
 #[test]
-fn ocrs_cjk_fixture_becomes_searchable_without_rasterizing() {
+fn mojifolia_fixture_becomes_searchable_without_rasterizing() {
     // ── Setup ────────────────────────────────────────────────────────────────
 
     let font_bytes = std::fs::read(FONT_PATH).expect("NotoSansJP-Regular.ttf missing");
     let pdf_bytes = std::fs::read(PDF_PATH).expect("scanned_sample.pdf missing");
-    let json_bytes = std::fs::read(JSON_PATH).expect("ocrs_sample.json missing");
+    let json_bytes = std::fs::read(JSON_PATH).expect("mojifolia_sample.json missing");
 
-    let ocrs: OcrsOutput =
-        serde_json::from_slice(&json_bytes).expect("failed to parse ocrs_sample.json");
+    let ocr: OcrPage =
+        serde_json::from_slice(&json_bytes).expect("failed to parse mojifolia_sample.json");
 
     // ── Build searchable PDF ─────────────────────────────────────────────────
 
@@ -112,10 +94,10 @@ fn ocrs_cjk_fixture_becomes_searchable_without_rasterizing() {
     let page_size_before = doc.page(1).unwrap().size().unwrap();
 
     let font = doc.embed_font(&font_bytes).expect("embed_font");
-    let placed = apply_ocrs_json(&mut doc, font, &ocrs).expect("apply_ocrs_json");
+    let placed = apply_ocr(&mut doc, font, &ocr).expect("apply_ocr");
     assert!(
         placed > 0,
-        "no words were placed — fixture or threshold issue"
+        "no lines were placed — fixture or threshold issue"
     );
 
     let out = doc.save_to_bytes().expect("save_to_bytes");

@@ -25,7 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `RenderedPage::pixel_to_page`: the matrix from rendered pixels to the page's
+  drawing coordinates, through CropBox, `/Rotate`, `/UserUnit`, scale and region.
 - Lean 4 proofs and TLA+ models in `formal/` (not part of the published crate).
+
+### harumi-ai
+
+- `ocr-backend` now uses [mojifolia](https://github.com/kent-tokyo/mojifolia)
+  instead of `ocrs-cjk`, and runs it: `InputTextSource::Ocr(MojifoliaOcr)`
+  translates a scanned PDF directly, and `MojifoliaOcr::recognize_pdf` returns the
+  lines with their positions. The feature needs Rust 1.94.
+- `InputTextSource::OcrJson` also reads mojifolia JSON. HierText JSON, as written
+  by `ocrs-cjk`, still works.
+- Fixed: translated OCR lines were reported as overflowing even when they fit.
 
 ### harumi-mcp 0.1.5
 

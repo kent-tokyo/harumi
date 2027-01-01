@@ -9,6 +9,7 @@ use crate::{
     cache::TranslationCache,
     extractor,
     layout_repair::{LayoutRepairMode, RasterizeOptions, VisionProvider},
+    ocr_input::PlacedRegion,
     output::{
         DebugArtifacts, DebugOptions, LineIssue, PageQualityReport, TranslateOutput,
         TranslateQuality,
@@ -50,8 +51,9 @@ impl OverflowStrategy {
 /// Source of text for PDF translation.
 ///
 /// For digital PDFs (with embedded text), use [`DigitalPdf`](Self::DigitalPdf).
-/// For scanned PDFs, run an OCR tool first (e.g. `ocrs --json`), then pass the
-/// raw JSON bytes as [`OcrJson`](Self::OcrJson).
+/// For scanned PDFs, either let harumi-ai recognize the pages with
+/// [mojifolia](https://crates.io/crates/mojifolia) (`Ocr`, feature `ocr-backend`),
+/// or run an OCR tool first and pass its JSON as [`OcrJson`](Self::OcrJson).
 #[non_exhaustive]
 #[derive(Default, Debug, Clone)]
 pub enum InputTextSource {
@@ -60,17 +62,25 @@ pub enum InputTextSource {
     /// This is the default and works for any PDF that contains embedded text.
     #[default]
     DigitalPdf,
-    /// Pre-produced OCR JSON in ocrs-cjk / HierText format.
+    /// Pre-produced OCR JSON, in mojifolia or HierText format.
     ///
-    /// Pass the raw bytes from `ocrs scanned.pdf --json` (or any compatible
-    /// OCR tool that produces the same schema).  The page image is not
+    /// Pass the output of `mojifolia recognize page.png --format json`, or of any
+    /// OCR tool that produces the HierText schema.  The page image is not
     /// rasterized by harumi; original pixel content is preserved.
     ///
     /// For each OCR line region: harumi covers the source area with a white
     /// rectangle, then overlays the translated text inside that region. A legacy
     /// single-page object, a `{"pages": [...]}` document, or an array of page
-    /// objects is accepted; page objects may set a 1-based `page`/`page_num`.
+    /// objects is accepted; HierText page objects may set a 1-based
+    /// `page`/`page_num`.
     OcrJson(Vec<u8>),
+    /// Recognize every page with mojifolia, then translate like
+    /// [`OcrJson`](Self::OcrJson).
+    ///
+    /// Recognition runs on tokio's blocking thread pool, so [`translate_pdf`]
+    /// must be awaited inside a tokio runtime.
+    #[cfg(feature = "ocr-backend")]
+    Ocr(crate::MojifoliaOcr),
 }
 
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
@@ -218,7 +228,7 @@ pub struct TranslateOptions {
     /// Source of text for translation (default: [`InputTextSource::DigitalPdf`]).
     ///
     /// Use [`InputTextSource::OcrJson`] to translate scanned PDFs by passing
-    /// pre-produced OCR JSON output (e.g. from `ocrs --json` via ocrs-cjk).
+    /// pre-produced OCR JSON output (e.g. from `mojifolia recognize --format json`).
     pub input_source: InputTextSource,
 }
 
@@ -568,12 +578,32 @@ impl TranslateOptionsBuilder {
 ///    [`TranslateOptions::profile`].  Only [`QualityProfile::Strict`] causes an
 ///    error on failure; all other profiles return the PDF regardless.
 pub async fn translate_pdf(pdf_bytes: &[u8], options: TranslateOptions) -> Result<TranslateOutput> {
-    // OCR JSON path: skip the digital-PDF pipeline entirely.
-    if let InputTextSource::OcrJson(ref json) = options.input_source {
-        let json = json.clone();
+    // OCR path: skip the digital-PDF pipeline entirely.
+    let ocr_regions = match &options.input_source {
+        InputTextSource::DigitalPdf => None,
+        InputTextSource::OcrJson(json) => {
+            let mut doc = Document::from_bytes(pdf_bytes)?;
+            let page_sizes: Vec<(f32, f32)> = (1..=doc.page_count())
+                .map(|page| doc.page(page)?.size())
+                .collect::<std::result::Result<_, _>>()?;
+            Some(crate::ocr_input::ocr_json_to_placed_regions(
+                json,
+                &page_sizes,
+            )?)
+        }
+        #[cfg(feature = "ocr-backend")]
+        InputTextSource::Ocr(ocr) => {
+            let (ocr, pdf) = (ocr.clone(), pdf_bytes.to_vec());
+            let regions = tokio::task::spawn_blocking(move || ocr.recognize_placed(&pdf))
+                .await
+                .map_err(|e| Error::Ocr(e.to_string()))??;
+            Some(regions)
+        }
+    };
+    if let Some(regions) = ocr_regions {
         let profile = clone_profile(&options.profile);
         let debug_opts = options.debug.clone();
-        let raw = translate_pdf_from_ocr(pdf_bytes, &json, options).await?;
+        let raw = translate_pdf_from_ocr(pdf_bytes, regions, options).await?;
         return finalize_output(raw, profile, debug_opts, TranslationMode::Overlay, None);
     }
 
@@ -1011,19 +1041,14 @@ async fn translate_pdf_new_document_full(
 ///
 async fn translate_pdf_from_ocr(
     pdf_bytes: &[u8],
-    ocr_json: &[u8],
+    page_regions: Vec<(u32, Vec<PlacedRegion>)>,
     opts: TranslateOptions,
 ) -> Result<TranslateOutput> {
     use harumi::Color;
 
     let mut doc = Document::from_bytes(pdf_bytes)?;
-    let page_sizes: Vec<(f32, f32)> = (1..=doc.page_count())
-        .map(|page| doc.page(page)?.size())
-        .collect::<std::result::Result<_, _>>()?;
 
-    // Parse OCR JSON → page-specific PDF-coordinate regions.
-    let page_regions = crate::ocr_input::ocr_json_to_page_regions(ocr_json, &page_sizes)?;
-    let jobs: Vec<(u32, &crate::ocr_input::OcrRegion)> = page_regions
+    let jobs: Vec<(u32, &PlacedRegion)> = page_regions
         .iter()
         .flat_map(|(page, regions)| regions.iter().map(move |region| (*page, region)))
         .collect();
@@ -1044,7 +1069,7 @@ async fn translate_pdf_from_ocr(
     }
 
     // Batch-translate all region texts.
-    let source_texts: Vec<String> = jobs.iter().map(|(_, r)| r.text.clone()).collect();
+    let source_texts: Vec<String> = jobs.iter().map(|(_, r)| r.region.text.clone()).collect();
     let translated: Vec<String> = opts
         .translator
         .translate(
@@ -1065,7 +1090,7 @@ async fn translate_pdf_from_ocr(
     // Embed font.
     let font = if opts.font.is_empty() {
         return Err(Error::Translator(
-            "TranslateOptions::font must be set for OcrJson translation".into(),
+            "TranslateOptions::font must be set for OCR translation".into(),
         ));
     } else {
         doc.embed_font(&opts.font)?
@@ -1085,20 +1110,47 @@ async fn translate_pdf_from_ocr(
         std::collections::BTreeMap::new();
 
     // Apply cover + overlay for each region on its destination page.
-    for ((page, region), translated_text) in jobs.iter().zip(translated.iter()) {
+    for ((page, placed), translated_text) in jobs.iter().zip(translated.iter()) {
         // A translator may intentionally omit an uncertain region. Keep the source
         // pixels visible instead of drawing a cover with no replacement text.
         if translated_text.trim().is_empty() {
             continue;
         }
+        let region = &placed.region;
         let [rx, ry, rw, rh] = region.bbox;
 
         // Cover original OCR text area with a filled rectangle.
         doc.page(*page)?
             .add_rect([rx, ry, rw, rh], Color::Rgb(cover_color), 1.0)?;
 
-        // Derive a font size from the region height; use a 90% scale to leave margins.
-        let font_size = (rh * 0.85).clamp(4.0, 72.0);
+        if placed.angle != 0 {
+            let line = place_turned_line(&doc, font, translated_text, region.bbox, placed.angle)?;
+            doc.page(*page)?.add_text_with_rotation(
+                &line.text,
+                font,
+                line.origin,
+                line.font_size,
+                Color::Rgb([0.0, 0.0, 0.0]),
+                1.0,
+                f32::from(placed.angle),
+            )?;
+            placements_by_page
+                .entry(*page)
+                .or_default()
+                .push(OcrPlacement {
+                    source_rect: region.bbox,
+                    placed_rect: line.rect,
+                    font_size: line.font_size,
+                    overflow: line.overflow,
+                    original_text: region.text.clone(),
+                    translated_text: translated_text.clone(),
+                });
+            continue;
+        }
+
+        // Derive a font size from the region height, so that one line at the 1.2
+        // line height below still fits the region.
+        let font_size = (rh * 0.83).clamp(4.0, 72.0);
 
         // Plan with the exact font size/line-height used by add_text_box so the OCR
         // path produces a real quality report instead of an unconditional Pass.
@@ -1197,5 +1249,49 @@ async fn translate_pdf_from_ocr(
             fallback_reason: None,
         },
         debug: None,
+    })
+}
+
+/// One line of text running at 90, 180 or 270 degrees inside a box.
+struct TurnedLine {
+    text: String,
+    /// Start of the baseline.
+    origin: [f32; 2],
+    font_size: f32,
+    /// Area the text covers: `[x, y, width, height]`.
+    rect: [f32; 4],
+    overflow: bool,
+}
+
+/// Fit `text` on one line along the box, shrinking it down to 4 pt.
+fn place_turned_line(
+    doc: &Document,
+    font: harumi::FontHandle,
+    text: &str,
+    [x, y, w, h]: [f32; 4],
+    angle: u16,
+) -> Result<TurnedLine> {
+    const MIN_SIZE: f32 = 4.0;
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (length, thickness) = if angle == 180 { (w, h) } else { (h, w) };
+    let mut font_size = (thickness * 0.85).clamp(MIN_SIZE, 72.0);
+    let natural = doc.measure_text(&text, font, font_size)?;
+    if natural > length {
+        font_size = (font_size * length / natural).max(MIN_SIZE);
+    }
+    let run = doc.measure_text(&text, font, font_size)?;
+    // Centre the em box across the line; the descent is about 0.15 em.
+    let base = (thickness - font_size) / 2.0 + font_size * 0.15;
+    let (origin, rect) = match angle {
+        90 => ([x + w - base, y], [x, y, w, run]),
+        180 => ([x + w, y + h - base], [x + w - run, y, run, h]),
+        _ => ([x + base, y + h], [x, y + h - run, w, run]),
+    };
+    Ok(TurnedLine {
+        text,
+        origin,
+        font_size,
+        rect,
+        overflow: run > length + 0.5,
     })
 }
