@@ -6,7 +6,7 @@ harumiは既存PDFから文字と座標を抽出し、翻訳文・置換文・OC
 書き戻します。CJKフォント、ToUnicode CMap、サブセット化、レイアウト診断を
 自動処理します。OCRエンジンやPDFビューアではありません。
 
-現在のリリースは **v1.38.0** です。
+現在のリリースは **v1.39.0** です。
 
 [PDF→Markdown・日本語OCR層・墨消しなどのガイド](https://kent-tokyo.github.io/harumi/ja/)
 
@@ -101,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```toml
 [dependencies]
-harumi-ai = "0.12"
+harumi-ai = "0.13"
 ```
 
 ## MCPサーバー

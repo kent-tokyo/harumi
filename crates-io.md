@@ -5,7 +5,7 @@ CJK (Japanese, Chinese, Korean) text writing, OCR search layers, text
 replacement, redaction and form filling.** No C/C++ dependencies; builds for
 WASM.
 
-Current release: **v1.38.0**. See the
+Current release: **v1.39.0**. See the
 [documentation site](https://kent-tokyo.github.io/harumi/) for task-by-task
 guides.
 

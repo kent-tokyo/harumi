@@ -4,17 +4,19 @@
 
 ## [Unreleased]
 
+## [0.13.0] — 2027-01-02
+
 ### Changed
 
 - Vision repair renders pages with harumi instead of running Poppler's
   `pdftoppm`, so nothing has to be installed.
 - **Breaking:** `RasterizeOptions::command` is removed. Delete it from struct
   literals.
-
 - The `openai` and `anthropic` features use the pure-Rust `rustls-rustcrypto`
   for TLS instead of ring (C and assembly). It is a pre-release that its authors
   advise against using in production; an application that installs its own
   rustls `CryptoProvider`, such as ring, keeps using that.
+- Requires harumi 1.39.
 
 ### Added
 

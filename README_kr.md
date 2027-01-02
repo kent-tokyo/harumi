@@ -6,7 +6,7 @@ harumi는 기존 PDF에서 텍스트와 좌표를 추출하고, 번역문·대�
 기존 문서에 기록합니다. CJK 글꼴, ToUnicode CMap, 서브셋, 레이아웃 진단을 자동으로
 처리합니다. OCR 엔진이나 PDF 뷰어는 아닙니다.
 
-현재 릴리스는 **v1.38.0**입니다.
+현재 릴리스는 **v1.39.0**입니다.
 
 [사용 가이드 (PDF→Markdown, OCR 레이어, 리댁션 등)](https://kent-tokyo.github.io/harumi/)
 
@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```toml
 [dependencies]
-harumi-ai = "0.12"
+harumi-ai = "0.13"
 ```
 
 ## MCP 서버

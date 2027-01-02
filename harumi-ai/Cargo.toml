@@ -1,6 +1,6 @@
 [package]
 name = "harumi-ai"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 rust-version = "1.88"
 authors = ["kent-tokyo <kent-tokyo@users.noreply.github.com>"]
@@ -11,7 +11,7 @@ keywords = ["pdf", "translation", "ai", "llm", "cjk"]
 categories = ["text-processing"]
 
 [dependencies]
-harumi = { path = "..", version = "1.38", features = ["draw", "image", "render", "standard-fonts", "cjk-tables"] }
+harumi = { path = "..", version = "1.39", features = ["draw", "image", "render", "standard-fonts", "cjk-tables"] }
 async-trait = "0.1"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 futures = "0.3"
