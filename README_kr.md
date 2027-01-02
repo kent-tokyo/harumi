@@ -23,6 +23,21 @@ harumi는 기존 PDF에서 텍스트와 좌표를 추출하고, 번역문·대�
 `lopdf`가 적합합니다. 역할별 범위는 [PDF ecosystem contract](docs/PDF_ECOSYSTEM.md)를
 참조하세요.
 
+## Pure Rust
+
+Pure Rust는 harumi의 핵심 개념입니다. harumi, harumi-ai, harumi-mcp는 어떤 feature를
+켜도 C, C++, 어셈블리 소스를 컴파일하지 않으며 외부 프로그램도 호출하지 않습니다.
+PDF 파싱, 글꼴 서브셋, 페이지 렌더링, JPEG / JPEG 2000 / JBIG2 디코딩, 암호화,
+전자 서명은 모두 Rust 크레이트로 처리합니다.
+
+- 빌드에는 Rust 툴체인만 있으면 됩니다. C 컴파일러, CMake, 시스템 라이브러리는 필요 없습니다.
+- `harumi` 라이브러리는 WASM으로도 빌드할 수 있습니다.
+- 네이티브 코드를 포함한 의존성이 들어오면 CI가 실패합니다
+  ([`check-pure-rust-deps.sh`](scripts/check-pure-rust-deps.sh)).
+
+네이티브 프로그램은 Pdfium, Poppler와 비교하는 벤치마크 같은 저장소 내 개발 도구에서만
+사용합니다.
+
 ## 빠른 시작
 
 ```toml

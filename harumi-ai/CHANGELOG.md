@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Vision repair renders pages with harumi instead of running Poppler's
+  `pdftoppm`, so nothing has to be installed.
+- **Breaking:** `RasterizeOptions::command` is removed. Delete it from struct
+  literals.
+
+- The `openai` and `anthropic` features use the pure-Rust `rustls-rustcrypto`
+  for TLS instead of ring (C and assembly). It is a pre-release that its authors
+  advise against using in production; an application that installs its own
+  rustls `CryptoProvider`, such as ring, keeps using that.
+
+### Added
+
+- `render-full` also draws JPEG 2000 and JBIG2 images on the pages rendered for
+  vision repair (needs Rust 1.92).
+
 ## [0.12.0] — 2027-01-01
 
 ### Added

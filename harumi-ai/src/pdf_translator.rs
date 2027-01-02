@@ -185,7 +185,7 @@ pub struct TranslateOptions {
     pub layout_repair_mode: LayoutRepairMode,
     /// Optional provider for vision-based page comparison and correction.
     pub vision_provider: Option<Arc<dyn VisionProvider>>,
-    /// Poppler rasterization settings used by vision repair.
+    /// Page rendering settings used by vision repair.
     pub rasterize: RasterizeOptions,
     /// Controls which debug artifacts are included in [`TranslateOutput::debug`]
     /// (default: all `false`).
@@ -473,7 +473,7 @@ impl TranslateOptionsBuilder {
         self
     }
 
-    /// Set Poppler rasterization options for vision repair.
+    /// Set page rendering options for vision repair.
     pub fn rasterize_options(mut self, options: RasterizeOptions) -> Self {
         self.rasterize = Some(options);
         self

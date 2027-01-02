@@ -11,16 +11,21 @@ keywords = ["pdf", "translation", "ai", "llm", "cjk"]
 categories = ["text-processing"]
 
 [dependencies]
-harumi = { path = "..", version = "1.38", features = ["draw", "image"] }
+harumi = { path = "..", version = "1.38", features = ["draw", "image", "render", "standard-fonts", "cjk-tables"] }
 async-trait = "0.1"
-tokio = { version = "1", features = ["rt", "sync", "process", "time"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
+png = "0.17"
 
 # optional HTTP client for built-in providers
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots-no-provider"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"], optional = true }
+# Pure-Rust cryptography for rustls, in place of ring or aws-lc (C and assembly).
+rustls-rustcrypto = { version = "0.1.0-pre.0", optional = true }
+webpki-roots = { version = "1", optional = true }
 base64 = { version = "0.22", optional = true }
 
 # optional local CJK OCR (needs Rust 1.94)
@@ -28,10 +33,12 @@ mojifolia = { version = "0.1", default-features = false, features = ["inference"
 
 [features]
 default = []
-openai      = ["dep:reqwest"]
-anthropic   = ["dep:reqwest", "dep:base64"]
+# JPEG 2000 and JBIG2 images on the pages rendered for vision repair (needs Rust 1.92).
+render-full = ["harumi/render-full"]
+openai      = ["dep:reqwest", "dep:rustls", "dep:rustls-rustcrypto", "dep:webpki-roots"]
+anthropic   = ["dep:reqwest", "dep:rustls", "dep:rustls-rustcrypto", "dep:webpki-roots", "dep:base64"]
 # Recognize scanned pages with mojifolia. Model files are downloaded separately.
-ocr-backend = ["dep:mojifolia", "harumi/render-full"]
+ocr-backend = ["dep:mojifolia", "render-full"]
 
 [[example]]
 name = "translate_pdf"
@@ -46,4 +53,3 @@ required-features = ["ocr-backend"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
-png = "0.17"

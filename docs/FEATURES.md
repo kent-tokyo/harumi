@@ -103,7 +103,7 @@
 |---|---|
 | Need to preserve existing page content | Overlay mode appends new content; replacement modes rewrite only targeted content streams |
 | Need page labels or to drop an attachment | `doc.set_page_labels(&labels)` / `doc.page_labels()`; `doc.remove_attachment(name)` |
-| Need to run in WASM / Lambda / cross-compile | Pure Rust — zero C/C++ dependencies |
+| Need to run in WASM / Lambda / cross-compile | [Pure Rust](../README.md#pure-rust) — zero C/C++ dependencies with any feature, checked in CI |
 | Need in-memory output for Tauri / WASM | `save_to_bytes()` returns a `Vec<u8>` directly |
 | Need to rotate, remove, or reorder pages | `rotate_page` / `remove_page` / `insert_blank_page` / `reorder_pages` (no feature gate) |
 | Need to merge two PDFs into one | `merge_from` appends all pages from another document (`insert_pages_from` at any position); content, inherited resources and form fields preserved |
