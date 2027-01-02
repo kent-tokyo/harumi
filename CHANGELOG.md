@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.39.2] - 2027-01-02
+
 ### Fixed
 
 - Text extraction no longer drops a whole `/ToUnicode` CMap that holds
