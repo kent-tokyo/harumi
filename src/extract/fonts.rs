@@ -894,9 +894,9 @@ fn to_unicode_cmap(fd: &Dictionary, doc: &lopdf::Document) -> Option<String> {
     } else {
         &stream.content
     };
-    std::str::from_utf8(cmap_bytes)
-        .ok()
-        .map(normalize_cmap_lines)
+    // Some writers put the font's name, in a legacy encoding, into the CMap's
+    // name. The mappings are ASCII, so such bytes must not cost the whole map.
+    Some(normalize_cmap_lines(&String::from_utf8_lossy(cmap_bytes)))
 }
 
 fn non_empty<K, V>(map: BTreeMap<K, V>) -> Option<BTreeMap<K, V>> {
@@ -1222,5 +1222,27 @@ fn insert_font_infos(
             cache.insert(id, font_info.clone());
         }
         fonts.insert(name.clone(), font_info);
+    }
+}
+
+#[cfg(test)]
+mod to_unicode_tests {
+    use super::*;
+    use crate::extract::cmap::parse_to_unicode_cmap;
+
+    #[test]
+    fn a_legacy_encoded_cmap_name_keeps_the_mappings() {
+        let mut doc = lopdf::Document::new();
+        let mut cmap =
+            b"/CMapName /\x82l\x82r def\n1 beginbfchar\n<4764> <30d6>\nendbfchar\n".to_vec();
+        cmap.push(b'\n');
+        let id = doc.add_object(lopdf::Stream::new(Dictionary::new(), cmap));
+        let mut font = Dictionary::new();
+        font.set("ToUnicode", Object::Reference(id));
+        let text = to_unicode_cmap(&font, &doc).unwrap();
+        assert_eq!(
+            parse_to_unicode_cmap(text.as_bytes()).get(&0x4764),
+            Some(&'ブ')
+        );
     }
 }

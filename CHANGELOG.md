@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Text extraction no longer drops a whole `/ToUnicode` CMap that holds
+  non-UTF-8 bytes, such as a legacy-encoded font name in its `/CMapName`.
+  Japanese PDFs of that kind were extracted as unrelated characters.
+
 ## [1.39.1] - 2027-01-02
 
 ### Fixed
