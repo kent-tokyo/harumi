@@ -1,6 +1,7 @@
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{sync::LazyLock, time::Duration};
 
 use async_trait::async_trait;
+use harumi::{Document, FontFallbacks, RenderOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
@@ -19,21 +20,18 @@ pub enum LayoutRepairMode {
     VisionAllPages,
 }
 
-/// Options for Poppler-based page rasterization.
+/// Options for rendering the pages sent to a [`VisionProvider`].
 #[derive(Debug, Clone)]
 pub struct RasterizeOptions {
-    /// Poppler command name or absolute path.
-    pub command: String,
     /// Output image resolution.
     pub dpi: u32,
-    /// Per-page timeout.
+    /// How long to wait for one page before skipping it.
     pub timeout_per_page: Duration,
 }
 
 impl Default for RasterizeOptions {
     fn default() -> Self {
         Self {
-            command: "pdftoppm".to_owned(),
             dpi: 144,
             timeout_per_page: Duration::from_secs(30),
         }
@@ -80,93 +78,89 @@ pub trait VisionProvider: Send + Sync {
     ) -> Result<Vec<LayoutCorrection>>;
 }
 
-struct TempDir(PathBuf);
-
-impl TempDir {
-    /// Creates `path`, failing if it already exists.
-    fn create(path: PathBuf) -> std::io::Result<Self> {
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&path)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// Rasterize one PDF page to PNG using Poppler's `pdftoppm`.
+/// Render one PDF page to PNG with harumi's own renderer.
 pub(crate) async fn rasterize_page_png(
     pdf_bytes: &[u8],
     page: u32,
     options: &RasterizeOptions,
 ) -> Result<Vec<u8>> {
-    let nonce = format!(
-        "{}_{}_{}",
-        std::process::id(),
-        page,
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    // A directory only this user can read, removed on every return path.
-    let dir = TempDir::create(std::env::temp_dir().join(format!("harumi_ai_{nonce}")))?;
-    let input = dir.0.join("input.pdf");
-    let prefix = dir.0.join("page");
-
-    std::fs::write(&input, pdf_bytes)?;
-
-    let mut child = tokio::process::Command::new(&options.command)
-        .arg("-f")
-        .arg(page.to_string())
-        .arg("-l")
-        .arg(page.to_string())
-        .arg("-r")
-        .arg(options.dpi.to_string())
-        .arg("-png")
-        .arg(&input)
-        .arg(&prefix)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| Error::Translator(format!("failed to start {}: {e}", options.command)))?;
-
-    let wait = tokio::time::timeout(options.timeout_per_page, child.wait()).await;
-    let status = match wait {
-        Ok(r) => r.map_err(|e| Error::Translator(format!("{} failed: {e}", options.command)))?,
-        Err(_) => {
-            let _ = child.kill().await;
-            return Err(Error::Translator(format!(
-                "{} timed out rasterizing page {}",
-                options.command, page
-            )));
+    let pdf = pdf_bytes.to_vec();
+    let scale = options.dpi as f32 / 72.0;
+    let render = tokio::task::spawn_blocking(move || render_page_png(&pdf, page, scale));
+    match tokio::time::timeout(options.timeout_per_page, render).await {
+        Ok(joined) => {
+            joined.map_err(|e| Error::Translator(format!("rendering page {page} failed: {e}")))?
         }
-    };
+        Err(_) => Err(Error::Translator(format!(
+            "timed out rendering page {page}"
+        ))),
+    }
+}
 
-    if !status.success() {
-        return Err(Error::Translator(format!(
-            "{} failed rasterizing page {}",
-            options.command, page
-        )));
+fn render_page_png(pdf: &[u8], page: u32, scale: f32) -> Result<Vec<u8>> {
+    // Fonts the PDF names but does not embed come from the system.
+    static SYSTEM_FONTS: LazyLock<FontFallbacks> = LazyLock::new(FontFallbacks::from_system);
+
+    let options = RenderOptions::new()
+        .with_scale(scale)
+        .with_fallback_fonts(SYSTEM_FONTS.clone());
+    let image = Document::from_bytes(pdf)?.render_page(page, &options)?;
+    // The background is opaque white, so the alpha channel carries nothing.
+    let rgb: Vec<u8> = image
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|px| [px[0], px[1], px[2]])
+        .collect();
+
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, image.width, image.height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .and_then(|mut writer| writer.write_image_data(&rgb))
+        .map_err(|e| Error::Translator(format!("cannot encode page {page} as PNG: {e}")))?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn one_page_pdf() -> Vec<u8> {
+        let mut doc = Document::new((595.0, 842.0)).unwrap();
+        doc.page(1)
+            .unwrap()
+            .add_rect([0.0, 0.0, 300.0, 842.0], [0.0, 0.0, 0.0], 1.0)
+            .unwrap();
+        doc.save_to_bytes().unwrap()
     }
 
-    let candidates = [
-        PathBuf::from(format!("{}-{}.png", prefix.display(), page)),
-        PathBuf::from(format!("{}-1.png", prefix.display())),
-    ];
-    for candidate in candidates {
-        if let Ok(bytes) = std::fs::read(&candidate) {
-            return Ok(bytes);
-        }
+    #[tokio::test]
+    async fn page_is_rendered_to_png_at_the_requested_dpi() {
+        let options = RasterizeOptions::default();
+        let png = rasterize_page_png(&one_page_pdf(), 1, &options)
+            .await
+            .unwrap();
+        let mut reader = png::Decoder::new(&png[..]).read_info().unwrap();
+        let mut rgb = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut rgb).unwrap();
+        assert!((1189..=1192).contains(&info.width), "{}", info.width);
+        assert!((1682..=1685).contains(&info.height), "{}", info.height);
+        let row = &rgb[info.line_size * 800..][..info.line_size];
+        assert_eq!(row[300..303], [0, 0, 0]);
+        assert_eq!(row[info.line_size - 30..][..3], [255, 255, 255]);
     }
 
-    Err(Error::Translator(format!(
-        "{} did not produce a PNG for page {}",
-        options.command, page
-    )))
+    #[tokio::test]
+    async fn missing_page_is_an_error() {
+        let options = RasterizeOptions::default();
+        assert!(
+            rasterize_page_png(&one_page_pdf(), 9, &options)
+                .await
+                .is_err()
+        );
+    }
 }

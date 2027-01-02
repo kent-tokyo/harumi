@@ -4,11 +4,19 @@
 /// Run with: cargo test --test generate_test_fixtures --features digital-signature -- --nocapture
 ///
 /// This generates stable test fixtures that don't change between runs,
-/// avoiding rcgen's non-deterministic key generation.
+/// avoiding non-deterministic key generation.
 #[test]
 #[ignore]
 fn generate_test_rsa_keys() {
-    use std::fs;
+    use std::{fs, str::FromStr, time::Duration};
+
+    use der::Encode;
+    use rsa::pkcs1v15::{Signature, SigningKey};
+    use rsa::signature::Keypair;
+    use sha2::Sha256;
+    use spki::SubjectPublicKeyInfoOwned;
+    use x509_cert::builder::{Builder, CertificateBuilder, Profile};
+    use x509_cert::{name::Name, serial_number::SerialNumber, time::Validity};
 
     let cert_path = "tests/fixtures/test_rsa_2048.crt";
     let key_path = "tests/fixtures/test_rsa_2048.der";
@@ -32,16 +40,22 @@ fn generate_test_rsa_keys() {
 
     // Self-signed certificate for the *same* RSA key, so signatures made with
     // `key_der` verify against `cert_der`.
-    let key_pair = rcgen::KeyPair::from_der(&key_der).expect("Load RSA key into rcgen");
-    let mut params = rcgen::CertificateParams::new(vec!["test.example.com".to_string()]);
-    params.alg = &rcgen::PKCS_RSA_SHA256;
-    params.key_pair = Some(key_pair);
-    params.distinguished_name = rcgen::DistinguishedName::new();
-    params
-        .distinguished_name
-        .push(rcgen::DnType::CommonName, "harumi test signer");
-    let cert = rcgen::Certificate::from_params(params).expect("Failed to generate cert");
-    let cert_der = cert.serialize_der().expect("Failed to serialize cert");
+    let name = Name::from_str("CN=harumi test signer").expect("Parse subject name");
+    let signer = SigningKey::<Sha256>::new(private_key);
+    let public_key =
+        SubjectPublicKeyInfoOwned::from_key(signer.verifying_key()).expect("Encode the public key");
+    let cert_der = CertificateBuilder::new(
+        Profile::Root,
+        SerialNumber::from(1u32),
+        Validity::from_now(Duration::from_secs(10 * 365 * 24 * 60 * 60)).expect("Set validity"),
+        name,
+        public_key,
+        &signer,
+    )
+    .and_then(|builder| builder.build::<Signature>())
+    .expect("Failed to generate cert")
+    .to_der()
+    .expect("Failed to serialize cert");
 
     fs::write(cert_path, &cert_der).expect("Failed to write certificate");
     fs::write(key_path, &key_der).expect("Failed to write private key");

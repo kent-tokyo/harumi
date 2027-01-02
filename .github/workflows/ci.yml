@@ -53,9 +53,12 @@ jobs:
       - name: Clippy (all features)
         if: ${{ !cancelled() }}
         run: cargo clippy --all-features -- -D warnings
-      - name: Test harumi-ai (with the OCR backend)
+      - name: Test harumi-ai (OCR backend and providers, without ring)
         if: ${{ !cancelled() }}
-        run: cargo test -p harumi-ai --features ocr-backend
+        run: cargo test -p harumi-ai --features ocr-backend,openai-no-provider,anthropic-no-provider
+      - name: Reject native code from the dependency graph
+        if: ${{ !cancelled() }}
+        run: bash scripts/check-pure-rust-deps.sh
       - name: Reject unmaintained font parser from SVG graph
         if: ${{ !cancelled() }}
         run: bash scripts/check-svg-dependency-boundary.sh

@@ -90,6 +90,18 @@ OCR JSON can come from `mojifolia recognize page.png --format json`, or from any
 | `openai` | OpenAI-compatible APIs |
 | *(none)* | `EchoTranslator` (testing/dev) |
 
+Everything in harumi-ai is pure Rust except the TLS backend of these two
+features, [ring](https://crates.io/crates/ring), which contains C and assembly.
+To build without it, enable `anthropic-no-provider` or `openai-no-provider` and
+install a rustls `CryptoProvider` before creating the translator; creating one
+without a provider panics. For example, with the pure-Rust
+[rustls-rustcrypto](https://crates.io/crates/rustls-rustcrypto), a pre-release
+that its authors advise against using in production:
+
+```rust
+rustls_rustcrypto::provider().install_default().unwrap();
+```
+
 Implement the `Translator` trait to use any other LLM.
 
 ### Plain machine-translation engines (DeepL, Google, Azure, …)

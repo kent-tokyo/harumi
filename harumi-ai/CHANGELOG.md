@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Vision repair renders pages with harumi instead of running Poppler's
+  `pdftoppm`, so nothing has to be installed.
+- **Breaking:** `RasterizeOptions::command` is removed. Delete it from struct
+  literals.
+
+### Added
+
+- `openai-no-provider` and `anthropic-no-provider` build the LLM providers
+  without ring (C and assembly); the application chooses the rustls
+  `CryptoProvider`.
+- `render-full` also draws JPEG 2000 and JBIG2 images on the pages rendered for
+  vision repair (needs Rust 1.92).
+
 ## [0.12.0] — 2027-01-01
 
 ### Added
