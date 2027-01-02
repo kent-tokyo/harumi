@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.39.1] - 2027-01-02
+
+### Fixed
+
+- Text extraction: `Q` now restores the font and the rest of the text state that
+  `q` saved. Text that relied on a font set before `q`, such as the digits in
+  tables written by Microsoft Word, was dropped or decoded with the wrong font.
+
 ## [1.39.0] - 2027-01-02
 
 ### Changed

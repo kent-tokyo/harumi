@@ -184,6 +184,8 @@ fn extract_form_text(
     let extgstates = xobject_extgstates(doc, page_id, xobj_id);
     carry.ctm = multiply_ctm(ctm, xobject_matrix(doc, xobj_id));
     carry.ctm_stack = vec![carry.ctm];
+    // A form cannot restore a state that its page saved.
+    carry.saved_states.clear();
     parse_content_stream(
         &content,
         &mut Vec::new(),
