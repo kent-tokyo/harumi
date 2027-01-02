@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.39.1] - 2027-01-02
+
+### Fixed
+
+- Text extraction: `Q` now restores the font and the rest of the text state that
+  `q` saved. Text that relied on a font set before `q`, such as the digits in
+  tables written by Microsoft Word, was dropped or decoded with the wrong font.
+
 ## [1.39.0] - 2027-01-02
 
 ### Changed
@@ -16,12 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - lopdf is used without its `chrono-clock` feature, which compiled C++ on some
   targets. Code that relied on harumi to enable lopdf's `chrono` conversions
   has to enable that feature itself.
-
-### Fixed
-
-- Text extraction: `Q` now restores the font and the rest of the text state that
-  `q` saved. Text that relied on a font set before `q`, such as the digits in
-  tables written by Microsoft Word, was dropped or decoded with the wrong font.
 
 ## [1.38.0] - 2027-01-01
 
