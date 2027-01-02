@@ -42,6 +42,7 @@ primary source; prose must not claim more than they show.
 
 | Area | Runner and data |
 |---|---|
+| No C, C++ or assembly dependencies | [`check-pure-rust-deps.sh`](../scripts/check-pure-rust-deps.sh) |
 | WASM dependencies | [`check-wasm-deps.sh`](../scripts/check-wasm-deps.sh) |
 | PDF specification | [`pdf-spec-coverage.json`](fixtures/pdf-spec-coverage.json) |
 | Bulk extraction contract | [`bulk-extraction.json`](fixtures/bulk-extraction.json) |

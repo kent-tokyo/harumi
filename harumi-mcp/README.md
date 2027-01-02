@@ -2,7 +2,7 @@
 
 PDF MCP server: lets AI agents convert PDFs to Markdown, extract and replace
 text, add CJK OCR layers, merge and rotate pages, and turn HTML into PDF. It is
-Pure Rust, has no C/C++ runtime dependency and processes files locally. Use it
+[Pure Rust](https://github.com/kent-tokyo/harumi#pure-rust), compiles no C or C++ and processes files locally. Use it
 from Claude Code, Cursor, Continue, or another MCP client.
 
 MCP Registry name: `mcp-name: io.github.kent-tokyo/harumi-mcp`

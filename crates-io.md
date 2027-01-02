@@ -42,9 +42,22 @@ is behind, are in
 
 [![Crates.io](https://img.shields.io/crates/v/harumi.svg)](https://crates.io/crates/harumi)
 [![docs.rs](https://docs.rs/harumi/badge.svg)](https://docs.rs/harumi)
+[![Pure Rust](https://img.shields.io/badge/Pure%20Rust-no%20C%20or%20C%2B%2B-orange.svg)](https://github.com/kent-tokyo/harumi#pure-rust)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/kent-tokyo/harumi#license)
 
 ---
+
+## Pure Rust
+
+Pure Rust is the core idea of harumi. harumi, harumi-ai and harumi-mcp, with
+any feature enabled, compile no C, C++ or assembly sources and call no external
+program. Parsing, font subsetting, page rendering, JPEG / JPEG 2000 / JBIG2
+decoding, encryption and digital signatures are all Rust crates.
+
+- A Rust toolchain is enough to build: no C compiler, CMake or system library.
+- The `harumi` library also builds for WASM.
+- CI fails when a dependency brings in native code
+  ([`check-pure-rust-deps.sh`](https://github.com/kent-tokyo/harumi/blob/main/scripts/check-pure-rust-deps.sh)).
 
 ## PDF to Markdown
 

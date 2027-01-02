@@ -1,6 +1,8 @@
 # harumi-ai
 
 AI-powered PDF translation for digital and scanned PDFs, built on [harumi](https://crates.io/crates/harumi).
+Pure Rust with every feature, including local OCR and TLS: no C, C++ or assembly
+sources are compiled and no external program is called.
 
 Current release: **v0.12.0**.
 
@@ -89,6 +91,16 @@ OCR JSON can come from `mojifolia recognize page.png --format json`, or from any
 | `anthropic` | Claude (Anthropic API) |
 | `openai` | OpenAI-compatible APIs |
 | *(none)* | `EchoTranslator` (testing/dev) |
+
+The providers encrypt their connections with
+[rustls-rustcrypto](https://crates.io/crates/rustls-rustcrypto), so harumi-ai
+builds without C or assembly. It is a pre-release that its authors advise
+against using in production. To use another rustls `CryptoProvider`, install it
+before creating the translator, for example with `rustls` and its `ring` feature:
+
+```rust
+rustls::crypto::ring::default_provider().install_default().unwrap();
+```
 
 Implement the `Translator` trait to use any other LLM.
 
