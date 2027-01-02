@@ -1,7 +1,4 @@
-#[cfg_attr(
-    not(any(feature = "openai-no-provider", feature = "anthropic-no-provider")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(feature = "openai", feature = "anthropic")), allow(dead_code))]
 pub(crate) fn translation_system_prompt(target_lang: &str, source_lang: Option<&str>) -> String {
     let source_clause = source_lang_clause(source_lang);
     format!(

@@ -21,7 +21,11 @@ regex = "1"
 png = "0.17"
 
 # optional HTTP client for built-in providers
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots-no-provider"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots-no-provider"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"], optional = true }
+# Pure-Rust cryptography for rustls, in place of ring or aws-lc (C and assembly).
+rustls-rustcrypto = { version = "0.1.0-pre.0", optional = true }
+webpki-roots = { version = "1", optional = true }
 base64 = { version = "0.22", optional = true }
 
 # optional local CJK OCR (needs Rust 1.94)
@@ -31,12 +35,8 @@ mojifolia = { version = "0.1", default-features = false, features = ["inference"
 default = []
 # JPEG 2000 and JBIG2 images on the pages rendered for vision repair (needs Rust 1.92).
 render-full = ["harumi/render-full"]
-openai      = ["openai-no-provider", "reqwest/rustls-tls-webpki-roots"]
-anthropic   = ["anthropic-no-provider", "reqwest/rustls-tls-webpki-roots"]
-# The same providers without ring (C and assembly): the application installs a
-# rustls `CryptoProvider` of its choice before creating a translator.
-openai-no-provider    = ["dep:reqwest"]
-anthropic-no-provider = ["dep:reqwest", "dep:base64"]
+openai      = ["dep:reqwest", "dep:rustls", "dep:rustls-rustcrypto", "dep:webpki-roots"]
+anthropic   = ["dep:reqwest", "dep:rustls", "dep:rustls-rustcrypto", "dep:webpki-roots", "dep:base64"]
 # Recognize scanned pages with mojifolia. Model files are downloaded separately.
 ocr-backend = ["dep:mojifolia", "render-full"]
 

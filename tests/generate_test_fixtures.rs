@@ -10,12 +10,13 @@
 fn generate_test_rsa_keys() {
     use std::{fs, str::FromStr, time::Duration};
 
-    use der::Encode;
+    use der::{Encode, asn1::Ia5String};
     use rsa::pkcs1v15::{Signature, SigningKey};
     use rsa::signature::Keypair;
     use sha2::Sha256;
     use spki::SubjectPublicKeyInfoOwned;
     use x509_cert::builder::{Builder, CertificateBuilder, Profile};
+    use x509_cert::ext::pkix::{SubjectAltName, name::GeneralName};
     use x509_cert::{name::Name, serial_number::SerialNumber, time::Validity};
 
     let cert_path = "tests/fixtures/test_rsa_2048.crt";
@@ -52,7 +53,11 @@ fn generate_test_rsa_keys() {
         public_key,
         &signer,
     )
-    .and_then(|builder| builder.build::<Signature>())
+    .and_then(|mut builder| {
+        let host = Ia5String::new("test.example.com")?;
+        builder.add_extension(&SubjectAltName(vec![GeneralName::DnsName(host)]))?;
+        builder.build::<Signature>()
+    })
     .expect("Failed to generate cert")
     .to_der()
     .expect("Failed to serialize cert");

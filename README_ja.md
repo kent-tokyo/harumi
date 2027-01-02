@@ -12,6 +12,7 @@ harumiは既存PDFから文字と座標を抽出し、翻訳文・置換文・OC
 
 [![crates.io](https://img.shields.io/crates/v/harumi.svg)](https://crates.io/crates/harumi)
 [![docs.rs](https://docs.rs/harumi/badge.svg)](https://docs.rs/harumi)
+[![Pure Rust](https://img.shields.io/badge/Pure%20Rust-no%20C%20or%20C%2B%2B-orange.svg)](#pure-rust)
 [![ライセンス](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
 [English](README.md) | [한국어](README_kr.md) | [中文](README_zh.md)
@@ -26,6 +27,21 @@ harumiは既存PDFから文字と座標を抽出し、翻訳文・置換文・OC
 画面表示には `pdfium-render`、新規帳票には `printpdf`/`genpdf`、低レベルの
 オブジェクト編集には `lopdf` が適しています。役割の比較は
 [PDF ecosystem contract](docs/PDF_ECOSYSTEM.md) を参照してください。
+
+## Pure Rust
+
+Pure Rust であることが harumi の中心となる考え方です。harumi・harumi-ai・harumi-mcp は、
+どの feature を有効にしても C・C++・アセンブリのソースをコンパイルせず、外部プログラムも
+呼び出しません。PDF の解析、フォントのサブセット化、ページ描画、JPEG / JPEG 2000 / JBIG2 の
+デコード、暗号化、電子署名はすべて Rust のクレートで動きます。
+
+- ビルドに必要なのは Rust だけです。C コンパイラ、CMake、システムライブラリは不要です。
+- `harumi` ライブラリは WASM 向けにもビルドできます。
+- ネイティブコードを含む依存が入ると CI が失敗します
+  （[`check-pure-rust-deps.sh`](scripts/check-pure-rust-deps.sh)）。
+
+ネイティブプログラムを使うのは、Pdfium や Poppler と比較するベンチマークなど、
+リポジトリ内の開発用ツールだけです。
 
 ## クイックスタート
 

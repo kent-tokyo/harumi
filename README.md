@@ -14,6 +14,7 @@ viewer. Complex, rotated, vertical, or image-backed pages still need visual revi
 [![crates.io](https://img.shields.io/crates/v/harumi.svg)](https://crates.io/crates/harumi)
 [![docs.rs](https://docs.rs/harumi/badge.svg)](https://docs.rs/harumi)
 [![Codecov](https://codecov.io/gh/kent-tokyo/harumi/branch/main/graph/badge.svg)](https://codecov.io/gh/kent-tokyo/harumi)
+[![Pure Rust](https://img.shields.io/badge/Pure%20Rust-no%20C%20or%20C%2B%2B-orange.svg)](#pure-rust)
 [![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
 [日本語](README_ja.md) | [한국어](README_kr.md) | [中文](README_zh.md)
@@ -30,6 +31,21 @@ new report model, `lopdf` for direct object surgery, and `unpdf`/`pdf_oxide` for
 bulk extraction (both also render pages). harumi's optional `render` feature covers
 Pure Rust previews. These are complementary roles. See the
 [PDF ecosystem contract](docs/PDF_ECOSYSTEM.md) for the comparison boundary.
+
+## Pure Rust
+
+Pure Rust is the core idea of harumi. harumi, harumi-ai and harumi-mcp, with
+any feature enabled, compile no C, C++ or assembly sources and call no external
+program. Parsing, font subsetting, page rendering, JPEG / JPEG 2000 / JBIG2
+decoding, encryption and digital signatures are all Rust crates.
+
+- A Rust toolchain is enough to build: no C compiler, CMake or system library.
+- The `harumi` library also builds for WASM.
+- CI fails when a dependency brings in native code
+  ([`check-pure-rust-deps.sh`](scripts/check-pure-rust-deps.sh)).
+
+Only repository tools use native programs: the comparison benchmarks run Pdfium
+and Poppler.
 
 ## Quick start
 

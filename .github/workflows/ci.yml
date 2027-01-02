@@ -53,9 +53,9 @@ jobs:
       - name: Clippy (all features)
         if: ${{ !cancelled() }}
         run: cargo clippy --all-features -- -D warnings
-      - name: Test harumi-ai (OCR backend and providers, without ring)
+      - name: Test harumi-ai (all features)
         if: ${{ !cancelled() }}
-        run: cargo test -p harumi-ai --features ocr-backend,openai-no-provider,anthropic-no-provider
+        run: cargo test -p harumi-ai --all-features
       - name: Reject native code from the dependency graph
         if: ${{ !cancelled() }}
         run: bash scripts/check-pure-rust-deps.sh

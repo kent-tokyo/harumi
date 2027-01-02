@@ -21,6 +21,19 @@ harumi 从现有 PDF 提取文本和坐标，再写回译文、替换文本或 O
 屏幕渲染可使用 `pdfium-render`，新报告可使用 `printpdf`/`genpdf`，底层对象编辑可
 使用 `lopdf`。各库的职责边界见 [PDF ecosystem contract](docs/PDF_ECOSYSTEM.md)。
 
+## Pure Rust
+
+Pure Rust 是 harumi 的核心理念。无论启用哪些 feature，harumi、harumi-ai 和 harumi-mcp
+都不会编译 C、C++ 或汇编源码，也不会调用外部程序。PDF 解析、字体子集化、页面渲染、
+JPEG / JPEG 2000 / JBIG2 解码、加密和数字签名全部由 Rust crate 完成。
+
+- 构建只需要 Rust 工具链，不需要 C 编译器、CMake 或系统库。
+- `harumi` 库也可以构建为 WASM。
+- 如果依赖引入了原生代码，CI 会失败
+  （[`check-pure-rust-deps.sh`](scripts/check-pure-rust-deps.sh)）。
+
+只有仓库内的开发工具会使用原生程序，例如与 Pdfium 和 Poppler 对比的基准测试。
+
 ## 快速开始
 
 ```toml

@@ -11,11 +11,13 @@
 - **Breaking:** `RasterizeOptions::command` is removed. Delete it from struct
   literals.
 
+- The `openai` and `anthropic` features use the pure-Rust `rustls-rustcrypto`
+  for TLS instead of ring (C and assembly). It is a pre-release that its authors
+  advise against using in production; an application that installs its own
+  rustls `CryptoProvider`, such as ring, keeps using that.
+
 ### Added
 
-- `openai-no-provider` and `anthropic-no-provider` build the LLM providers
-  without ring (C and assembly); the application chooses the rustls
-  `CryptoProvider`.
 - `render-full` also draws JPEG 2000 and JBIG2 images on the pages rendered for
   vision repair (needs Rust 1.92).
 
