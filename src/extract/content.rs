@@ -32,8 +32,8 @@ pub(super) struct ParseCarryState {
     /// Per the PDF spec, multiple streams in a Contents array share the same graphics
     /// state — so q/Q depth and cm transformations must persist across stream calls.
     pub(super) ctm_stack: Vec<[f32; 6]>,
-    /// Non-stroking opacity stack paired with `q`/`Q` graphics-state saves.
-    pub(super) opacity_stack: Vec<f32>,
+    /// The other graphics state parameters saved by `q`, paired with `ctm_stack`.
+    pub(super) saved_states: Vec<SavedState>,
     /// Whether we are inside an open BT…ET block that was not closed before the
     /// stream ended.  Distiller/PScript5 PDFs occasionally split one logical BT block
     /// across several stream objects; carrying this flag lets following streams treat
@@ -97,7 +97,7 @@ impl Default for ParseCarryState {
             do_ctm_map: Vec::new(),
             forms_followed: 0,
             ctm_stack: vec![IDENTITY_CTM],
-            opacity_stack: vec![1.0],
+            saved_states: Vec::new(),
             in_bt: false,
             font_name: Vec::new(),
             tf_font_size: 12.0,
@@ -121,6 +121,21 @@ impl Default for ParseCarryState {
             font_cache: FontCache::new(),
         }
     }
+}
+
+/// What `q` saves and `Q` restores besides the CTM: the colour, the opacity and
+/// the text state (PDF spec §8.4.1).
+pub(super) struct SavedState {
+    color: [f32; 3],
+    opacity: f32,
+    render_mode: u8,
+    font_name: Vec<u8>,
+    tf_font_size: f32,
+    text_leading: f32,
+    char_spacing: f32,
+    word_spacing: f32,
+    horizontal_scale: f32,
+    text_rise: f32,
 }
 
 /// Where the operators being parsed come from, recorded on each fragment.
@@ -297,14 +312,14 @@ impl ParseCarryState {
             }
             b"q" => {
                 self.ctm_stack.push(self.current_ctm());
-                self.opacity_stack.push(self.cur_opacity);
+                self.saved_states.push(self.save());
             }
             b"Q" => {
                 if self.ctm_stack.len() > 1 {
                     self.ctm_stack.pop();
                 }
-                if let Some(opacity) = self.opacity_stack.pop() {
-                    self.cur_opacity = opacity;
+                if let Some(saved) = self.saved_states.pop() {
+                    self.restore(saved);
                 }
             }
             b"gs" => {
@@ -332,6 +347,36 @@ impl ParseCarryState {
             }
             _ => {}
         }
+    }
+
+    fn save(&self) -> SavedState {
+        SavedState {
+            color: self.cur_color,
+            opacity: self.cur_opacity,
+            render_mode: self.cur_render_mode,
+            font_name: self.font_name.clone(),
+            tf_font_size: self.tf_font_size,
+            text_leading: self.text_leading,
+            char_spacing: self.char_spacing,
+            word_spacing: self.word_spacing,
+            horizontal_scale: self.horizontal_scale,
+            text_rise: self.text_rise,
+        }
+    }
+
+    fn restore(&mut self, saved: SavedState) {
+        self.cur_color = saved.color;
+        self.cur_opacity = saved.opacity;
+        self.cur_render_mode = saved.render_mode;
+        self.font_name = saved.font_name;
+        self.tf_font_size = saved.tf_font_size;
+        // The text matrix is not part of the graphics state.
+        self.font_size = saved.tf_font_size * self.tm_y_scale;
+        self.text_leading = saved.text_leading;
+        self.char_spacing = saved.char_spacing;
+        self.word_spacing = saved.word_spacing;
+        self.horizontal_scale = saved.horizontal_scale;
+        self.text_rise = saved.text_rise;
     }
 
     fn current_ctm(&self) -> [f32; 6] {
